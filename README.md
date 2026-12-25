@@ -15,7 +15,7 @@ const WEB: List[u8] = comptime embed_dir("web")
 export fn app_main() uses threads {
     let mut app = alloy.app("Hello", embed.get(WEB, "index.html".bytes()).unwrap_or(List.new()))
     app.command("shout", |text: List[u8]| -> Result[List[u8], String] {
-        let mut out = text
+        let mut out = text.copy()
         out.push(33)
         Ok(out)
     })
