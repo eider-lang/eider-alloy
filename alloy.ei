@@ -1,0 +1,49 @@
+//! alloy: a desktop app whose UI is a web page in the system's webview and whose core is Eider.
+//!
+//! ```text
+//! export fn app_main() uses io, threads {
+//!     let mut app = alloy.app("Hello", PAGE)
+//!     app.command("greet", |name| { ... })
+//!     app.run()
+//! }
+//! ```
+//!
+//! The page calls `await alloy.invoke("greet", "Ada")`. Early: one window, one page, text payloads.
+
+import alloy.host
+import alloy.router
+
+pub type App = { title: str, html: List[u8], width: i32, height: i32, commands: router.Router }
+
+/// An app with one window that shows `html`.
+pub fn app(title: str, html: List[u8]) -> App { App(title, html, 900, 600, router.new()) }
+
+impl App {
+    /// Lets the page call `name`. Handlers run at the same time as each other, off the UI thread.
+    fn command(inout self, name: str, run: router.Handler) { self.commands.add(name, run) }
+
+    /// Opens the window and answers the page until the app ends, then waits for the handlers that still run.
+    fn run(self) uses threads, ffi {
+        host.open(self.title, self.html, self.width, self.height)
+        // A Task that nothing holds is waited for, which would answer one message at a time: each is
+        // kept until its handler has said that it is done.
+        let mut running: Map[u64, Task[()]] = Map.new()
+        let done: Chan[u64] = Chan.new()
+        while true {
+            match host.next() {
+                None => { return }
+                Some(id) => {
+                    while let Some(old) = done.try_recv() { running.remove(old) }
+                    let commands = self.commands
+                    running.insert(id, spawn(|| -> () {
+                        host.reply(id, commands.answer(host.read(id)))
+                        done.send(id)
+                    }))
+                }
+            }
+        }
+    }
+}
+
+/// Ends the app: `run` returns.
+pub fn quit() uses ffi { host.quit() }

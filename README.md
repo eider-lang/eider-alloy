@@ -1,0 +1,75 @@
+# eider-alloy
+
+Desktop apps with a web UI and a native [Eider](https://github.com/klxdev/eider-lang) core, for Linux, macOS and Windows. In the
+family of Tauri and Electron: the page runs in the system's webview, and what it may do is what your Eider code offers it.
+
+**Early: a prototype that opens one window, on Linux only.** macOS and Windows first need Eider itself to run there. The
+[open issues](https://github.com/klxdev/eider-alloy/issues) are the roadmap.
+
+```eider
+import alloy
+import std.embed
+
+const WEB: List[u8] = comptime embed_dir("web")
+
+export fn app_main() uses threads {
+    let mut app = alloy.app("Hello", embed.get(WEB, "index.html".bytes()).unwrap_or(List.new()))
+    app.command("shout", |text: List[u8]| -> Result[List[u8], String] {
+        let mut out = text
+        out.push(33)
+        Ok(out)
+    })
+    app.run()
+}
+```
+
+```js
+await alloy.invoke('shout', 'hello') // "hello!"
+```
+
+## What works
+
+- A window with a page that is packed into the program. The stripped example is 188 KB and uses the system's WebKitGTK.
+- `alloy.invoke(command, text)`: a promise of the handler's answer, or a rejection with its error.
+- Handlers run beside each other and never on the UI thread, so a slow one freezes nothing.
+- A handler that crashes rejects its call, and the app goes on.
+- The page can call only registered commands, and cannot navigate away from the app.
+
+## What is meant to make it better
+
+Planned, not built; the reasons and sources are in [docs/research.md](docs/research.md).
+
+- **The backend has limits too.** Eider's compiler knows which package can reach files, the network or C. A build
+  reports it for the whole app, and a release in which it grew is stopped. Tauri and Electron leave the backend unrestricted.
+- **One set of types.** TypeScript for the page is generated from the Eider types of the commands.
+- **Small, signed updates that undo themselves** when the new version does not start, on all three systems.
+- **Linux as a first-class system:** GTK 4, and known graphics faults detected and worked around by Alloy.
+- **The engine is a setting:** the system's webview, or a pinned one that renders the same everywhere.
+- **TypeScript backends** on [eider-bao](https://github.com/klxdev/eider-bao), for apps that come from Electron.
+- **Tests of the real app** with one tool on all three systems.
+
+## Trying it
+
+Needs Eider 0.10 (`install.sh` of [eider-lang](https://github.com/klxdev/eider-lang)), clang, and GTK 4 with WebKitGTK 6.0:
+`webkitgtk6.0-devel` on Fedora, `libwebkitgtk-6.0-dev` on Debian and Ubuntu.
+
+```sh
+sh scripts/app.sh examples/hello && target/hello
+```
+
+`ALLOY_CONSOLE=1` prints the page's console to the terminal.
+
+## Developing
+
+```sh
+sh scripts/test.sh     # check every module, run tests/*.ei
+sh scripts/smoke.sh    # tests/smoke in a real window on a virtual display (Xvfb, dbus-run-session)
+```
+
+[docs/architecture.md](docs/architecture.md) says how the parts fit and why.
+
+`VERSION` and `eider.toml` hold the version. Before 1.0 its MAJOR.MINOR is that of the Eider toolchain it goes with.
+
+## Licence
+
+Copyright 2026 klxdev. Licensed under the [Apache License, Version 2.0](LICENSE).

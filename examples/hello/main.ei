@@ -1,0 +1,21 @@
+// One window, one command. Build and run: sh scripts/app.sh examples/hello && target/hello
+import alloy
+import std.embed
+
+const WEB: List[u8] = comptime embed_dir("web")
+
+export fn app_main() uses threads {
+    let page = match embed.get(WEB, "index.html".bytes()) {
+        Some(b) => b
+        None => panic("web/index.html is not in the program")
+    }
+    let mut app = alloy.app("Hello from Alloy", page)
+    app.command("greet", |name: List[u8]| -> Result[List[u8], String] {
+        if name.len() == 0 { return Err(String.from("Type a name first.")) }
+        let mut out = "Hello, ".bytes()
+        for b in name { out.push(b) }
+        for b in ". This is Eider.".bytes() { out.push(b) }
+        Ok(out)
+    })
+    app.run()
+}

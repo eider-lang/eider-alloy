@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8">
+  <meta name="color-scheme" content="light dark">
+  <title>Hello from Alloy</title>
+  <style>
+    body { font: 16px system-ui; display: grid; place-content: center; min-height: 90vh; gap: 1rem }
+    form { display: flex; gap: .5rem }
+    input, button { font: inherit; padding: .4rem .7rem }
+  </style>
+  <form>
+    <label for="name">Name</label>
+    <input id="name" autofocus>
+    <button>Greet</button>
+  </form>
+  <output for="name" aria-live="polite"></output>
+  <script>
+    const output = document.querySelector('output')
+    document.querySelector('form').onsubmit = async (event) => {
+      event.preventDefault()
+      try {
+        output.value = await alloy.invoke('greet', document.querySelector('input').value)
+      } catch (error) {
+        output.value = error.message
+      }
+    }
+  </script>
+</html>

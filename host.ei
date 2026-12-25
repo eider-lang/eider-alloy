@@ -1,0 +1,38 @@
+//! alloy.host: the only module that calls C (native/alloy.h, implemented once per platform).
+//!
+//! The native host owns the main thread and the UI loop. These functions are called from Eider's
+//! threads, and each hands its work to the main thread, so nothing here waits for the UI except `next`.
+
+extern "c" fn alloy_open(title: str, html: List[u8], width: i32, height: i32)
+extern "c" fn alloy_next() -> u64
+extern "c" fn alloy_size(id: u64) -> u64
+extern "c" fn alloy_read(id: u64, inout out: List[u8])
+extern "c" fn alloy_reply(id: u64, ok: i32, answer: List[u8])
+extern "c" fn alloy_quit()
+
+pub fn open(title: str, html: List[u8], width: i32, height: i32) uses ffi {
+    unsafe { alloy_open(title, html, width, height) }
+}
+
+/// Waits for a message from the page: its id, or None when the app has ended.
+pub fn next() -> Option[u64] uses ffi {
+    let id = unsafe { alloy_next() }
+    if id == 0 { None } else { Some(id) }
+}
+
+pub fn read(id: u64) -> List[u8] uses ffi {
+    let size = unsafe { alloy_size(id) }
+    let mut out: List[u8] = List.new()
+    for i in 0..size { out.push(0) }
+    unsafe { alloy_read(id, inout out) }
+    out
+}
+
+pub fn reply(id: u64, answer: Result[List[u8], String]) uses ffi {
+    match answer {
+        Ok(b) => { unsafe { alloy_reply(id, 1, b) } }
+        Err(why) => { unsafe { alloy_reply(id, 0, why.bytes()) } }
+    }
+}
+
+pub fn quit() uses ffi { unsafe { alloy_quit() } }

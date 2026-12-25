@@ -1,0 +1,30 @@
+// In a real window: the page checks the bridge and reports with `done` (scripts/smoke.sh).
+import alloy
+import std.embed
+import core.sys
+
+const WEB: List[u8] = comptime embed_dir("web")
+
+export fn app_main() uses io, threads {
+    let mut app = alloy.app("Smoke", embed.get(WEB, "index.html".bytes()).unwrap_or(List.new()))
+    app.command("echo", |b: List[u8]| -> Result[List[u8], String] { Ok(b) })
+    app.command("fail", |b: List[u8]| -> Result[List[u8], String] { Err(String.from("refused")) })
+    app.command("trap", |b: List[u8]| -> Result[List[u8], String] { Ok(List[b[99]]) })
+    // Handlers run beside each other: `slow` ends only after `release` has been called.
+    let gate: Chan[i32] = Chan.new()
+    app.command("slow", |b: List[u8]| -> Result[List[u8], String] {
+        let v = gate.recv()
+        Ok("released".bytes())
+    })
+    app.command("release", |b: List[u8]| -> Result[List[u8], String] {
+        gate.send(1)
+        Ok(b)
+    })
+    app.command("done", |report: List[u8]| -> Result[List[u8], String] {
+        print(sys.to_string(report))
+        alloy.quit()
+        Ok(report)
+    })
+    app.run()
+    print("ended")
+}

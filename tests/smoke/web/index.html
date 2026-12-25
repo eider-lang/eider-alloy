@@ -1,0 +1,27 @@
+<!doctype html>
+<meta charset="utf-8">
+<script>
+  const lines = []
+  const check = (name, ok) => lines.push(`${ok ? 'ok  ' : 'FAIL'} ${name}`)
+  const refusal = (command) => alloy.invoke(command, 'x').then(() => 'answered', (error) => error.message)
+  addEventListener('load', async () => {
+    check('text comes back', (await alloy.invoke('echo', 'a\nb é 🦆')) === 'a\nb é 🦆')
+    check('no payload is an empty one', (await alloy.invoke('echo')) === '')
+    const big = 'x'.repeat(5_000_000)
+    check('5 MB come back', (await alloy.invoke('echo', big)) === big)
+    const many = await Promise.all(Array.from({ length: 500 }, (_, i) => alloy.invoke('echo', `${i}`)))
+    check('500 at once get their own answers', many.every((answer, i) => answer === `${i}`))
+    check('an error rejects', (await refusal('fail')).includes('refused'))
+    check('a trap rejects', (await refusal('trap')).includes('index out of bounds'))
+    check('an unknown command is refused', (await refusal('nope')).includes('no such command'))
+    const slow = alloy.invoke('slow')
+    await alloy.invoke('release')
+    check('a waiting handler holds up no other', (await slow) === 'released')
+    check('the bridge cannot be replaced', (() => { window.alloy = null; return window.alloy !== null })())
+    // Refused by the host: this page stays, and its bridge with it.
+    location.href = 'https://example.com/'
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    check('the page cannot leave the app', location.href === 'alloy://app/')
+    alloy.invoke('done', lines.join('\n'))
+  })
+</script>
