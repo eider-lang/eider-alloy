@@ -12,15 +12,33 @@
 | `alloy.ei` | Eider | What apps use: `app`, `command`, `run`, `quit` |
 | `router.ei` | Eider | From a message to the handler's answer; pure |
 | `host.ei` | Eider | The only module that calls C |
-| `native/alloy.h` | C | The contract every platform's host implements |
-| `native/linux/host.c` | C | GTK 4 and WebKitGTK 6.0 |
+| `native/alloy.h` | C | What `host.ei` calls |
+| `native/host.c` | C | `main`, the app's thread and the queue of messages; no toolkit |
+| `native/engine.h` | C | The contract every rendering engine implements |
+| `native/linux/engines.c` | C | Picks the engine on Linux |
+| `native/linux/webkitgtk.c` | C | WebKitGTK, built once for GTK 4 and once for GTK 3 |
 | `js/bridge.js` | JavaScript | `window.alloy` |
 
-## The engine
+## Engines
 
-The page runs in the system's webview: WebKitGTK on Linux, and later WKWebView on macOS and WebView2 on Windows. Decided on
-2026-12-26 ([#2](https://github.com/klxdev/eider-alloy/issues/2)). A pinned engine may come later as an option
-([#42](https://github.com/klxdev/eider-alloy/issues/42)), so `native/alloy.h` has nothing in it that only one engine can do.
+The page runs in the system's webview (decided on 2026-12-26, [#2](https://github.com/klxdev/eider-alloy/issues/2)), behind an
+interface, `native/engine.h`: start, run, open a window, answer a message, quit. The host knows no toolkit, an engine knows
+no Eider, and an app does not see which engine it got.
+
+An app can carry several, and the host picks one when the app starts, by what is installed:
+
+| Engine | System | State |
+|---|---|---|
+| `webkitgtk-6.0` | Linux, GTK 4 | works; preferred |
+| `webkit2gtk-4.1` | Linux, GTK 3 | works; when 6.0 is not installed |
+| WKWebView | macOS | [#28](https://github.com/klxdev/eider-alloy/issues/28) |
+| WebView2 | Windows | [#29](https://github.com/klxdev/eider-alloy/issues/29) |
+| A pinned engine | all | [#42](https://github.com/klxdev/eider-alloy/issues/42) |
+
+On Linux an engine is a small shared library packed into the program, and only the chosen one is loaded, since GTK 3 and
+GTK 4 cannot share a process. One that does not load, because its libraries are missing, is passed over. One that loads
+and then cannot start ends the app with the reason: after that it is too late for another in the same process.
+`ALLOY_ENGINE=<name>` forces one, and `ALLOY_ENGINE_LOG=1` prints what was tried.
 
 ## Four rules
 
@@ -44,10 +62,10 @@ from the app's own page, and new windows are refused. A handler that traps rejec
 - Dropping the last handle of an Eider `Task` waits for it. `App.run` therefore keeps each handler's task until it has
   finished; without that, messages are answered one at a time.
 - At the end the app waits for handlers that still run. One that never returns keeps the process alive.
-- `embed_dir` packs the page into the program, so the example is one file, which needs GTK 4 and WebKitGTK from the system.
+- `embed_dir` packs the page into the program, so the example is one file, which needs WebKitGTK from the system.
 
 ## Measured once
 
 On a 4-CPU Linux container with a virtual display, before the code was cleaned up: 1,000 calls one after the other took
-885 ms, and 10 MB of text went to Eider and back in 103 ms. The stripped `hello` is 188 KB. These are for orientation, not
+885 ms, and 10 MB of text went to Eider and back in 103 ms. The stripped `hello` was 188 KB then, with one engine. These are for orientation, not
 a benchmark.

@@ -1,4 +1,4 @@
-/* What host.ei calls: the contract each platform's host implements (native/<platform>/).
+/* What host.ei calls, implemented by native/host.c on top of a rendering engine (native/engine.h).
  *
  * Threads. native main() owns the process's main thread, where AppKit, GTK and WebView2 want their UI,
  * and runs the Eider app on a thread of its own. Every function here may be called from any thread;

@@ -30,7 +30,8 @@ await alloy.invoke('shout', 'hello') // "hello!"
 
 ## What works
 
-- A window with a page that is packed into the program. The stripped example is 188 KB and uses the system's WebKitGTK.
+- A window with a page that is packed into the program. The stripped example is 174 KB and uses the system's WebKitGTK:
+  6.0 on GTK 4, or 4.1 on GTK 3 where that is what is installed. The app picks when it starts.
 - `alloy.invoke(command, text)`: a promise of the handler's answer, or a rejection with its error.
 - Handlers run beside each other and never on the UI thread, so a slow one freezes nothing.
 - A handler that crashes rejects its call, and the app goes on.
@@ -45,14 +46,15 @@ Planned, not built; the reasons and sources are in [docs/research.md](docs/resea
 - **One set of types.** TypeScript for the page is generated from the Eider types of the commands.
 - **Small, signed updates that undo themselves** when the new version does not start, on all three systems.
 - **Linux as a first-class system:** GTK 4, and known graphics faults detected and worked around by Alloy.
-- **The engine is a setting:** the system's webview, or a pinned one that renders the same everywhere.
+- **A pinned engine as an option** that renders the same everywhere, behind the interface that the system's engines use already.
 - **TypeScript backends** on [eider-bao](https://github.com/klxdev/eider-bao), for apps that come from Electron.
 - **Tests of the real app** with one tool on all three systems.
 
 ## Trying it
 
-Needs Eider 0.10 (`install.sh` of [eider-lang](https://github.com/klxdev/eider-lang)), clang, and GTK 4 with WebKitGTK 6.0:
-`webkitgtk6.0-devel` on Fedora, `libwebkitgtk-6.0-dev` on Debian and Ubuntu.
+Needs Eider 0.10 (`install.sh` of [eider-lang](https://github.com/klxdev/eider-lang)), clang, and WebKitGTK 6.0:
+`webkitgtk6.0-devel` on Fedora, `libwebkitgtk-6.0-dev` on Debian and Ubuntu. With `webkit2gtk4.1-devel` (`libwebkit2gtk-4.1-dev`)
+as well, the app also runs where only the GTK 3 engine is installed.
 
 ```sh
 sh scripts/app.sh examples/hello && target/hello

@@ -57,8 +57,9 @@ over Tauri. Where Alloy can win is below.
 5. **Linux comes last.** Tauri's own page lists blank windows, flicker and crashes on resize, mostly with NVIDIA, and leaves
    the workarounds to the app ([docs](https://v2.tauri.app/develop/debug/linux-graphics/)). One user measured
    GTK 3's webview at 60 fps and GTK 4's at 120 on the same screen
-   ([reported](https://blog.crstian.me/en/post/2026-11-10-wails-vs-tauri-linux/)). Alloy starts on GTK 4 and can detect and
-   work around the known faults itself.
+   ([reported](https://blog.crstian.me/en/post/2026-11-10-wails-vs-tauri-linux/)). Tauri's move to GTK 4 is
+   [open](https://github.com/tauri-apps/tauri/pull/14684): it breaks APIs and waits for several other packages. Alloy prefers
+   GTK 4, falls back to GTK 3, and can detect and work around the known faults itself.
 6. **Rendering differs or is heavy; pick one for ever.** An app should start on the system's webview and move to a pinned
    engine without changing its code. Tauri's alphas, Deno and Electrobun go this way too, so this is keeping up.
 7. **Moving from Electron means a rewrite in another language.** Deno and Electrobun have JavaScript backends but not Eider's

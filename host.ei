@@ -1,4 +1,4 @@
-//! alloy.host: the only module that calls C (native/alloy.h, implemented once per platform).
+//! alloy.host: the only module that calls C (native/alloy.h, implemented by native/host.c).
 //!
 //! The native host owns the main thread and the UI loop. These functions are called from Eider's
 //! threads, and each hands its work to the main thread, so nothing here waits for the UI except `next`.
