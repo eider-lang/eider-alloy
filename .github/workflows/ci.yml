@@ -33,6 +33,10 @@ jobs:
         env:
           ALLOY_NO_WEBKIT_SANDBOX: 1
   web:
+    strategy:
+      fail-fast: false
+      matrix:
+        run: [web.sh, web.sh sites, templates.sh]
     runs-on: ubuntu-24.04
     container:
       image: fedora:44
@@ -50,6 +54,6 @@ jobs:
           curl -fsSL --retry 5 -o /tmp/install.sh "https://raw.githubusercontent.com/klxdev/eider-lang/v$EIDER_VERSION/install.sh"
           sh /tmp/install.sh --version "$EIDER_VERSION" --toolchain-version "$EIDER_VERSION"
           echo "$HOME/.eider/bin" >> "$GITHUB_PATH"
-      - run: sh scripts/web.sh
+      - run: sh scripts/${{ matrix.run }}
         env:
           ALLOY_NO_WEBKIT_SANDBOX: 1

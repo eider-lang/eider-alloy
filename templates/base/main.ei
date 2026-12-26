@@ -1,0 +1,15 @@
+import alloy
+
+const WEB: List[u8] = comptime embed_dir("WEBDIR")
+
+export fn app_main() uses threads {
+    let mut app = alloy.app("NAME", WEB)
+    app.command("greet", |name: List[u8]| -> Result[List[u8], String] {
+        if name.len() == 0 { return Err(String.from("Type a name first.")) }
+        let mut out = "Hello, ".bytes()
+        out.extend(name)
+        out.extend(". This is Eider.".bytes())
+        Ok(out)
+    })
+    app.run()
+}

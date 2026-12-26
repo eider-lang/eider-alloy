@@ -5,6 +5,9 @@
 #   sh scripts/app.sh --dev <directory>    a development build: with ALLOY_DEV_URL=http://localhost:5173 the
 #                                          window shows that dev server, with its hot reload
 #
+# If the directory has a package.json, its `npm run build` is run first (`npm install` too, the first time);
+# a development build skips it, since the page comes from the dev server.
+#
 # The directory has an eider.toml that depends on alloy, and a main.ei with `export fn app_main()`.
 # The program carries every engine (native/engine.h) whose development files are here, and takes the
 # first that works where it runs: WebKitGTK 6.0 (GTK 4), else 4.1 (GTK 3). ALLOY_ENGINES names the ones to
@@ -31,6 +34,11 @@ done
 name=$(basename "$app")
 out=$here/target/$name.build
 mkdir -p "$out"
+if [ -f "$app/package.json" ]; then
+  [ -d "$app/node_modules" ] || (cd "$app" && npm install --no-audit --no-fund --loglevel error)
+  if [ -z "$dev" ]; then (cd "$app" && npm run build)
+  elif [ ! -d "$app/dist" ]; then mkdir "$app/dist"; echo 'Built for development: set ALLOY_DEV_URL.' > "$app/dist/index.html"; fi
+fi
 rm -f "$out"/*.so # engines of an earlier build
 eider_pkg -C "$app" fetch > "$out/fetch.log" 2>&1 || { cat "$out/fetch.log"; exit 1; }
 (cd "$app" && ei build --lib main.ei -o "$out/app") > "$out/build.log" 2>&1 || { cat "$out/build.log"; exit 1; }

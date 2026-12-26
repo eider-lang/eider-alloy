@@ -6,6 +6,12 @@
   the UI thread, and an example that is a single file.
 - The app's web directory at `alloy://app/`, with content types and routes of the browser; `alloy.app` takes the directory
   instead of one page. Tested with seven frameworks and plain HTML (`scripts/web.sh`, docs/web.md).
+- Every file is sent with a Content-Security-Policy that lets a page run only the app's own scripts and reach only the app's own files.
+  `app.allow(directive, source)` allows more.
+- Static exports of Next, Nuxt, SvelteKit, SolidStart and Astro, tested like the other frameworks (`scripts/web.sh sites`).
+- Templates for plain HTML, React, Vue, Solid 2, Svelte, Preact and Lit (`scripts/new.sh`), and a helper for each framework that keeps
+  a command's data, error and pending state (`js/helpers`).
+- `scripts/dev.sh` runs an app with its dev server. `scripts/app.sh` runs `npm run build` when the app has a package.json.
 - Development builds (`scripts/app.sh --dev`) that show a dev server, with hot reload.
 - Types for TypeScript: `js/alloy.d.ts`.
 - Rendering engines behind one interface (`native/engine.h`). A Linux app carries WebKitGTK 6.0 (GTK 4) and 4.1 (GTK 3) and

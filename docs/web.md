@@ -1,5 +1,18 @@
 # Web frameworks
 
+## Starting an app
+
+```sh
+sh scripts/new.sh react ../notes       # or html, vue, solid, svelte, preact, lit
+sh scripts/app.sh ../notes && target/notes
+sh scripts/dev.sh ../notes             # with hot reload
+```
+
+`html` is plain files without a build step or Node. The others are Vite and TypeScript with one command and its page. For Angular use
+its own `ng new`, and `embed_dir` of what `ng build` writes.
+
+## How it fits
+
 The page is whatever your tools write: put the directory into the program, and Alloy serves it at `alloy://app/`.
 
 ```eider
@@ -25,8 +38,54 @@ script; for TypeScript add [js/alloy.d.ts](../js/alloy.d.ts) to your `tsconfig.j
 | Angular | 22 | yes | not tested |
 
 For each: rendering, state, typing into a field, a command's answer and its error, a component with its own style sheet that loads
-when it is needed, an image, and a route of the browser that survives a reload, with localStorage. Linux only so far. Frameworks with a
-server (Next, Nuxt, SolidStart, SvelteKit) need their static export, and are not tested yet.
+when it is needed, an image, and a route of the browser that survives a reload, with localStorage. Linux only so far.
+
+Solid 2 has no released Vite plugin yet: 3.0.0-next is the only one that supports it.
+
+### Frameworks with a server
+
+There is no server in an app, so these need their static export: every page rendered in the build. `scripts/web.sh sites` tests that the
+same way, plus a second page:
+
+| | Version | Export | Directory |
+|---|---|---|---|
+| Next | 16.5 | `output: 'export'`, `next build` | `out` |
+| Nuxt | 4.7 | `nuxt generate` | `.output/public` |
+| SvelteKit | 3.7 | `@sveltejs/adapter-static`, `prerender = true` | `build` |
+| SolidStart | 2.2 (Solid 1.9: it does not support Solid 2 yet) | Nitro's `static` preset | `.output/public` |
+| Astro | 7.5, with a React island | `astro build` | `dist` |
+
+Their apps are in [tests/web/sites](../tests/web/sites). What runs on the server for each request (API routes, server functions, server
+actions) does not exist in an app: make it a command.
+
+## Commands as state
+
+[js/helpers](../js/helpers) has a small file for each framework that turns a call into data, error and pending. An app from
+`scripts/new.sh` has it in `src/alloy/`.
+
+```tsx
+const greet = useCommand((name: string) => alloy.invoke('greet', name))
+// greet.run('Ada'), greet.data, greet.error, greet.pending
+```
+
+It is `useCommand` in React, Preact and Vue, `createCommand` in Solid, `command` in Svelte and `new Command(this, ..)` in Lit. `run`
+never rejects, and when calls overlap only the latest counts. Any function that returns a promise will do.
+
+## What a page may do
+
+Every file is sent with a Content-Security-Policy. Without any setting, a page runs only the app's own scripts and reaches only the app's
+own files; styles may be inline, and images, media and fonts may be `data:`. A script that gets into the page as text does not run.
+Inline scripts and `onclick`-like attributes that stand in your HTML files keep working, because Alloy names each by its hash. `eval` does not.
+
+What the page needs from outside, the app allows in Eider:
+
+```eider
+app.allow("connect-src", "https://api.example.com")
+app.allow("img-src", "https:")
+```
+
+A dev server sends its own headers, so none of this applies during hot reload: try the built app before a release. `ALLOY_CONSOLE=1`
+prints what was refused.
 
 ## Addresses
 
@@ -40,9 +99,9 @@ Use absolute addresses for assets, which is what Vite does by default. With `bas
 ## Hot reload
 
 ```sh
-sh scripts/app.sh --dev path/to/app
-npx vite & ALLOY_DEV_URL=http://localhost:5173/ target/app
+sh scripts/dev.sh path/to/app
 ```
 
-The window shows the dev server, with the bridge, and stays on its address. Only a `--dev` build looks at `ALLOY_DEV_URL`: a program made
+That runs `npm run dev` and a `--dev` build, and ends both with the window; `ALLOY_DEV_URL` names another address than
+`http://localhost:5173/`. The window shows the dev server, with the bridge, and stays on its address. Only a `--dev` build looks at `ALLOY_DEV_URL`: a program made
 without it ignores the variable, which the smoke test checks.

@@ -12,6 +12,7 @@
 | `alloy.ei` | Eider | What apps use: `app`, `command`, `run`, `quit` |
 | `router.ei` | Eider | From a message to the handler's answer; pure |
 | `assets.ei` | Eider | Which file answers an address; pure |
+| `policy.ei`, `sha256.ei` | Eider | The Content-Security-Policy that goes with a file; pure |
 | `host.ei` | Eider | The only module that calls C |
 | `native/alloy.h` | C | What `host.ei` calls |
 | `native/host.c` | C | `main`, the app's thread and the queue of messages; no toolkit |

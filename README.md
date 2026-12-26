@@ -32,7 +32,9 @@ await alloy.invoke('shout', 'hello') // "hello!"
 - A window with a page that is packed into the program. The stripped example is 174 KB and uses the system's WebKitGTK:
   6.0 on GTK 4, or 4.1 on GTK 3 where that is what is installed. The app picks when it starts.
 - Pages from React, Vue, Solid 2, Svelte, Preact, Lit, Angular or no framework at all, each tested in a real window, and hot reload
-  from a Vite dev server: [docs/web.md](docs/web.md).
+  from a Vite dev server: [docs/web.md](docs/web.md). Static exports of Next, Nuxt, SvelteKit, SolidStart and Astro too.
+- Templates to start from, and a helper for each framework that shows a command's data, error and pending state.
+- A strict Content-Security-Policy without any setting: a page runs only the app's own scripts, and reaches only what the app allows.
 - `alloy.invoke(command, text)`: a promise of the handler's answer, or a rejection with its error.
 - Handlers run beside each other and never on the UI thread, so a slow one freezes nothing.
 - A handler that crashes rejects its call, and the app goes on.
@@ -61,6 +63,13 @@ as well, the app also runs where only the GTK 3 engine is installed.
 sh scripts/app.sh examples/hello && target/hello
 ```
 
+An app of your own, from a template (`html`, `react`, `vue`, `solid`, `svelte`, `preact` or `lit`):
+
+```sh
+sh scripts/new.sh react ../notes
+sh scripts/app.sh ../notes && target/notes
+```
+
 `ALLOY_CONSOLE=1` prints the page's console to the terminal.
 
 ## Developing
@@ -68,6 +77,8 @@ sh scripts/app.sh examples/hello && target/hello
 ```sh
 sh scripts/test.sh     # check every module, run tests/*.ei
 sh scripts/web.sh      # each web framework in a real window; needs Node
+sh scripts/web.sh sites     # the static exports
+sh scripts/templates.sh     # each template, from new.sh to a real window
 sh scripts/smoke.sh    # tests/smoke in a real window on a virtual display (Xvfb, dbus-run-session)
 ```
 

@@ -1,0 +1,4 @@
+:root { color-scheme: light dark; font: 16px system-ui }
+body { display: grid; place-content: center; min-height: 90vh; margin: 0 }
+form { display: flex; gap: .5rem; align-items: center }
+input, button { font: inherit; padding: .4rem .7rem }
