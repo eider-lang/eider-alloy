@@ -1,0 +1,16 @@
+<script>one()</script><SCRIPT type=module>two('</p>')</SCRIPT >
+  script [one()]
+  script [two('</p>')]
+<script src=/a.js></script><script defer src='/b.js'>ignored</script>
+<!-- <script>no()</script> --><p>1 < 2</p><script>yes()</script>
+  script [yes()]
+<a onclick="go(&quot;x&quot;, 1 &amp;&amp; 2)" title='<script>no()</script>'>x</a><i ONLOAD = go()>
+  handler [go("x", 1 && 2)]
+  handler [go()]
+<script data-src=x>data()</script><scripts>no</scripts><script>unended(
+  script [data()]
+  script [unended(]
+<script></script><br/><img src=x>
+<
+default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-bhHHL3z2vDgxUt0W3dWQOrprscmda2Y5pLsLg4GF+pI=' 'unsafe-hashes' 'sha256-D6IGS8VMvCoyaR/l0h9tERrBTATY01CoPS7l6xDv0kI='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' data: blob: https://api.example.com; worker-src 'self' blob:; frame-src 'self'; object-src blob:; base-uri 'self'; form-action 'self'; frame-ancestors 'self'
+default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-6n+wi3otxGGf+3x7s42VogR5NfoWXXGxLv04UqLm0Mw='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' data: blob: https://api.example.com; worker-src 'self' blob:; frame-src 'self'; object-src blob:; base-uri 'self'; form-action 'self'; frame-ancestors 'self'

@@ -124,6 +124,7 @@ typedef struct {
   WebKitURISchemeRequest *request;
   int status;
   char *kind;
+  char *policy;
   GBytes *body;
 } File;
 
@@ -133,12 +134,16 @@ static gboolean send_file(gpointer data) {
   WebKitURISchemeResponse *response = webkit_uri_scheme_response_new(stream, g_bytes_get_size(f->body));
   webkit_uri_scheme_response_set_status(response, f->status, NULL);
   webkit_uri_scheme_response_set_content_type(response, f->kind);
+  SoupMessageHeaders *headers = soup_message_headers_new(SOUP_MESSAGE_HEADERS_RESPONSE);
+  soup_message_headers_append(headers, "Content-Security-Policy", f->policy);
+  webkit_uri_scheme_response_set_http_headers(response, headers); /* takes them */
   webkit_uri_scheme_request_finish_with_response(f->request, response);
   g_object_unref(response);
   g_object_unref(stream);
   g_object_unref(f->request);
   g_bytes_unref(f->body);
   g_free(f->kind);
+  g_free(f->policy);
   g_free(f);
   return G_SOURCE_REMOVE;
 }
@@ -185,11 +190,12 @@ static void answer(void *reply, int32_t ok, const uint8_t *text, uint64_t len) {
   g_idle_add(send_answer, a);
 }
 
-static void serve(void *request, int32_t status, const char *kind, const uint8_t *body, uint64_t len) {
+static void serve(void *request, int32_t status, const char *kind, const char *policy, const uint8_t *body, uint64_t len) {
   File *f = g_new0(File, 1);
   f->request = request;
   f->status = status;
   f->kind = g_strdup(kind);
+  f->policy = g_strdup(policy);
   f->body = g_bytes_new(body, len);
   g_idle_add(send_file, f);
 }

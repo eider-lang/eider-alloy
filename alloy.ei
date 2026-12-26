@@ -15,16 +15,21 @@
 
 import alloy.assets
 import alloy.host
+import alloy.policy
 import alloy.router
 
-pub type App = { title: str, web: List[u8], width: i32, height: i32, commands: router.Router }
+pub type App = { title: str, web: List[u8], width: i32, height: i32, commands: router.Router, policy: policy.Policy }
 
 /// An app with one window, which shows `index.html` of `web`: a directory packed with `comptime embed_dir(..)`.
-pub fn app(title: str, web: List[u8]) -> App { App(title, web, 900, 600, router.new()) }
+pub fn app(title: str, web: List[u8]) -> App { App(title, web, 900, 600, router.new(), policy.standard()) }
 
 impl App {
     /// Lets the page call `name`. Handlers run at the same time as each other, off the UI thread.
     fn command(inout self, name: str, run: router.Handler) { self.commands.add(name, run) }
+
+    /// Lets the page use something from outside the app, which it may not by default (alloy.policy):
+    /// `app.allow("connect-src", "https://api.example.com")`. `directive` is one of Content-Security-Policy's.
+    fn allow(inout self, directive: str, source: str) { self.policy.allow(directive, source) }
 
     /// Opens the window and answers the page until the app ends, then waits for the handlers that still run.
     fn run(self) uses threads, ffi {
@@ -40,7 +45,8 @@ impl App {
                     // Files are answered here: finding one is quick, and a task would get a copy of them all.
                     if host.is_file(id) {
                         let f = assets.find(self.web, host.read(id))
-                        host.serve(id, f.status, f.kind, f.body)
+                        let page = if f.kind == assets.HTML { f.body } else { List.new() }
+                        host.serve(id, f.status, f.kind, self.policy.header(page), f.body)
                         continue
                     }
                     while let Some(old) = done.try_recv() { running.remove(old) }

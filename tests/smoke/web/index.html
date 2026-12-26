@@ -1,5 +1,7 @@
 <!doctype html>
 <meta charset="utf-8">
+<body>
+<button id="b" onclick="window.clicked = &quot;a&amp;b&quot;">b</button>
 <script>
   const lines = []
   const check = (name, ok) => lines.push(`${ok ? 'ok  ' : 'FAIL'} ${name}`)
@@ -18,6 +20,32 @@
     await alloy.invoke('release')
     check('a waiting handler holds up no other', (await slow) === 'released')
     check('the bridge cannot be replaced', (() => { window.alloy = null; return window.alloy !== null })())
+    // The policy: what stands in this file runs, what is added to the page does not.
+    check('a handler in the file runs', (document.querySelector('#b').click(), window.clicked === 'a&b'))
+    const refusals = []
+    addEventListener('securitypolicyviolation', (e) => refusals.push(`${e.effectiveDirective} ${e.blockedURI}`))
+    const refused = async (what, add) => {
+      add()
+      for (let i = 0; i < 60; i++) {
+        if (refusals.some((r) => r.startsWith(what))) return true
+        await new Promise((resolve) => setTimeout(resolve, 50))
+      }
+      lines.push(`     only: ${refusals.join(', ')}`)
+      return false
+    }
+    const html = (text) => () => document.body.insertAdjacentHTML('beforeend', text)
+    const script = (fields) => () => document.body.append(Object.assign(document.createElement('script'), fields))
+    check('an added handler is refused', await refused('script-src', html('<img src="data:," onerror="window.bad = 1">')))
+    check('an added script is refused', await refused('script-src-elem inline', script({ textContent: 'window.bad = 1' })))
+    check('eval is refused', (() => { try { (0, eval)('window.bad = 1'); return false } catch { return true } })())
+    check('nothing added has run', window.bad === undefined)
+    check('a script from elsewhere is refused', await refused('script-src-elem https://example.com', script({ src: 'https://example.com/x.js' })))
+    check('an image from elsewhere is refused', await refused('img-src https://example.com', html('<img src="https://example.com/x.png">')))
+    check('a request elsewhere is refused', await refused('connect-src https://example.com', () => { fetch('https://example.com/').catch(() => {}) }))
+    await fetch('http://127.0.0.1:59999/').catch(() => {})
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    check('a request to an allowed address is not', !refusals.some((r) => r.includes('127.0.0.1')))
+    check('the app\'s own files can be fetched', (await fetch('/index.html')).ok)
     // Refused by the host: this page stays, and its bridge with it.
     location.href = 'https://example.com/'
     await new Promise((resolve) => setTimeout(resolve, 300))

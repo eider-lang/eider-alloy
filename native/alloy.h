@@ -28,8 +28,9 @@ void alloy_read(uint64_t id, uint8_t *out, uint64_t len);
 /* Answers call `id`, once: with a value (ok = 1) or an error (ok = 0), both UTF-8. */
 void alloy_reply(uint64_t id, int32_t ok, const uint8_t *answer, uint64_t len);
 
-/* Answers file `id`, once: `kind` is its content type. */
-void alloy_serve(uint64_t id, int32_t status, const char *kind, const uint8_t *body, uint64_t len);
+/* Answers file `id`, once: `kind` is its content type, `policy` its Content-Security-Policy. */
+void alloy_serve(uint64_t id, int32_t status, const char *kind, const uint8_t *policy, uint64_t policy_len,
+                 const uint8_t *body, uint64_t len);
 
 void alloy_quit(void);
 

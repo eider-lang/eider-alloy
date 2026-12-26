@@ -1,0 +1,31 @@
+// The code that a page has inline, and the header that allows it.
+import core.sys
+import alloy.policy
+
+fn show(html: str) uses io {
+    let found = policy.inline(html.bytes())
+    print(html)
+    for s in found.scripts {
+        let t = sys.to_string(s)
+        print("  script [{t}]")
+    }
+    for s in found.handlers {
+        let t = sys.to_string(s)
+        print("  handler [{t}]")
+    }
+}
+
+fn main() uses io {
+    show("<script>one()</script><SCRIPT type=module>two('</p>')</SCRIPT >")
+    show("<script src=/a.js></script><script defer src='/b.js'>ignored</script>")
+    show("<!-- <script>no()</script> --><p>1 < 2</p><script>yes()</script>")
+    show("<a onclick=\"go(&quot;x&quot;, 1 &amp;&amp; 2)\" title='<script>no()</script>'>x</a><i ONLOAD = go()>")
+    show("<script data-src=x>data()</script><scripts>no</scripts><script>unended(")
+    show("<script></script><br/><img src=x>")
+    show("<")
+    let mut p = policy.standard()
+    p.allow("connect-src", "https://api.example.com")
+    p.allow("object-src", "blob:")
+    print(sys.to_string(p.header("<script>alert(1)</script><b onclick='x()'>".bytes())))
+    print(sys.to_string(p.header("<script>a\r\nb\rc</script>".bytes())))
+}

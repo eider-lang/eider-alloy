@@ -6,7 +6,7 @@
 extern "c" fn alloy_open(title: str, width: i32, height: i32)
 extern "c" fn alloy_next() -> u64
 extern "c" fn alloy_is_file(id: u64) -> bool
-extern "c" fn alloy_serve(id: u64, status: i32, kind: str, body: List[u8])
+extern "c" fn alloy_serve(id: u64, status: i32, kind: str, policy: List[u8], body: List[u8])
 extern "c" fn alloy_size(id: u64) -> u64
 extern "c" fn alloy_read(id: u64, inout out: List[u8])
 extern "c" fn alloy_reply(id: u64, ok: i32, answer: List[u8])
@@ -26,7 +26,10 @@ pub fn next() -> Option[u64] uses ffi {
 /// Whether `id` asks for a file: then `read` gives the path, and `serve` answers.
 pub fn is_file(id: u64) -> bool uses ffi { unsafe { alloy_is_file(id) } }
 
-pub fn serve(id: u64, status: i32, kind: str, body: List[u8]) uses ffi { unsafe { alloy_serve(id, status, kind, body) } }
+/// `policy` is the file's Content-Security-Policy.
+pub fn serve(id: u64, status: i32, kind: str, policy: List[u8], body: List[u8]) uses ffi {
+    unsafe { alloy_serve(id, status, kind, policy, body) }
+}
 
 pub fn read(id: u64) -> List[u8] uses ffi {
     let size = unsafe { alloy_size(id) }

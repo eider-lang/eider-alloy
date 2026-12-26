@@ -9,7 +9,7 @@
 #include <stdint.h>
 
 /* Changes with this file: a host refuses an engine that was built for another. */
-#define ALLOY_ENGINE_VERSION 2
+#define ALLOY_ENGINE_VERSION 3
 
 typedef struct {
   /* The page has sent a message. `reply` is the engine's, and comes back once in `answer`, or never when
@@ -33,7 +33,8 @@ typedef struct {
   /* `url` is the page to begin with. The window stays on its origin, and only there is the bridge. */
   void (*open)(const char *title, const char *url, int32_t width, int32_t height);
   void (*answer)(void *reply, int32_t ok, const uint8_t *text, uint64_t len);
-  void (*serve)(void *request, int32_t status, const char *kind, const uint8_t *body, uint64_t len);
+  /* `kind` and `policy` are the headers Content-Type and Content-Security-Policy; the engine must enforce both. */
+  void (*serve)(void *request, int32_t status, const char *kind, const char *policy, const uint8_t *body, uint64_t len);
   void (*quit)(void);
 } AlloyEngine;
 

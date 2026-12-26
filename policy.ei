@@ -1,0 +1,200 @@
+//! alloy.policy: the Content-Security-Policy that goes with each page. Pure.
+//!
+//! By default a page runs scripts of the app only, and talks to the app only. Text that slips into the
+//! page as HTML then cannot run as a script, nor send anything away. Inline scripts and handlers
+//! (`onclick=".."`) that stand in the HTML file keep working: the file is part of the program, so the
+//! policy names them by their hash. Ones that are added later are refused.
+
+import std.bytes
+import std.encoding
+import alloy.sha256
+
+type Rule = { directive: str, sources: List[String] }
+
+pub type Policy = { rules: List[Rule] }
+
+fn rule(directive: str, sources: List[str]) -> Rule {
+    let mut out: List[String] = List.new()
+    for s in sources { out.push(String.from(s)) }
+    Rule(directive, out)
+}
+
+/// What a page may do unless the app allows more. Styles may be inline: most frameworks set them.
+pub fn standard() -> Policy {
+    Policy(List[
+        rule("default-src", List["'self'"]),
+        rule("script-src", List["'self'", "'wasm-unsafe-eval'"]),
+        rule("style-src", List["'self'", "'unsafe-inline'"]),
+        rule("img-src", List["'self'", "data:", "blob:"]),
+        rule("media-src", List["'self'", "data:", "blob:"]),
+        rule("font-src", List["'self'", "data:"]),
+        rule("connect-src", List["'self'", "data:", "blob:"]),
+        rule("worker-src", List["'self'", "blob:"]),
+        rule("frame-src", List["'self'"]),
+        rule("object-src", List["'none'"]),
+        rule("base-uri", List["'self'"]),
+        rule("form-action", List["'self'"]),
+        rule("frame-ancestors", List["'self'"]),
+    ])
+}
+
+impl Policy {
+    /// Lets `directive` (one of `standard`'s) use `source` too, such as `https://api.example.com`.
+    /// Traps on a directive that is not there and on a source that is more than one.
+    fn allow(inout self, directive: str, source: str) {
+        for c in source.bytes() {
+            if c <= 32 || c == 44 || c == 59 || c >= 127 { panic("alloy: allow takes one source at a time: {source}") }
+        }
+        for i in 0..self.rules.len() {
+            if self.rules[i].directive == directive {
+                if directive == "object-src" { self.rules[i].sources = List.new() } // 'none' stands alone
+                self.rules[i].sources.push(String.from(source))
+                return
+            }
+        }
+        panic("alloy: allow knows no directive {directive}")
+    }
+
+    /// The header for a file. `html` is its text when it is a page, else nothing.
+    fn header(self, html: List[u8]) -> List[u8] {
+        let found = inline(html)
+        let mut out: List[u8] = List.new()
+        for r in self.rules {
+            if out.len() > 0 { out.extend("; ".bytes()) }
+            out.extend(r.directive.bytes())
+            for s in r.sources {
+                out.push(32)
+                out.extend(s.bytes())
+            }
+            if r.directive == "script-src" {
+                for s in found.scripts { add_hash(inout out, s) }
+                if found.handlers.len() > 0 { out.extend(" 'unsafe-hashes'".bytes()) }
+                for s in found.handlers { add_hash(inout out, s) }
+            }
+        }
+        out
+    }
+}
+
+/// A browser reads every line end as `\n` before it hashes.
+fn lines(s: List[u8]) -> List[u8] {
+    let mut out: List[u8] = List.new()
+    for i in 0..s.len() {
+        if s[i] != 13 { out.push(s[i]) } else if i + 1 == s.len() || s[i + 1] != 10 { out.push(10) }
+    }
+    out
+}
+
+fn add_hash(inout out: List[u8], code: List[u8]) {
+    out.extend(" 'sha256-".bytes())
+    out.extend(encoding.base64(sha256.digest(sha256.new(), lines(code))).bytes())
+    out.push(39)
+}
+
+/// The code that stands in a page: of `<script>` elements without `src`, and of `on..` attributes.
+pub type Inline = { scripts: List[List[u8]], handlers: List[List[u8]] }
+
+fn lower(c: u8) -> u8 { if c >= 65 && c <= 90 { c + 32 } else { c } }
+
+fn space(c: u8) -> bool { c == 32 || (c >= 9 && c <= 13) }
+
+/// Whether `s` has `word` (in lower case) at `at`, in any case.
+fn has(s: List[u8], at: usize, word: List[u8]) -> bool {
+    if at + word.len() > s.len() { return false }
+    for i in 0..word.len() {
+        if lower(s[at + i]) != word[i] { return false }
+    }
+    true
+}
+
+/// Where `word` is next, or the end.
+fn next(s: List[u8], from: usize, word: List[u8]) -> usize {
+    let mut i = from
+    while i < s.len() && !has(s, i, word) { i = i + 1 }
+    i
+}
+
+/// A browser hashes a handler after it has read the entities in it.
+fn entities(s: List[u8]) -> List[u8] {
+    let mut out: List[u8] = List.new()
+    let mut i: usize = 0
+    while i < s.len() {
+        let mut known = false
+        if s[i] == 38 {
+            for (text, c) in List[("&amp;", 38 as u8), ("&quot;", 34 as u8), ("&#39;", 39 as u8), ("&#x27;", 39 as u8), ("&apos;", 39 as u8), ("&#34;", 34 as u8), ("&lt;", 60 as u8), ("&gt;", 62 as u8)] {
+                if has(s, i, text.bytes()) {
+                    out.push(c)
+                    i = i + text.len()
+                    known = true
+                    break
+                }
+            }
+        }
+        if !known {
+            out.push(s[i])
+            i = i + 1
+        }
+    }
+    out
+}
+
+pub fn inline(html: List[u8]) -> Inline {
+    let mut scripts: List[List[u8]] = List.new()
+    let mut handlers: List[List[u8]] = List.new()
+    let n = html.len()
+    let mut i: usize = 0
+    while i < n {
+        if html[i] != 60 {
+            i = i + 1
+            continue
+        }
+        if has(html, i, "<!--".bytes()) {
+            i = next(html, i + 4, "-->".bytes())
+            continue
+        }
+        // the name of the element
+        let from = i + 1
+        i = from
+        while i < n && lower(html[i]) >= 97 && lower(html[i]) <= 122 { i = i + 1 }
+        if i == from { continue }
+        let script = i - from == 6 && has(html, from, "script".bytes())
+        // its attributes, to the `>`
+        let mut source = false
+        while i < n && html[i] != 62 {
+            if space(html[i]) || html[i] == 47 {
+                i = i + 1
+                continue
+            }
+            let name_at = i
+            i = i + 1
+            while i < n && !space(html[i]) && html[i] != 47 && html[i] != 61 && html[i] != 62 { i = i + 1 }
+            let name_end = i
+            while i < n && space(html[i]) { i = i + 1 }
+            let mut value: List[u8] = List.new()
+            if i < n && html[i] == 61 {
+                i = i + 1
+                while i < n && space(html[i]) { i = i + 1 }
+                let at = i
+                if i < n && (html[i] == 34 || html[i] == 39) {
+                    let quote = html[i]
+                    i = i + 1
+                    while i < n && html[i] != quote { i = i + 1 }
+                    value = bytes.slice(html, at + 1, i)
+                    if i < n { i = i + 1 }
+                } else {
+                    while i < n && !space(html[i]) && html[i] != 62 { i = i + 1 }
+                    value = bytes.slice(html, at, i)
+                }
+            }
+            if name_end - name_at == 3 && has(html, name_at, "src".bytes()) { source = true }
+            if name_end - name_at > 2 && has(html, name_at, "on".bytes()) { handlers.push(entities(value)) }
+        }
+        if i < n { i = i + 1 }
+        if script {
+            let end = next(html, i, "</script".bytes())
+            if !source && end > i { scripts.push(bytes.slice(html, i, end)) }
+            i = end
+        }
+    }
+    Inline(scripts, handlers)
+}

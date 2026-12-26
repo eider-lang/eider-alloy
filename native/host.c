@@ -112,10 +112,16 @@ static Message *take(uint64_t id, bool file) {
   return m;
 }
 
-void alloy_serve(uint64_t id, int32_t status, const char *kind, const uint8_t *body, uint64_t len) {
+void alloy_serve(uint64_t id, int32_t status, const char *kind, const uint8_t *policy, uint64_t policy_len,
+                 const uint8_t *body, uint64_t len) {
   Message *m = take(id, true);
   if (!m) return;
-  engine->serve(m->reply, status, kind, body, len);
+  char *text = malloc(policy_len + 1);
+  if (!text) abort();
+  memcpy(text, policy, policy_len);
+  text[policy_len] = 0;
+  engine->serve(m->reply, status, kind, text, body, len);
+  free(text);
   free(m);
 }
 

@@ -6,6 +6,7 @@ const WEB: List[u8] = comptime embed_dir("web")
 
 export fn app_main() uses io, threads {
     let mut app = alloy.app("Smoke", WEB)
+    app.allow("connect-src", "http://127.0.0.1:59999")
     app.command("echo", |b: List[u8]| -> Result[List[u8], String] { Ok(b) })
     app.command("fail", |b: List[u8]| -> Result[List[u8], String] { Err(String.from("refused")) })
     app.command("trap", |b: List[u8]| -> Result[List[u8], String] { Ok(List[b[99]]) })
