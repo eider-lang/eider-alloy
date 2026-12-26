@@ -44,6 +44,7 @@ The promise rejects with an `AlloyError`:
 | `argument` | The argument does not fit its type; `message` names the field. The handler did not run |
 | `crash` | The handler trapped. The app goes on |
 | `unknown` | There is no such command |
+| `denied` | The window may not call it: [security.md](security.md#what-each-window-may-use) |
 | `busy` | More than 10,000 calls wait already |
 
 ## Cancelling

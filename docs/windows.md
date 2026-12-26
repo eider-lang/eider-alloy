@@ -13,10 +13,12 @@ app.command("settings", |_: types.Empty| -> Result[types.Empty, String] {
     let w = windows.open(o)
     Ok(types.Nothing)
 })
+app.grant("settings", List["save_settings"]) // what its page may call
 ```
 
 - A window has a **name**. Opening one whose name is open brings that one to the front. `windows.named("settings")` is a handle to
   it: `title`, `size`, `maximize`, `fullscreen`, `minimize`, `show`, `hide`, `focus`, `close`, `state`.
+- Any window but "main" can call **nothing without a grant**: [security.md](security.md#what-each-window-may-use).
 - The fields of its options: `name, title, path, width, height, min_width, min_height, resizable, frame, maximized, fullscreen, hidden,
   parent, modal` (`Options` in [engine.ei](../engine.ei)).
 - It is **shown when its page is built**, so nobody sees an empty one; after two seconds in any case.

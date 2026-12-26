@@ -228,6 +228,22 @@
     await new Promise((resolve) => setTimeout(resolve, 100))
     check('a request to an allowed address is not', !refusals.some((r) => r.includes('127.0.0.1')))
     check('the app\'s own files can be fetched', (await fetch('/index.html')).ok)
+    // Parts of files, as a video asks for them.
+    const part = async (path, range) => {
+      const r = await fetch(path, range ? { headers: { Range: range } } : {})
+      return [r.status, r.headers.get('content-range'), (await r.arrayBuffer()).byteLength]
+    }
+    const whole = (await part('/index.html'))[2]
+    check('a part of a file', same(await part('/index.html', 'bytes=10-19'), [206, `bytes 10-19/${whole}`, 10]))
+    check('a part beyond its end', same(await part('/index.html', `bytes=${whole}-`), [416, `bytes */${whole}`, 0]))
+    check('a path of the app', (await (await fetch('/given/a%20b.txt')).text()) === '0123456789')
+    check('a part of it', same(await part('/given/a%20b.txt', 'bytes=-3'), [206, 'bytes 7-9/10', 3]))
+    const program = (await part('/given/disk'))[2]
+    check('a file of the disk', program > 100000)
+    check('a part of it from the disk', same(await part('/given/disk', 'bytes=1-3'), [206, `bytes 1-3/${program}`, 3]))
+    check('a file of a scope', (await (await fetch('/given/held')).text()).includes('NAME='))
+    const none = async (path) => (await fetch(path)).status
+    check('paths that are not there', same([await none('/given/no'), await none('/given/missing'), await none('/given/trap'), await none('/given/out')], [404, 404, 500, 404]))
     // Refused by the host: this page stays, and its bridge with it.
     location.href = 'https://example.com/'
     await new Promise((resolve) => setTimeout(resolve, 300))

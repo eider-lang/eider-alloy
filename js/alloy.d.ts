@@ -16,9 +16,9 @@ interface AlloyError<E = unknown> extends Error {
   command: string
   /**
    * `error`: the handler refused, and `data` is its value. `argument`: the argument does not fit. `crash`: the handler
-   * crashed. `unknown`: no such command. `busy`: too many calls at once.
+   * crashed. `unknown`: no such command. `denied`: this window may not call it. `busy`: too many calls at once.
    */
-  kind: 'error' | 'argument' | 'crash' | 'unknown' | 'busy'
+  kind: 'error' | 'argument' | 'crash' | 'unknown' | 'denied' | 'busy'
   data?: E
 }
 

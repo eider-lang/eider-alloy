@@ -9,6 +9,7 @@
 //! | `argument` | the argument does not fit the type; `message` names the field |
 //! | `crash` | the handler trapped; the app goes on |
 //! | `unknown` | there is no such command |
+//! | `denied` | the window may not call it (`app.grant`) |
 //! | `busy` | too many calls wait already |
 
 import core.sys
@@ -54,9 +55,9 @@ pub type Kind = | Once | Many | Raw
 
 type Command = { name: List[u8], kind: Kind, run: Run }
 
-pub type Api = { commands: List[Command], defs: types.Defs, once: List[String], many: List[String], raw: List[String], events: List[String] }
+pub type Api = { commands: List[Command], defs: types.Defs, once: List[String], many: List[String], raw: List[String], events: List[String], told: List[List[u8]], only: Option[List[List[u8]]] }
 
-pub fn new() -> Api { Api(List.new(), types.defs(), List.new(), List.new(), List.new(), List.new()) }
+pub fn new() -> Api { Api(List.new(), types.defs(), List.new(), List.new(), List.new(), List.new(), List.new(), None) }
 
 /// What a page may send at once. Larger data goes through `binary`.
 const LIMIT: u64 = 67108864
@@ -162,12 +163,34 @@ impl Api {
         let mut line = "'{name}': "
         line.append(types.of[T](inout self.defs))
         self.events.push(line)
+        self.told.push(name.bytes())
+    }
+
+    /// The same for a window that may use only what has one of these names.
+    fn limited(self, names: List[List[u8]]) -> Api {
+        let mut out = self.copy()
+        out.only = Some(names)
+        out
+    }
+
+    fn may(self, name: List[u8]) -> bool {
+        match self.only {
+            Some(names) => names.contains(name)
+            None => true
+        }
+    }
+
+    /// Whether there is a command, a stream or an event of this name.
+    fn has(self, name: List[u8]) -> bool {
+        for c in self.commands { if c.name == name { return true } }
+        self.told.contains(name)
     }
 
     /// Runs `name`, which must be of `kind`. A handler that traps gives a failure like one that returns it.
     fn answer(self, name: List[u8], kind: Kind, input: List[u8], call: Call, push: fn(List[u8]) -> bool) -> Result[List[u8], List[u8]] {
         for c in self.commands {
             if c.name == name && c.kind == kind {
+                if !self.may(name) { return Err(failure("denied", "alloy: this window may not call it: app.grant".bytes())) }
                 let run = c.run
                 return match task.catch(|| -> Result[List[u8], List[u8]] { run(input, call, push) }) {
                     Ok(r) => r

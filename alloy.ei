@@ -17,6 +17,7 @@
 import std.atomic
 import std.bytes
 import std.serialization
+import std.task
 import std.utf8
 import alloy.assets
 import alloy.bus
@@ -44,7 +45,7 @@ type Desk = { program: String, opened: Option[fn(List[String])], noticed: Option
 
 /// `window` is the first window, called "main": `app.window.width = 1200` before `run`. `id` is the app's name for the system,
 /// like "org.example.notes": alloy.toml has it, or set it first, and never change it, because what the app and its pages store is found by it.
-pub type App = { id: String, desk: Desk, window: engine.Options, web: List[u8], api: command.Api, policy: policy.Policy, link: Link, closing: Option[fn(Window) -> bool], stay: bool, menu: List[menu.Item], chosen: Option[fn(String, Window)], files: Option[fn(List[String], Window)] }
+pub type App = { id: String, desk: Desk, window: engine.Options, web: List[u8], api: command.Api, policy: policy.Policy, link: Link, closing: Option[fn(Window) -> bool], stay: bool, menu: List[menu.Item], chosen: Option[fn(String, Window)], files: Option[fn(List[String], Window)], grants: List[(String, List[List[u8]])], provided: List[(List[u8], fn(String) -> Option[assets.Answer])] }
 
 /// An app whose first window shows `index.html` of `web`: a directory packed with `comptime embed_dir(..)`.
 pub fn app(title: str, web: List[u8]) -> App uses ffi {
@@ -52,7 +53,7 @@ pub fn app(title: str, web: List[u8]) -> App uses ffi {
     let path = program.bytes()
     let name = bytes.slice(path, bytes.rfind_byte(path, 47).unwrap_or(0) + 1, path.len())
     let about = webkitgtk.about()
-    App(if about[0].len() > 0 { about[0] } else { utf8.lossy(name) }, Desk(program, None, None, None, None), window("main", title), web, command.new(), policy.standard(), Link(Chan.new(), session.credits(), atomic.new(0)), None, false, List.new(), None, None)
+    App(if about[0].len() > 0 { about[0] } else { utf8.lossy(name) }, Desk(program, None, None, None, None), window("main", title), web, command.new(), policy.standard(), Link(Chan.new(), session.credits(), atomic.new(0)), None, false, List.new(), None, None, List.new(), List.new())
 }
 
 /// What a window is to be like, for `Windows.open`. Its page is the app's first one, or that of `path`.
@@ -173,7 +174,7 @@ impl[T: serialization.Serialize + types.Typed] Event[T] {
         }
         text.push(93)
         if self.link.credits.recv().is_none() { return false }
-        self.link.tell(session.Emitted(window, text))
+        self.link.tell(session.Emitted(window, self.name.bytes(), text))
         true
     }
 }
@@ -222,6 +223,47 @@ impl App {
     /// `app.allow("connect-src", "https://api.example.com")`. `directive` is one of Content-Security-Policy's.
     fn allow(inout self, directive: str, source: str) { self.policy.allow(directive, source) }
 
+    /// What the pages of the window called `window` may use: commands, streams, events, and paths of `provide`, by their names.
+    /// The first window, "main", may use everything unless it has a grant; any other may use nothing without one.
+    /// A name that does not exist stops the build.
+    fn grant(inout self, window: str, names: List[str]) {
+        let mut all: List[List[u8]] = List.new()
+        for n in names { all.push(n.bytes()) }
+        self.grants.push((String.from(window), all))
+    }
+
+    /// Answers the addresses that begin with `path`, like "/thumbnails/": `run` gets the rest, decoded, and None is a 404.
+    /// The rest comes from the page: do not take it for a path of the disk without a check (alloy.scope).
+    fn provide(inout self, path: str, run: fn(String) -> Option[assets.Answer]) {
+        let p = path.bytes()
+        if p.len() < 3 || p[0] != 47 || p[p.len() - 1] != 47 || bytes.starts_with(p, HIDDEN.bytes()) { panic("alloy: provide takes a path like /thumbnails/, not {path}") }
+        self.provided.push((p, run))
+    }
+
+    /// What a window of this name may use.
+    fn for_window(self, name: String) -> command.Api {
+        let mut all: List[List[u8]] = List.new()
+        let mut found = false
+        for (window, names) in self.grants {
+            if window == name {
+                found = true
+                all.extend(names)
+            }
+        }
+        if !found && name == String.from("main") { return self.api }
+        self.api.limited(all)
+    }
+
+    fn check_grants(self) {
+        for (window, names) in self.grants {
+            for n in names {
+                let mut known = self.api.has(n)
+                for (path, run) in self.provided { known = known || path == n }
+                if !known { panic("alloy: {window} is granted {utf8.lossy(n)}, which does not exist") }
+            }
+        }
+    }
+
     /// The menu of the app's windows (alloy.menu).
     fn menu(inout self, items: List[menu.Item]) { self.menu = items }
 
@@ -266,6 +308,7 @@ impl App {
     /// seconds; if one takes longer, the process ends here. Call it from `app_main`, which is on the process's main
     /// thread, where a UI has to be.
     fn run(self) uses threads, ffi {
+        self.check_grants()
         if webkitgtk.marked("alloy_types") {
             webkitgtk.print_last(self.api.typescript().bytes())
         }
@@ -333,15 +376,15 @@ const PATIENCE: i64 = 2000
 
 fn drive(app: App, ui: webkitgtk.WebKitGtk) uses threads, ffi {
     let notes = app.link.notes
-    let files: Chan[(u64, List[u8])] = Chan.new()
+    let files: Chan[(u64, List[u8], List[u8])] = Chan.new()
     // One task finds all files: each task gets a copy of what it uses, and here that is the whole web directory.
     let web = app.web
     let rules = app.policy
     let server = spawn(|| -> () {
-        while let Some((id, path)) = files.recv() {
+        while let Some((id, path, range)) = files.recv() {
             let f = assets.find(web, path)
             let page = if f.kind == assets.HTML { f.body } else { List.new() }
-            notes.send(session.Found(id, f, rules.header(page)))
+            notes.send(session.Found(id, f, rules.header(page), range))
             webkitgtk.wake()
         }
     })
@@ -363,9 +406,10 @@ fn drive(app: App, ui: webkitgtk.WebKitGtk) uses threads, ffi {
                         None => { ui.answer(id, Err("alloy: the window has closed".bytes())) }
                     }
                 }
-                engine.Request(window, id, path, body) => {
-                    if !bytes.starts_with(path, HIDDEN.bytes()) {
-                        files.send((id, path))
+                engine.Request(window, id, path, body, range) => {
+                    if run.provided(id, window, path, range) {
+                    } else if !bytes.starts_with(path, HIDDEN.bytes()) {
+                        files.send((id, path, range))
                     } else if let Some(i) = run.at(window) {
                         run.pages[i].post(ui, id, bytes.slice(path, HIDDEN.len(), path.len()), body)
                     } else {
@@ -478,7 +522,7 @@ impl Run {
             None => 0
         }
         self.opened = self.opened % 65535 + 1
-        let mut page = session.new(self.app.api, options.name, self.opened, secret, self.app.link.notes, webkitgtk.wake)
+        let mut page = session.new(self.app.for_window(options.name), options.name, self.opened, secret, self.app.link.notes, webkitgtk.wake)
         let mut wanted = options.copy()
         wanted.files = self.app.files.is_some()
         if options.remember || webkitgtk.marked("alloy_dev") {
@@ -505,6 +549,44 @@ impl Run {
         self.pages[i].shown = true
         self.pages[i].timer.close()
         ui.change(self.pages[i].window, engine.Visible(true))
+    }
+
+    /// Whether `path` is one that the app answers itself: then a task does it.
+    fn provided(inout self, request: u64, window: u64, path: List[u8], range: List[u8]) -> bool uses threads, ffi {
+        for (prefix, give) in self.app.provided {
+            if !bytes.starts_with(path, prefix) { continue }
+            let rest = utf8.lossy(assets.decode(bytes.slice(path, prefix.len(), path.len())))
+            let notes = self.app.link.notes
+            let header = self.app.policy.header(List.new())
+            let text = "text/plain; charset=utf-8"
+            let i = match self.at(window) {
+                Some(n) => n
+                None => 0
+            }
+            if i == 0 || !self.pages[i].api.may(prefix) {
+                notes.send(session.Found(request, assets.File(403, text, "alloy: this window may not read it: app.grant".bytes()), header, List.new()))
+                webkitgtk.wake()
+                return true
+            }
+            self.pages[i].work(|| -> () {
+                match task.catch(|| -> Option[assets.Answer] { give(rest) }) {
+                    Ok(answer) => {
+                        match answer {
+                            Some(a) => {
+                                match a {
+                                    assets.Bytes(kind, body) => { notes.send(session.Found(request, assets.File(200, kind, body), header, range)) }
+                                    _ => { notes.send(session.OnDisk(request, a, header, range)) }
+                                }
+                            }
+                            None => { notes.send(session.Found(request, assets.File(404, text, "not found".bytes()), header, List.new())) }
+                        }
+                    }
+                    Err(why) => { notes.send(session.Found(request, assets.File(500, text, why.bytes()), header, List.new())) }
+                }
+            })
+            return true
+        }
+        false
     }
 
     /// What the page wants of its own window.
@@ -731,11 +813,27 @@ impl Run {
     /// Something from a task.
     fn note(inout self, ui: webkitgtk.WebKitGtk, n: session.Note) uses threads, ffi {
         match n {
-            session.Found(request, f, header) => { ui.serve(request, f.status, f.kind, List[("Content-Security-Policy", header)], f.body) }
-            session.Emitted(name, text) => {
+            session.Found(request, f, header, range) => {
+                let mut head = List[("Content-Security-Policy", header), ("Accept-Ranges", "bytes".bytes())]
+                let size = f.body.len()
+                match assets.range(if f.status == 200 { range } else { List.new() }, size as u64) {
+                    assets.Whole => { ui.serve(request, f.status, f.kind, head, f.body) }
+                    assets.Beyond => {
+                        head.push(("Content-Range", "bytes */{size}".bytes()))
+                        ui.serve(request, 416, f.kind, head, List.new())
+                    }
+                    assets.Part(start, end) => {
+                        let last = end - 1
+                        head.push(("Content-Range", "bytes {start}-{last}/{size}".bytes()))
+                        ui.serve(request, 206, f.kind, head, bytes.slice(f.body, start as usize, end as usize))
+                    }
+                }
+            }
+            session.OnDisk(request, path, header, range) => { ui.serve_file(request, path, List[("Content-Security-Policy", header)], range) }
+            session.Emitted(name, event, text) => {
                 let mut to: List[usize] = List.new()
                 for i in 0..self.pages.len() {
-                    if self.pages[i].open && self.pages[i].listening && (name.len() == 0 || self.pages[i].name == name) { to.push(i) }
+                    if self.pages[i].open && self.pages[i].listening && (name.len() == 0 || self.pages[i].name == name) && self.pages[i].api.may(event) { to.push(i) }
                 }
                 if to.len() == 0 { self.app.link.credits.send(true) }
                 let one = session.heard(text, to.len(), self.app.link.credits)

@@ -1,0 +1,59 @@
+// The well-known tricks with names, against real files.
+// links GLib
+import alloy.scope
+import std.fs
+import std.proc
+import std.utf8
+
+fn said(r: Result[(), String]) -> str { if r.is_ok() { "done" } else { "refused" } }
+
+fn main() uses io, fs, net, ffi {
+    let made = proc.output(List["mktemp".bytes(), "-d".bytes()]).unwrap()
+    let top = utf8.lossy(bytes_of(made.out))
+    let make = fs.mkdir_all("{top}/in/sub".bytes())
+    let w1 = fs.write("{top}/secret".bytes(), "secret".bytes())
+    let w2 = fs.write("{top}/in/a.txt".bytes(), "a".bytes())
+    let w3 = fs.write("{top}/in/sub/b.txt".bytes(), "b".bytes())
+    let w4 = fs.mkdir_all("{top}/inside".bytes())
+    let w5 = fs.write("{top}/inside/c".bytes(), "beside".bytes())
+    let l1 = fs.symlink("../secret".bytes(), "{top}/in/link".bytes())
+    let l2 = fs.symlink("..".bytes(), "{top}/in/up".bytes())
+    let l3 = fs.symlink("{top}/secret".bytes(), "{top}/in/whole".bytes())
+    let l4 = fs.symlink("a.txt".bytes(), "{top}/in/good".bytes())
+    let l5 = fs.symlink("/proc/self/fd".bytes(), "{top}/in/fds".bytes())
+    let s = scope.dir("{top}/in")
+    for name in List["a.txt", "sub/b.txt", "sub/../a.txt", "./a.txt", "good", "../secret", "sub/../../secret", "link", "up/secret", "whole", "/etc/passwd", "../inside/c", "fds/0", "..", ".", "", "sub", "nothing", "a.txt/"] {
+        match s.read(String.from(name)) {
+            Ok(b) => { print("read {name}: {utf8.lossy(b)}") }
+            Err(why) => { print("read {name}: refused") }
+        }
+    }
+    for name in List["new.txt", "sub/new.txt", "a.txt", "link", "up/new", "../new", "/tmp/alloy-new", "no/new", "..", "sub/..", "", "sub"] {
+        let how = said(s.write(String.from(name), "new".bytes()))
+        print("write {name}: {how}")
+    }
+    let kept = fs.read("{top}/secret".bytes()).unwrap()
+    print("the secret is {utf8.lossy(kept)}")
+    for name in List["up/x", "x"] {
+        let how = said(s.make_dir(String.from(name)))
+        print("make {name}: {how}")
+    }
+    for name in List["../secret", "whole", "x", "sub"] {
+        let how = said(s.remove(String.from(name)))
+        print("remove {name}: {how}")
+    }
+    for name in List["", "sub", "..", "up", "a.txt"] {
+        let mut names: List[List[u8]] = List.new()
+        for n in s.list(String.from(name)).unwrap_or(List.new()) { names.push(n.bytes()) }
+        let mut line = String.from("")
+        for n in fs.sort(names) { line.append(" {utf8.lossy(n)}") }
+        print("in {name}:{line}")
+    }
+    let gone = fs.remove_all(top.bytes())
+}
+
+fn bytes_of(line: List[u8]) -> List[u8] {
+    let mut out: List[u8] = List.new()
+    for c in line { if c != 10 { out.push(c) } }
+    out
+}

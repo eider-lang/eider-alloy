@@ -13,6 +13,8 @@
 import core.sys
 import std.bytes
 import std.utf8
+import alloy.assets
+import alloy.scope
 import alloy.bus
 import alloy.clib
 import alloy.dialog
@@ -26,7 +28,6 @@ extern "c" fn dlerror() -> u64
 extern "c" fn exit(code: i32)
 extern "c" fn _exit(code: i32)
 extern "c" fn fflush(stream: u64) -> i32
-extern "c" fn getrandom(inout into: List[u8], flags: u32) -> i64
 
 extern "c" fn g_str_has_prefix(text: u64, prefix: u64) -> i32
 extern "c" fn g_main_context_default() -> u64
@@ -125,6 +126,13 @@ extern "c" fn webkit_script_message_reply_return_value(reply: u64, value: u64)
 extern "c" fn webkit_script_message_reply_return_error_message(reply: u64, text: u64)
 extern "c" fn webkit_uri_scheme_request_get_web_view(request: u64) -> u64
 extern "c" fn webkit_uri_scheme_request_get_path(request: u64) -> u64
+extern "c" fn webkit_uri_scheme_request_get_http_headers(request: u64) -> u64
+extern "c" fn soup_message_headers_get_one(headers: u64, name: str) -> u64
+extern "c" fn g_mapped_file_new(path: u64, writable: i32, error: u64) -> u64
+extern "c" fn g_mapped_file_new_from_fd(file: i32, writable: i32, error: u64) -> u64
+extern "c" fn g_mapped_file_get_bytes(file: u64) -> u64
+extern "c" fn g_mapped_file_unref(file: u64)
+extern "c" fn g_bytes_new_from_bytes(bytes: u64, from: usize, size: usize) -> u64
 extern "c" fn webkit_uri_scheme_request_get_http_body(request: u64) -> u64
 extern "c" fn webkit_uri_scheme_request_finish_with_response(request: u64, response: u64)
 extern "c" fn webkit_uri_scheme_response_new(stream: u64, size: i64) -> u64
@@ -596,7 +604,9 @@ impl engine.Engine for WebKitGtk {
         }
         if kind == clib.FILE {
             let path = clib.text(unsafe { webkit_uri_scheme_request_get_path(first) })
-            return Some(engine.Request(window, first, path, second))
+            let headers = unsafe { webkit_uri_scheme_request_get_http_headers(first) }
+            let range = if headers == 0 { List.new() } else { clib.text(unsafe { soup_message_headers_get_one(headers, "Range") }) }
+            return Some(engine.Request(window, first, path, second, range))
         }
         if kind == clib.MENU { return Some(engine.Menu(window, utf8.lossy(clib.taken(first)))) }
         if kind == clib.CHOSE { return Some(engine.Answered(window, gtk.answered(self.gtk4, first, second))) }
@@ -629,23 +639,51 @@ impl engine.Engine for WebKitGtk {
     }
 
     fn serve(self, file: u64, status: i32, kind: str, headers: List[(str, List[u8])], body: List[u8]) uses ffi {
-        let data = unsafe { g_bytes_new(body) }
-        let stream = unsafe { g_memory_input_stream_new_from_bytes(data) }
-        let response = unsafe { webkit_uri_scheme_response_new(stream, body.len() as i64) }
-        unsafe { webkit_uri_scheme_response_set_status(response, status, 0) }
-        unsafe { webkit_uri_scheme_response_set_content_type(response, kind) }
-        let all = unsafe { soup_message_headers_new(1) } // of a response, which takes them over
-        for (name, value) in headers {
-            let copy = unsafe { g_strndup(value) }
-            unsafe { soup_message_headers_append(all, name, copy) }
-            unsafe { g_free(copy) }
+        serve_bytes(file, status, kind, headers, unsafe { g_bytes_new(body) })
+    }
+
+    fn serve_file(self, file: u64, what: assets.Answer, headers: List[(str, List[u8])], range: List[u8]) uses ffi {
+        let mut map: u64 = 0
+        let mut name = String.from("")
+        match what {
+            assets.Disk(path) => {
+                let at = unsafe { g_strndup(path.bytes()) }
+                map = unsafe { g_mapped_file_new(at, 0, 0) }
+                unsafe { g_free(at) }
+                name = path
+            }
+            assets.Held(open, called) => {
+                map = unsafe { g_mapped_file_new_from_fd(open, 0, 0) }
+                scope.close_it(open)
+                name = called
+            }
+            assets.Bytes(kind, body) => {}
         }
-        unsafe { webkit_uri_scheme_response_set_http_headers(response, all) }
-        unsafe { webkit_uri_scheme_request_finish_with_response(file, response) }
-        unsafe { g_object_unref(response) }
-        unsafe { g_object_unref(stream) }
-        unsafe { g_bytes_unref(data) }
-        unsafe { g_object_unref(file) }
+        if map == 0 {
+            self.serve(file, 404, "text/plain; charset=utf-8", headers, "not found".bytes())
+            return
+        }
+        let all = unsafe { g_mapped_file_get_bytes(map) }
+        unsafe { g_mapped_file_unref(map) } // the bytes hold it
+        let size = unsafe { g_bytes_get_size(all) }
+        let kind = assets.content_type(name.bytes())
+        let mut head = headers.copy()
+        head.push(("Accept-Ranges", "bytes".bytes()))
+        match assets.range(range, size as u64) {
+            assets.Whole => { serve_bytes(file, 200, kind, head, all) }
+            assets.Beyond => {
+                unsafe { g_bytes_unref(all) }
+                head.push(("Content-Range", "bytes */{size}".bytes()))
+                self.serve(file, 416, kind, head, List.new())
+            }
+            assets.Part(start, end) => {
+                let part = unsafe { g_bytes_new_from_bytes(all, start as usize, (end - start) as usize) }
+                unsafe { g_bytes_unref(all) }
+                let last = end - 1
+                head.push(("Content-Range", "bytes {start}-{last}/{size}".bytes()))
+                serve_bytes(file, 206, kind, head, part)
+            }
+        }
     }
 
     fn read(self, body: u64) -> List[u8] uses ffi {
@@ -664,6 +702,27 @@ impl engine.Engine for WebKitGtk {
     }
 
     fn now(self) -> i64 uses ffi { unsafe { g_get_monotonic_time() } }
+}
+
+/// `data` is a GBytes that this frees.
+fn serve_bytes(file: u64, status: i32, kind: str, headers: List[(str, List[u8])], data: u64) uses ffi {
+    let size = unsafe { g_bytes_get_size(data) }
+    let stream = unsafe { g_memory_input_stream_new_from_bytes(data) }
+    let response = unsafe { webkit_uri_scheme_response_new(stream, size as i64) }
+    unsafe { webkit_uri_scheme_response_set_status(response, status, 0) }
+    unsafe { webkit_uri_scheme_response_set_content_type(response, kind) }
+    let all = unsafe { soup_message_headers_new(1) } // of a response, which takes them over
+    for (name, value) in headers {
+        let copy = unsafe { g_strndup(value) }
+        unsafe { soup_message_headers_append(all, name, copy) }
+        unsafe { g_free(copy) }
+    }
+    unsafe { webkit_uri_scheme_response_set_http_headers(response, all) }
+    unsafe { webkit_uri_scheme_request_finish_with_response(file, response) }
+    unsafe { g_object_unref(response) }
+    unsafe { g_object_unref(stream) }
+    unsafe { g_bytes_unref(data) }
+    unsafe { g_object_unref(file) }
 }
 
 /// Ends the app, from any thread. Eider has no globals, so the mark is kept beside GLib's own.

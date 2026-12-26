@@ -3,6 +3,7 @@
 //! An app can run on several engines. When it starts it takes the first that the system has (alloy.linux),
 //! and uses only that one. alloy.ei knows no toolkit; an engine knows nothing of commands and files.
 
+import alloy.assets
 import alloy.dialog
 import alloy.menu
 
@@ -51,7 +52,7 @@ pub type Said = { id: u64, path: String, member: String, args: String }
 /// in the answer.
 pub type Event =
     | Message(window: u64, id: u64, text: List[u8])             // the bridge posted this
-    | Request(window: u64, id: u64, path: List[u8], body: u64)  // a path of alloy://app/, percent-encoded, and a body for `read`, or 0
+    | Request(window: u64, id: u64, path: List[u8], body: u64, range: List[u8])  // a path of alloy://app/, percent-encoded, a body for `read`, or 0, and the Range header
     | Closing(window: u64)                                      // the user wants to close it; it stays until `close`
     | Menu(window: u64, id: String)                             // an entry was chosen: its id, or "alloy:<a standard one>"
     | Answered(token: u64, answer: dialog.Answer)               // of `ask`
@@ -98,6 +99,8 @@ pub trait Engine {
     fn answer(self, message: u64, answer: Result[List[u8], List[u8]])
     /// Answers a request, once. The engine must enforce the Content-Type and the headers.
     fn serve(self, request: u64, status: i32, kind: str, headers: List[(str, List[u8])], body: List[u8])
+    /// Answers a request with a file of the disk, a `Disk` or a `Held`, or the part of it that `range`, a Range header, asks for.
+    fn serve_file(self, request: u64, what: assets.Answer, headers: List[(str, List[u8])], range: List[u8])
     /// The body of a request, once, from any thread.
     fn read(self, body: u64) -> List[u8]
     /// Microseconds on a clock that only goes forward.

@@ -1,0 +1,182 @@
+//! alloy.scope: files below one directory, by names that come from a page.
+//!
+//! ```text
+//! let notes = scope.dir(app.system().dirs().data)
+//! app.command("read", |name: String| -> Result[String, String] { Ok(utf8.lossy(notes.read(name)?)) })
+//! ```
+//!
+//! Whatever the name says, nothing outside is reached: not by `..`, not by a whole path, not by a link, and not by a link
+//! that somebody puts there in between, because the kernel checks while it opens (Linux 5.6, openat2). An app that has no
+//! `fs` in its functions can only use files this way, and the compiler holds it to that.
+
+import std.bytes
+import std.utf8
+import alloy.assets
+import alloy.clib
+
+extern "c" fn syscall(number: i64, dir: i64, name: u64, how: u64, size: usize) -> i64
+extern "c" fn open(path: u64, flags: i32, mode: i32) -> i32
+extern "c" fn openat(dir: i32, name: u64, flags: i32, mode: i32) -> i32
+extern "c" fn close(file: i32) -> i32
+extern "c" fn read(file: i32, inout into: List[u8]) -> i64
+extern "c" fn fsync(file: i32) -> i32
+extern "c" fn renameat(from: i32, old: u64, to: i32, new: u64) -> i32
+extern "c" fn unlinkat(dir: i32, name: u64, flags: i32) -> i32
+extern "c" fn mkdirat(dir: i32, name: u64, mode: i32) -> i32
+extern "c" fn g_dir_open(path: u64, flags: i32, error: u64) -> u64
+extern "c" fn g_dir_read_name(dir: u64) -> u64
+extern "c" fn g_dir_close(dir: u64)
+
+const OPENAT2: i64 = 437
+const CLOEXEC: i32 = 524288
+const NONBLOCK: i32 = 2048 // a pipe holds up nobody
+const CREATE: i32 = 193    // for writing, and it must not be there
+/// RESOLVE_BENEATH and RESOLVE_NO_MAGICLINKS.
+const BENEATH: u8 = 10
+
+pub type Scope = { root: String }
+
+/// The files below `path`, which the app chooses and not a page.
+pub fn dir(path: String) -> Scope { Scope(path) }
+
+pub fn close_it(file: i32) uses ffi { let done = unsafe { close(file) } }
+
+impl Scope {
+    /// Opens `name` below the root: 0 for reading.
+    fn open(self, name: String, flags: i32) -> Result[i32, String] uses ffi {
+        let refused: Result[i32, String] = Err("cannot open {name}")
+        let at = unsafe { g_strndup(self.root.bytes()) }
+        let root = unsafe { open(at, CLOEXEC, 0) }
+        unsafe { g_free(at) }
+        if root < 0 { return refused }
+        let all = flags + CLOEXEC + NONBLOCK
+        let mut how: List[u8] = List.new()
+        let mut rest = all as u64
+        for i in 0..8 {
+            how.push((rest % 256) as u8)
+            rest = rest / 256
+        }
+        for i in 0..8 { how.push(0) }
+        how.push(BENEATH)
+        for i in 0..7 { how.push(0) }
+        let into = unsafe { g_malloc0(24) }
+        let copy = unsafe { memcpy(into, how) }
+        let text = unsafe { g_strndup(if name.len() == 0 { ".".bytes() } else { name.bytes() }) }
+        let file = unsafe { syscall(OPENAT2, root as i64, text, into, 24) }
+        unsafe { g_free(text) }
+        unsafe { g_free(into) }
+        close_it(root)
+        if file < 0 { refused } else { Ok(file as i32) }
+    }
+
+    /// The directory that `name` is in, opened, and its last part, which is a name and nothing else.
+    fn parent(self, name: String) -> Result[(i32, List[u8]), String] uses ffi {
+        let n = name.bytes()
+        let cut = bytes.rfind_byte(n, 47)
+        let last = match cut {
+            Some(i) => bytes.slice(n, i + 1, n.len())
+            None => n
+        }
+        if last.len() == 0 || last == ".".bytes() || last == "..".bytes() { return Err("cannot open {name}") }
+        let before = match cut {
+            Some(i) => bytes.slice(n, 0, if i == 0 { 1 } else { i })
+            None => List.new()
+        }
+        Ok((self.open(utf8.lossy(before), 65536)?, last)) // O_DIRECTORY
+    }
+
+    fn read(self, name: String) -> Result[List[u8], String] uses ffi {
+        let file = self.open(name, 0)?
+        let mut out: List[u8] = List.new()
+        let mut some: List[u8] = List.new()
+        for i in 0..65536 { some.push(0) }
+        while true {
+            let n = unsafe { read(file, inout some) }
+            if n < 0 {
+                close_it(file)
+                return Err("cannot read {name}")
+            }
+            if n == 0 { break }
+            out.extend(if n == 65536 { some } else { bytes.slice(some, 0, n as usize) })
+        }
+        close_it(file)
+        Ok(out)
+    }
+
+    /// Writes a file, whose directory is there. It has what it had or all of `data`, never a part.
+    fn write(self, name: String, data: List[u8]) -> Result[(), String] uses ffi {
+        let failed: Result[(), String] = Err("cannot write {name}")
+        let (dir, last) = self.parent(name)?
+        let mut some: List[u8] = List[0 as u8, 0, 0, 0, 0, 0, 0, 0]
+        let got = unsafe { getrandom(inout some, 0) }
+        let mut fresh = ".alloy-".bytes()
+        for b in some { fresh.push(97 + b % 26) }
+        let new = unsafe { g_strndup(fresh) }
+        let old = unsafe { g_strndup(last) }
+        let file = unsafe { openat(dir, new, CREATE + CLOEXEC, 384) }
+        let mut ok = file >= 0
+        let mut from: usize = 0
+        while ok && from < data.len() {
+            let to = if data.len() - from > 1048576 { from + 1048576 } else { data.len() }
+            let n = unsafe { write(file, bytes.slice(data, from, to)) }
+            if n <= 0 { ok = false } else { from = from + n as usize }
+        }
+        if file >= 0 {
+            if ok { ok = unsafe { fsync(file) == 0 } }
+            close_it(file)
+            if ok { ok = unsafe { renameat(dir, new, dir, old) == 0 } }
+            if !ok { let gone = unsafe { unlinkat(dir, new, 0) } }
+        }
+        unsafe { g_free(new) }
+        unsafe { g_free(old) }
+        close_it(dir)
+        if ok { Ok(()) } else { failed }
+    }
+
+    /// Removes a file, or an empty directory. A link goes, not what it leads to.
+    fn remove(self, name: String) -> Result[(), String] uses ffi {
+        let (dir, last) = self.parent(name)?
+        let at = unsafe { g_strndup(last) }
+        let mut ok = unsafe { unlinkat(dir, at, 0) == 0 }
+        if !ok { ok = unsafe { unlinkat(dir, at, 512) == 0 } }
+        unsafe { g_free(at) }
+        close_it(dir)
+        if ok { Ok(()) } else { Err("cannot remove {name}") }
+    }
+
+    /// Makes a directory in one that is there.
+    fn make_dir(self, name: String) -> Result[(), String] uses ffi {
+        let (dir, last) = self.parent(name)?
+        let at = unsafe { g_strndup(last) }
+        let ok = unsafe { mkdirat(dir, at, 448) == 0 }
+        unsafe { g_free(at) }
+        close_it(dir)
+        if ok { Ok(()) } else { Err("cannot make {name}") }
+    }
+
+    /// The names in a directory, in no order. "" is the root.
+    fn list(self, name: String) -> Result[List[String], String] uses ffi {
+        let dir = self.open(name, 65536)?
+        let at = unsafe { g_strndup("/proc/self/fd/{dir}".bytes()) }
+        let all = unsafe { g_dir_open(at, 0, 0) }
+        unsafe { g_free(at) }
+        close_it(dir)
+        if all == 0 { return Err("cannot list {name}") }
+        let mut out: List[String] = List.new()
+        while true {
+            let one = unsafe { g_dir_read_name(all) }
+            if one == 0 { break }
+            out.push(utf8.lossy(clib.text(one)))
+        }
+        unsafe { g_dir_close(all) }
+        Ok(out)
+    }
+
+    /// The file as an answer of `App.provide`, or None.
+    fn give(self, name: String) -> Option[assets.Answer] uses ffi {
+        match self.open(name, 0) {
+            Ok(file) => Some(assets.Held(file, name))
+            Err(why) => None
+        }
+    }
+}

@@ -51,5 +51,5 @@ notes can use threads: app_main (main.ei:6)
 alloy can use ffi: alloy_app_main (alloy.ei:842)
 ```
 
-`alloy caps --accept` writes that to `alloy.caps`, which you commit. `alloy caps --check`, before a release or in CI, fails when any package has come to reach
-more. `ffi` is C, which can do anything: a package that has it is limited by nothing else in the list.
+`alloy caps --accept` writes that to `alloy.caps`, which you commit. From then on `alloy build` fails when any package has come to reach more, and names it;
+`alloy build --dev` and `alloy dev` do not. `alloy caps --check` only looks. `ffi` is C, which can do anything: a package that has it is limited by nothing else in the list.

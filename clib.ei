@@ -28,6 +28,7 @@ pub extern "c" fn g_queue_push_tail(queue: u64, entry: u64)
 pub extern "c" fn g_signal_connect_data(object: u64, signal: str, call: u64, data: u64, free: u64, flags: i32) -> u64
 pub extern "c" fn g_strndup(text: List[u8]) -> u64
 pub extern "c" fn gdk_display_get_default() -> u64
+pub extern "c" fn getrandom(inout into: List[u8], flags: u32) -> i64
 pub extern "c" fn getenv(name: str) -> u64
 pub extern "c" fn gtk_widget_destroy(widget: u64) // GTK 3
 pub extern "c" fn gtk_window_destroy(window: u64) // GTK 4

@@ -110,6 +110,8 @@ fn main() uses io, fs, net, clock {
                 Err(why) => { fail(json, why) }
             }
         } else if what == String.from("build") || what == String.from("run") {
+            let dev = flags.contains(String.from("--dev"))
+            if !dev && fs.exists("{a.dir}/alloy.caps".bytes()) { stop_if_grown(a, json) }
             match build.build(a, if flags.contains(String.from("--dev")) { build.Dev } else { build.Release }) {
                 Ok(t) => {
                     if json { io.outln("{{\"ok\":true,\"program\":{text(a.program)}}}".bytes()) } else { io.errln("built {a.program}".bytes()) }
@@ -148,6 +150,20 @@ fn doctor_(json: bool) uses io, fs, net {
     if bad { env.exit(1) }
 }
 
+/// Ends with an error when a package can reach more than alloy.caps says.
+fn stop_if_grown(a: build.App, json: bool) uses io, fs, net {
+    let file = "{a.dir}/alloy.caps"
+    match caps.all_of(a) {
+        Ok(all) => {
+            let more = caps.grown(fs.read_text(file.bytes()).unwrap_or(String.from("")), caps.record(all))
+            if more.len() == 0 { return }
+            let list = strings.join(more, "\n  ")
+            fail(json, "these can reach more than {file} says. If that is right: alloy caps --accept\n  {list}")
+        }
+        Err(why) => { fail(json, why) }
+    }
+}
+
 fn caps_(a: build.App, json: bool, check: bool, accept: bool) uses io, fs, net {
     match caps.all_of(a) {
         Ok(all) => {
@@ -159,13 +175,8 @@ fn caps_(a: build.App, json: bool, check: bool, accept: bool) uses io, fs, net {
                 return
             }
             if check {
-                let more = caps.grown(fs.read_text(file.bytes()).unwrap_or(String.from("")), now)
-                if more.len() == 0 {
-                    if json { io.outln("{{\"ok\":true}}".bytes()) } else { io.outln("no package can reach more than alloy.caps says".bytes()) }
-                    return
-                }
-                let list = strings.join(more, "\n  ")
-                fail(json, "these can reach more than {file} says. If that is right: alloy caps --accept\n  {list}")
+                stop_if_grown(a, json)
+                if json { io.outln("{{\"ok\":true}}".bytes()) } else { io.outln("no package can reach more than alloy.caps says".bytes()) }
                 return
             }
             let mut out = String.from("")

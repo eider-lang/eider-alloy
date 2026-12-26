@@ -44,13 +44,15 @@ await alloy.invoke('greet', 42)    // does not compile: the types come from the 
 - The `alloy` command: templates, a development mode that follows the Eider code too, and a report of what each package can reach: [docs/tools.md](docs/tools.md).
 - Handlers run beside each other and never on the UI thread, so a slow one freezes nothing.
 - A handler that crashes rejects its call, and the app goes on.
-- The page can call only registered commands, and cannot navigate away from the app.
+- The page can call only registered commands, and cannot navigate away from the app. Other windows than the first can call only what they were granted.
+- Files by names from the page, without a way out of their directory, and a build that stops when a package has come to reach more:
+  [docs/security.md](docs/security.md).
 
 ## What is meant to make it better
 
 Planned, not built; the reasons and sources are in [docs/research.md](docs/research.md).
 
-- **The backend has limits too.** `alloy caps` reports which package can reach files, the network or C, and stops a release in which that grew.
+- **The backend has limits too.** `alloy build` stops when a package has come to reach files, the network or C.
   Still to come: limits while the app runs. Tauri and Electron leave the backend unrestricted.
 - **Small, signed updates that undo themselves** when the new version does not start, on all three systems.
 - **A pinned engine as an option** that renders the same everywhere, behind the interface that the system's engines use already.

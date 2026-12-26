@@ -1,8 +1,10 @@
 // In a real window: the page checks everything and reports with `done` (scripts/smoke.sh).
 import alloy
+import alloy.assets
 import alloy.command
 import alloy.dialog
 import alloy.menu
+import alloy.scope
 import core.sys
 import std.atomic
 import std.env
@@ -142,6 +144,17 @@ export fn app_main() uses io, fs, threads {
     app.on_closing(|w: alloy.Window| -> bool {
         heard.send("closing {w.name}")
         asked.add(1, atomic.SeqCst) > 0
+    })
+    app.grant("second", List["say", "tick"])
+    // Paths of the app's own: from memory, from the disk, and one that fails.
+    app.provide("/given/", |name: String| -> Option[assets.Answer] {
+        if name == String.from("a b.txt") { return Some(assets.Bytes("text/plain", "0123456789".bytes())) }
+        if name == String.from("disk") { return Some(assets.Disk(String.from("/proc/self/exe"))) }
+        if name == String.from("held") { return scope.dir(String.from("/usr/lib")).give(String.from("os-release")) }
+        if name == String.from("out") { return scope.dir(String.from("/usr/lib")).give(String.from("../../etc/passwd")) }
+        if name == String.from("missing") { return Some(assets.Disk(String.from("/nowhere/at/all"))) }
+        if name == String.from("trap") { panic("trapped") }
+        None
     })
     // Menus, dialogs, the clipboard and dropped files.
     app.menu(List[

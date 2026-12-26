@@ -45,7 +45,7 @@ pub type Note =
     | Posted(key: u64, request: u64, answer: Result[List[u8], List[u8]])
     | Item(key: u64, value: List[u8])
     | Ended(key: u64, why: Option[List[u8]])
-    | Emitted(window: String, text: List[u8])   // "" for all windows
+    | Emitted(window: String, name: List[u8], text: List[u8])   // "" for all windows
     | Decided(key: u64, close: bool)
     | Overdue(key: u64)
     | Done(key: u64)
@@ -62,7 +62,8 @@ pub type Note =
     | Displays(to: Chan[List[engine.Display]])
     | SetTray(tray: tray.Tray)
     | Dark(on: bool)
-    | Found(request: u64, file: assets.File, policy: List[u8])
+    | Found(request: u64, file: assets.File, policy: List[u8], range: List[u8])
+    | OnDisk(request: u64, file: assets.Answer, policy: List[u8], range: List[u8])
 
 /// An event on its way to `left` windows. The last that takes it gives the credit back.
 pub type Heard = { text: List[u8], left: atomic.Atomic, credits: Chan[bool] }

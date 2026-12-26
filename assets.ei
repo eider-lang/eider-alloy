@@ -9,6 +9,37 @@ import std.embed
 
 pub type File = { status: i32, kind: str, body: List[u8] }
 
+/// What the app gives for a path of its own (`app.provide`): bytes with their media type, or a file of the disk, whose
+/// name says the type (`Scope.give` has it open already: `Held`). A file is not read into memory; it must not be cut shorter while a page reads it.
+pub type Answer = | Bytes(kind: str, body: List[u8]) | Disk(path: String) | Held(file: i32, name: String)
+
+/// The part of `size` bytes that a request asks for, from `Part.start` to before `Part.end`.
+pub type Range = | Whole | Part(start: u64, end: u64) | Beyond
+
+/// Reads a `Range` header. Several ranges, and what is no range of bytes, count as none, which HTTP allows.
+pub fn range(header: List[u8], size: u64) -> Range {
+    if !bytes.starts_with(header, "bytes=".bytes()) { return Whole }
+    let ends = bytes.split(bytes.slice(header, 6, header.len()), 45)
+    if ends.len() != 2 { return Whole }
+    let last = bytes.parse_u64(ends[1])
+    if ends[0].len() == 0 {
+        return match last {
+            Some(n) => if n == 0 || size == 0 { Beyond } else { Part(if n < size { size - n } else { 0 }, size) }
+            None => Whole
+        }
+    }
+    match bytes.parse_u64(ends[0]) {
+        Some(from) => {
+            if ends[1].len() > 0 && last.is_none() { return Whole }
+            let to = last.unwrap_or(size)
+            if to < from { return Whole }
+            if from >= size { return Beyond }
+            Part(from, if to < size { to + 1 } else { size })
+        }
+        None => Whole
+    }
+}
+
 const SLASH: u8 = 47
 const DOT: u8 = 46
 const PERCENT: u8 = 37
@@ -76,7 +107,7 @@ fn extension(name: List[u8]) -> List[u8] {
 pub const HTML: str = "text/html; charset=utf-8"
 
 /// Browsers refuse a module script or a WebAssembly module that comes with the wrong type.
-fn content_type(name: List[u8]) -> str {
+pub fn content_type(name: List[u8]) -> str {
     let e = extension(name)
     for (ends, kind) in List[
         ("html", HTML), ("htm", HTML),

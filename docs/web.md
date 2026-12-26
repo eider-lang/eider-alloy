@@ -90,6 +90,7 @@ prints what was refused.
 
 ## Addresses
 
+- `/pictures/..` can be the app's own, from memory or the disk: `app.provide`, in [security.md](security.md#files-that-a-page-names).
 - `/assets/app.js` is that file.
 - `/about` is `about`, `about.html` or `about/index.html`.
 - Any other address without a file extension is the top `index.html`, for routers in the browser. One with an extension is a 404, so that

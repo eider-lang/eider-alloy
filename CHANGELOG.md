@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.10.4 (2026-12-26)
+
+Security (docs/security.md): who might attack an app, and what stops them.
+
+- **Changed:** a window other than "main" can call nothing until the app grants it: `app.grant("settings", List["save"])`. The same for events. Calls without a grant
+  reject with the kind `denied`.
+- `alloy.scope`: files below one directory by names from a page. `..`, whole paths and links that lead out are refused by the kernel.
+- `alloy build` fails when a package can reach more than `alloy.caps` says.
+- `app.provide`: addresses of the app's own, from memory or from files of any size.
+- Pages can ask for parts of a file (`Range`), as video and audio do.
+
 ## 0.10.3 (2026-12-26)
 
 The `alloy` command (docs/tools.md), written in Eider, in place of the scripts.

@@ -6,5 +6,10 @@
   // The second window of the smoke test: it tells the first what it sees.
   const got = []
   alloy.on('tick', (item) => { got.push(item.id); alloy.invoke('say', `tick ${got.join(' ')}`) })
-  addEventListener('load', () => alloy.invoke('say', 'loaded'))
+  addEventListener('load', async () => {
+    // It has a grant for `say` and `tick` only.
+    const kind = await alloy.invoke('echo', 'x').then(() => 'allowed', (e) => e.kind)
+    const { status } = await fetch('/given/disk')
+    alloy.invoke('say', kind === 'denied' && status === 403 ? 'loaded' : `may do more: ${kind} ${status}`)
+  })
 </script>

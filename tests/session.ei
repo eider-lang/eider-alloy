@@ -1,5 +1,6 @@
 // The conversation between a page and the app, with an engine that only writes down what it is told.
 import core.sys
+import alloy.assets
 import alloy.command
 import alloy.dialog
 import alloy.engine
@@ -35,6 +36,7 @@ impl engine.Engine for Fake {
     fn serve(self, request: u64, status: i32, kind: str, headers: List[(str, List[u8])], body: List[u8]) {
         self.said.send("{request} {status} {sys.to_string(body)}")
     }
+    fn serve_file(self, request: u64, what: assets.Answer, headers: List[(str, List[u8])], range: List[u8]) {}
     fn read(self, body: u64) -> List[u8] { "body".bytes() }
     fn now(self) -> i64 { 0 }
 }

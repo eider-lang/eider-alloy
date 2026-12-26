@@ -17,4 +17,11 @@ fn main() uses io {
         show(web, p)
     }
     show(List.new(), "/")
+    for r in List["", "bytes=0-0", "bytes=2-5", "bytes=4-", "bytes=-3", "bytes=-99", "bytes=8-99", "bytes=10-", "bytes=-0", "bytes=5-2", "bytes=0-1,3-4", "bytes=x-", "bytes=1-x", "lines=0-1"] {
+        match assets.range(r.bytes(), 10) {
+            assets.Whole => { print("{r} -> all") }
+            assets.Beyond => { print("{r} -> beyond") }
+            assets.Part(start, end) => { print("{r} -> {start} to {end}") }
+        }
+    }
 }
