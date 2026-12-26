@@ -66,7 +66,8 @@ mkdir "$T/kept"
 for engine in webkitgtk-6.0 webkit2gtk-4.1; do has_engine $engine && break; done
 script stores "await alloy.invoke('store.set', { key: 'k', value: 'v' })"
 again stores
-grep -q "^alloy: call store.set: .* ms, .* bytes in" "$T/stores/err" && echo "ok   ALLOY_TRACE" || { echo "FAIL ALLOY_TRACE"; fail=1; }
+# (on a slow machine a call waits, and the line says so)
+grep -q "^alloy: call store.set: .* ms.*, .* bytes in" "$T/stores/err" && echo "ok   ALLOY_TRACE" || { grep "^alloy" "$T/stores/err"; echo "FAIL ALLOY_TRACE"; fail=1; }
 script finds "app.equal(await alloy.invoke('store.get', 'k'), 'v')"
 again finds
 # a program that is not for tests takes no notice
