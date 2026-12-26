@@ -16,6 +16,12 @@
 | `native/linux/host.c` | C | GTK 4 and WebKitGTK 6.0 |
 | `js/bridge.js` | JavaScript | `window.alloy` |
 
+## The engine
+
+The page runs in the system's webview: WebKitGTK on Linux, and later WKWebView on macOS and WebView2 on Windows. Decided on
+2026-12-26 ([#2](https://github.com/klxdev/eider-alloy/issues/2)). A pinned engine may come later as an option
+([#42](https://github.com/klxdev/eider-alloy/issues/42)), so `native/alloy.h` has nothing in it that only one engine can do.
+
 ## Four rules
 
 **The native host has `main` and the main thread.** Eider runs its own `main` on a thread of its runtime, never the
