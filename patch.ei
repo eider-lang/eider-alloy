@@ -1,0 +1,143 @@
+//! alloy.patch: which version is newer, and what makes a new file of an old one. Pure. The `alloy` command has it too, by a link in tool/.
+
+import std.bytes
+import std.strings
+
+/// Whether version `a` is newer than `b`, by the rules of semver: 1.10.0 is newer than 1.9.0, and than 1.10.0-beta.
+pub fn newer(a: String, b: String) -> bool {
+    let (x, early_x) = split(a)
+    let (y, early_y) = split(b)
+    for i in 0..x.len() { if x[i] != y[i] { return x[i] > y[i] } }
+    if early_x.len() == 0 || early_y.len() == 0 { return early_x.len() == 0 && early_y.len() > 0 }
+    let (p, q) = (strings.split(early_x, "."), strings.split(early_y, "."))
+    let both = least(p.len(), q.len())
+    for i in 0..both {
+        if p[i] == q[i] { continue }
+        let (m, n) = (bytes.parse_u64(p[i].bytes()), bytes.parse_u64(q[i].bytes()))
+        if m.is_some() && n.is_some() { return m.unwrap() > n.unwrap() }
+        if m.is_some() || n.is_some() { return n.is_some() } // a number is before a word
+        return before(q[i].bytes(), p[i].bytes())
+    }
+    p.len() > q.len()
+}
+
+fn least(a: usize, b: usize) -> usize { if a < b { a } else { b } }
+
+fn before(a: List[u8], b: List[u8]) -> bool {
+    let both = least(a.len(), b.len())
+    for i in 0..both { if a[i] != b[i] { return a[i] < b[i] } }
+    a.len() < b.len()
+}
+
+fn split(version: String) -> (List[u64], String) {
+    let bare = strings.split(version, "+")[0]
+    let (numbers, early) = match strings.split_once(bare, "-") {
+        Some((n, e)) => (n, e)
+        None => (bare, String.from(""))
+    }
+    let mut out: List[u64] = List.new()
+    for p in strings.split(numbers, ".") { out.push(bytes.parse_u64(p.bytes()).unwrap_or(0)) }
+    while out.len() < 3 { out.push(0) }
+    while out.len() > 3 { let more = out.pop() }
+    (out, early)
+}
+
+// ---- patches
+//
+// A patch begins with "alloy-patch 1\n". Then come pieces: 0, where in the old file and how many bytes to copy from there;
+// or 1, how many bytes, and the bytes. Numbers are four bytes, the smallest first.
+
+const BLOCK: usize = 32
+const HEAD: str = "alloy-patch 1\n"
+
+fn put_number(inout out: List[u8], n: usize) {
+    let mut rest = n
+    for i in 0..4 {
+        out.push((rest % 256) as u8)
+        rest = rest / 256
+    }
+}
+
+fn number(b: List[u8], at: usize) -> usize { b[at] as usize + b[at + 1] as usize * 256 + b[at + 2] as usize * 65536 + b[at + 3] as usize * 16777216 }
+
+const BASE: u64 = 257
+const PRIME: u64 = 1000000007
+
+fn add(inout out: List[u8], new: List[u8], from: usize, to: usize) {
+    if to == from { return }
+    out.push(1)
+    put_number(inout out, to - from)
+    for i in from..to { out.push(new[i]) }
+}
+
+/// What makes `new` of `old`: the blocks of the old file are looked for at every place of the new one.
+pub fn diff(old: List[u8], new: List[u8]) -> List[u8] {
+    let mut out = HEAD.bytes()
+    let mut blocks: Map[u64, usize] = Map.new()
+    let mut top: u64 = 1 // BASE to the power of BLOCK - 1
+    for i in 0..BLOCK - 1 { top = top * BASE % PRIME }
+    let mut at: usize = 0
+    while at + BLOCK <= old.len() {
+        let mut h: u64 = 0
+        for i in 0..BLOCK { h = (h * BASE + old[at + i] as u64) % PRIME }
+        if blocks.get(h).is_none() { blocks.insert(h, at) }
+        at = at + BLOCK
+    }
+    let mut from: usize = 0 // of what is not in the patch yet
+    let mut i: usize = 0
+    let mut h: u64 = 0
+    let mut known = false // whether h is that of the block at i
+    while i + BLOCK <= new.len() {
+        if !known {
+            h = 0
+            for k in 0..BLOCK { h = (h * BASE + new[i + k] as u64) % PRIME }
+            known = true
+        }
+        if let Some(found) = blocks.get(h) {
+            let mut a = found
+            let mut b = i
+            while a > 0 && b > from && old[a - 1] == new[b - 1] {
+                a = a - 1
+                b = b - 1
+            }
+            let mut n = i - b
+            while a + n < old.len() && b + n < new.len() && old[a + n] == new[b + n] { n = n + 1 }
+            if n >= BLOCK {
+                add(inout out, new, from, b)
+                out.push(0)
+                put_number(inout out, a)
+                put_number(inout out, n)
+                from = b + n
+                i = from
+                known = false
+                continue
+            }
+        }
+        if i + BLOCK < new.len() { h = ((h + PRIME - new[i] as u64 * top % PRIME) * BASE + new[i + BLOCK] as u64) % PRIME }
+        i = i + 1
+    }
+    add(inout out, new, from, new.len())
+    out
+}
+
+/// The new file, no larger than `most`. A damaged patch gives None or another file, which its hash shows.
+pub fn patched(old: List[u8], patch: List[u8], most: usize) -> Option[List[u8]] {
+    if !bytes.starts_with(patch, HEAD.bytes()) { return None }
+    let mut out: List[u8] = List.new()
+    let mut i = HEAD.len()
+    while i < patch.len() {
+        if patch[i] == 0 && i + 9 <= patch.len() {
+            let from = number(patch, i + 1)
+            let n = number(patch, i + 5)
+            if from + n > old.len() || out.len() + n > most { return None }
+            out.extend(bytes.slice(old, from, from + n))
+            i = i + 9
+        } else if patch[i] == 1 && i + 5 <= patch.len() {
+            let n = number(patch, i + 1)
+            if i + 5 + n > patch.len() || out.len() + n > most { return None }
+            out.extend(bytes.slice(patch, i + 5, i + 5 + n))
+            i = i + 5 + n
+        } else { return None }
+    }
+    Some(out)
+}

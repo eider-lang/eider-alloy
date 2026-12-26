@@ -1,0 +1,24 @@
+1.9.0 < 1.10.0: true false
+1.0.0-beta < 1.0.0: true false
+1.0.0-beta.2 < 1.0.0-beta.11: true false
+1.0.0-1 < 1.0.0-a: true false
+1.0.0-a < 1.0.0-a.1: true false
+0.9.9 < 1.0.0: true false
+1.0.0 < 1.0.0: false false
+1.0.0 < 1.0.0+build: false false
+signed: true, another text: false, another signature: false, no key: false
+signed: true, another text: false, another signature: false, no key: false
+this is no list of updates
+this is no list of updates
+this is no list of updates
+this is no list of updates
+a.b 1.2.0 f 10 100 1 from 1.1.0
+the list of updates is damaged
+the list of updates is damaged
+the list of updates is damaged
+small: true, right: true, too large: true
+edges: true
+edges: true
+edges: true
+edges: true
+damaged and right all the same: 0

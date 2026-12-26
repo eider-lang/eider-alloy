@@ -1,0 +1,218 @@
+//! alloy.updater: gets a new version of the app (alloy.update), puts it in the place of this one, and takes it back when it
+//! does not start.
+//!
+//! Beside the program are, while an update is young, `<program>.old`, the version before, and `<program>.update`, one line:
+//! `trying <starts> <version>`, or `bad <version>` for one that was taken back and is not tried again. A new version is
+//! accepted when its first page has loaded. When it has started three times without that, the fourth start brings the old one back.
+
+import std.bytes
+import std.strings
+import std.utf8
+import alloy.clib
+import alloy.patch
+import alloy.scope
+import alloy.update
+
+// libsoup comes with WebKitGTK.
+extern "c" fn soup_session_new() -> u64
+extern "c" fn soup_session_send(session: u64, message: u64, stop: u64, error: u64) -> u64
+extern "c" fn soup_message_new(method: str, address: u64) -> u64
+extern "c" fn soup_message_get_status(message: u64) -> i32
+extern "c" fn g_spawn_sync(dir: u64, argv: u64, env: u64, flags: i32, setup: u64, data: u64, out: u64, err: u64, code: u64, error: u64) -> i32
+extern "c" fn chmod(path: u64, mode: i32) -> i32
+extern "c" fn link(from: u64, to: u64) -> i32
+extern "c" fn rename(from: u64, to: u64) -> i32
+extern "c" fn access(path: u64, how: i32) -> i32
+
+const STARTS: u64 = 3
+/// A list of updates is small, whatever a server says.
+const LIST: u64 = 65536
+
+/// `platform` is like "linux-x86_64". `channel` is what the app follows: "stable", unless it asks for another.
+pub type Updates = { url: String, keys: List[String], channel: String, id: String, version: String, program: String }
+
+pub type Update = { version: String, offer: update.Offer }
+
+fn with(path: String, end: str) -> String { "{path}{end}" }
+
+fn dir_of(path: String) -> String { utf8.lossy(bytes.slice(path.bytes(), 0, bytes.rfind_byte(path.bytes(), 47).unwrap_or(0))) }
+
+fn name_of(path: String) -> String { utf8.lossy(bytes.slice(path.bytes(), bytes.rfind_byte(path.bytes(), 47).unwrap_or(0) + 1, path.len())) }
+
+fn moved(from: String, to: String) -> bool uses ffi {
+    let a = unsafe { g_strndup(from.bytes()) }
+    let b = unsafe { g_strndup(to.bytes()) }
+    let ok = unsafe { rename(a, b) == 0 }
+    unsafe { g_free(a) }
+    unsafe { g_free(b) }
+    ok
+}
+
+fn gone(path: String) uses ffi {
+    let at = unsafe { g_strndup(path.bytes()) }
+    let done = unsafe { unlink(at) }
+    unsafe { g_free(at) }
+}
+
+/// Beside the program: `trying`, the starts and the version; or `bad` and the version.
+fn state(program: String) -> List[String] uses ffi { strings.fields(utf8.lossy(clib.file(with(program, ".update")))) }
+
+fn note(program: String, line: String) -> Result[(), String] uses ffi { scope.dir(dir_of(program)).write("{name_of(program)}.update", line.bytes()) }
+
+/// At every start, before the app's own code. True: the version before is in place again, and has to be started.
+pub fn at_start(program: String) -> bool uses ffi {
+    let s = state(program)
+    if s.len() != 3 || s[0] != String.from("trying") { return false }
+    let n = bytes.parse_u64(s[1].bytes()).unwrap_or(0)
+    if n < STARTS {
+        let noted = note(program, "trying {n + 1} {s[2]}")
+        return false
+    }
+    if !moved(with(program, ".old"), program) { return false }
+    let noted = note(program, "bad {s[2]}")
+    clib.say("alloy: version {s[2]} did not come up in {STARTS} starts: the one before is back".bytes())
+    true
+}
+
+/// The app is up: a new version is accepted.
+pub fn up(program: String) uses ffi {
+    let s = state(program)
+    if s.len() != 3 || s[0] != String.from("trying") || s[1] == String.from("0") { return } // 0: it waits for its first start
+    gone(with(program, ".update"))
+    gone(with(program, ".old"))
+}
+
+/// What is at `url`, no more than `most` bytes.
+fn fetch(url: String, most: u64) -> Result[List[u8], String] uses ffi {
+    let at = unsafe { g_strndup(url.bytes()) }
+    let message = unsafe { soup_message_new("GET", at) }
+    unsafe { g_free(at) }
+    if message == 0 { return Err("{url} is no address") }
+    let session = unsafe { soup_session_new() }
+    let stream = unsafe { soup_session_send(session, message, 0, 0) }
+    let status = unsafe { soup_message_get_status(message) }
+    let mut out: List[u8] = List.new()
+    let mut why = String.from("")
+    if stream == 0 { why = "{url} cannot be reached" } else if status != 200 { why = "{url} answers {status}" }
+    while why.len() == 0 {
+        let data = unsafe { g_input_stream_read_bytes(stream, 65536, 0, 0) }
+        if data == 0 {
+            why = "{url} broke off"
+            break
+        }
+        let some = clib.unpacked(data)
+        if some.len() == 0 { break }
+        out.extend(some)
+        if out.len() as u64 > most { why = "{url} is larger than it should be" }
+    }
+    if stream != 0 { unsafe { g_object_unref(stream) } }
+    unsafe { g_object_unref(message) }
+    unsafe { g_object_unref(session) }
+    if why.len() > 0 { Err(why) } else { Ok(out) }
+}
+
+/// Whether the program loads on this system and is this version. It answers before any code of the app runs (alloy.start).
+fn answers(program: String, version: String) -> bool uses ffi {
+    let argv = unsafe { g_malloc0(24) }
+    let first = unsafe { g_strndup(program.bytes()) }
+    let second = unsafe { g_strndup(PROBE.bytes()) }
+    let mut both: List[u8] = List.new()
+    for p in List[first, second] {
+        let mut n = p
+        for i in 0..8 {
+            both.push((n % 256) as u8)
+            n = n / 256
+        }
+    }
+    let same = unsafe { memcpy(argv, both) }
+    let out = unsafe { g_malloc0(16) }
+    let ran = unsafe { g_spawn_sync(0, argv, 0, 0, 0, 0, out, 0, out + 8, 0) }
+    let said = if ran != 0 { utf8.lossy(clib.taken(clib.pointer(out, 0))) } else { String.from("") }
+    for p in List[first, second, argv, out] { unsafe { g_free(p) } }
+    strings.trim(said) == "alloy-probe {version}"
+}
+
+pub const PROBE: str = "--alloy-probe"
+
+impl Updates {
+    /// Follows another channel: "beta".
+    fn follow(inout self, channel: str) { self.channel = String.from(channel) }
+
+    /// None: the system's package manager installs new versions of this app, or it is where the user may not write.
+    fn may(self) -> bool uses ffi {
+        for place in List["/usr/", "/opt/", "/app/", "/nix/", "/gnu/", "/snap/"] { if bytes.starts_with(self.program.bytes(), place.bytes()) { return false } }
+        let at = unsafe { g_strndup(dir_of(self.program).bytes()) }
+        let ok = unsafe { access(at, 2) == 0 }
+        unsafe { g_free(at) }
+        ok
+    }
+
+    /// Asks the server. None: this is the newest version that this machine is offered.
+    fn check(self) -> Result[Option[Update], String] uses ffi {
+        let platform = "linux-{machine()}"
+        let o = update.verified(fetch("{self.url}{self.channel}-{platform}.txt", LIST)?, self.keys, self.id, platform)?
+        let s = state(self.program)
+        if s.len() > 1 && s[s.len() - 1] == o.version { return Ok(None) } // taken back, or waiting for its first start
+        if !patch.newer(o.version, self.version) || !self.chosen(o) { return Ok(None) }
+        Ok(Some(Update(o.version, o)))
+    }
+
+    /// Whether this machine is among the first `share` of a hundred. It is so for the whole time of a version, and another for the next one.
+    fn chosen(self, o: update.Offer) -> bool uses ffi {
+        let mut text = clib.file(String.from("/etc/machine-id"))
+        text.extend("{o.id} {o.version}".bytes())
+        let h = update.hash(text).bytes()
+        let mut n: u64 = 0
+        for c in bytes.slice(h, 0, 8) {
+            let digit = if c > 57 { c - 87 } else { c - 48 }
+            n = n * 16 + digit as u64
+        }
+        n % 100 < o.share
+    }
+
+    fn get(self, p: update.Piece) -> Result[List[u8], String] uses ffi {
+        let b = fetch("{self.url}{p.name}", p.size)?
+        if update.hash(b) != p.hash { return Err("{p.name} is damaged") }
+        Ok(b)
+    }
+
+    /// Gets the version and puts it in this one's place. It runs from the next start on: `alloy.restart()`.
+    fn install(self, u: Update) -> Result[(), String] uses ffi {
+        if !self.may() { return Err("{self.program} is not the user's to change: the system's package manager has new versions") }
+        let name = name_of(self.program)
+        let beside = scope.dir(dir_of(self.program))
+        let whole = u.offer.file
+        let mut new: List[u8] = List.new()
+        for p in u.offer.patches {
+            if p.from != self.version || new.len() > 0 { continue }
+            if let Ok(b) = self.get(p) {
+                let made = patch.patched(clib.file(self.program), b, whole.size as usize).unwrap_or(List.new())
+                if update.hash(made) == whole.hash { new = made }
+            }
+        }
+        if new.len() == 0 { new = self.get(whole)? }
+        let next = with(self.program, ".new")
+        beside.write("{name}.new", new)?
+        let at = unsafe { g_strndup(next.bytes()) }
+        let now = unsafe { g_strndup(self.program.bytes()) }
+        let old = unsafe { g_strndup(with(self.program, ".old").bytes()) }
+        let mut why = String.from("")
+        if unsafe_chmod(at) != 0 || !answers(next, u.version) { why = "version {u.version} does not run on this system" } else {
+            gone(with(self.program, ".old"))
+            if unsafe_link(now, old) != 0 { why = String.from("cannot keep the version before") } else if note(self.program, "trying 0 {u.version}").is_err() { why = String.from("cannot write beside the program") } else if !moved(next, self.program) { why = "cannot replace {self.program}" }
+        }
+        for p in List[at, now, old] { unsafe { g_free(p) } }
+        if why.len() == 0 { return Ok(()) }
+        gone(next)
+        Err(why)
+    }
+}
+
+fn unsafe_chmod(path: u64) -> i32 uses ffi { unsafe { chmod(path, 493) } }
+fn unsafe_link(from: u64, to: u64) -> i32 uses ffi { unsafe { link(from, to) } }
+
+/// This program's kind of machine, by the byte of its ELF header that says it.
+fn machine() -> str uses ffi {
+    let head = clib.file(String.from("/proc/self/exe"))
+    if head.len() > 18 && head[18] == 183 { "aarch64" } else { "x86_64" }
+}

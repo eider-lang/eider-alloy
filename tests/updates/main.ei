@@ -1,0 +1,37 @@
+// Asks for a new version, installs it, and starts again (scripts/updates.sh, which fills in the words in capitals).
+import alloy
+import alloy.types
+
+const WEB: List[u8] = comptime embed_dir("web")
+const BROKEN: bool = false
+
+export fn app_main() uses io, threads {
+    let mut app = alloy.app("Updates", WEB)
+    let version = app.system().version
+    if BROKEN { panic("{version} is broken") }
+    let updates = app.updates("http://127.0.0.1:PORT/", List["KEY1", "KEY2"])
+    app.command("go", |_: types.Empty| -> Result[types.Empty, String] {
+        print("runs {version}")
+        match updates.check() {
+            Ok(found) => {
+                match found {
+                    Some(u) => {
+                        match updates.install(u) {
+                            Ok(done) => {
+                                print("installed {u.version}")
+                                alloy.restart()
+                                return Ok(types.Nothing)
+                            }
+                            Err(why) => { print("not installed: {why}") }
+                        }
+                    }
+                    None => { print("newest") }
+                }
+            }
+            Err(why) => { print("refused: {why}") }
+        }
+        alloy.quit()
+        Ok(types.Nothing)
+    })
+    app.run()
+}

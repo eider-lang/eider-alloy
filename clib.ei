@@ -18,6 +18,7 @@ pub extern "c" fn g_file_set_contents(path: u64, text: List[u8], error: u64) -> 
 pub extern "c" fn g_mkdir_with_parents(path: u64, mode: i32) -> i32
 pub extern "c" fn unlink(path: u64) -> i32
 pub extern "c" fn g_free(memory: u64)
+pub extern "c" fn g_input_stream_read_bytes(stream: u64, most: usize, stop: u64, error: u64) -> u64
 pub extern "c" fn g_malloc0(size: usize) -> u64
 pub extern "c" fn g_object_get_data(object: u64, key: str) -> u64
 pub extern "c" fn g_object_set_data(object: u64, key: str, value: u64)

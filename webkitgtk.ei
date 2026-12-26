@@ -38,7 +38,6 @@ extern "c" fn g_dataset_id_set_data_full(at: u64, key: u32, value: u64, free: u6
 extern "c" fn g_dataset_id_get_data(at: u64, key: u32) -> u64
 extern "c" fn g_object_ref(object: u64) -> u64
 extern "c" fn g_get_monotonic_time() -> i64
-extern "c" fn g_input_stream_read_bytes(stream: u64, most: usize, stop: u64, error: u64) -> u64
 extern "c" fn g_memory_input_stream_new_from_bytes(bytes: u64) -> u64
 
 extern "c" fn execv(path: u64, words: u64) -> i32
@@ -366,6 +365,13 @@ fn marked_as(name: str) -> u64 uses ffi { unsafe { g_dataset_id_get_data(g_main_
 
 /// Has `again` start the program anew once the app has ended.
 pub fn then() uses ffi { mark("alloy-again", 1) }
+
+/// Starts `program` now, in place of this one.
+pub fn start_again(program: String) uses ffi {
+    mark("alloy-program", unsafe { g_strndup(program.bytes()) })
+    then()
+    again()
+}
 
 /// Becomes the program anew, if `then` was called.
 pub fn again() uses ffi {

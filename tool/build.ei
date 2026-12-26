@@ -116,7 +116,7 @@ fn prepare(a: App) -> Result[bool, String] uses io, fs, net {
     for line in strings.lines(table) {
         if let Some(rest) = strings.strip_prefix(strings.trim(line), "\"") {
             let name = strings.trim_suffix(rest, "\",")
-            for p in List["g_", "gdk_", "gtk_", "webkit_", "jsc_", "soup_"] {
+            for p in List["g_", "gcry_", "gdk_", "gtk_", "webkit_", "jsc_", "soup_"] {
                 if strings.starts_with(name, p) { text.append(".globl {name}\n.type {name},%function\n{name}:\n") }
             }
         }

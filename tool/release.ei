@@ -1,0 +1,115 @@
+//! `alloy key` and `alloy release`: new versions for `app.updates` (alloy/updater.ei), as files that any web server can give. The key
+//! is an Ed25519 key in PEM, which `openssl` makes and signs with.
+
+import std.bytes
+import std.encoding
+import std.fs
+import std.proc
+import std.strings
+import std.utf8
+import alloy_tool.build
+import alloy_tool.patch
+import alloy_tool.run
+
+/// For how many versions before there are patches.
+const PATCHES: usize = 5
+
+fn openssl(args: List[String]) -> Result[List[u8], String] uses io, fs, net {
+    if !run.has("openssl") { return Err(String.from("signing needs the program openssl")) }
+    let mut argv = List["openssl".bytes()]
+    for a in args { argv.push(a.bytes()) }
+    let o = proc.output(argv)?
+    if o.code == 0 { Ok(o.out) } else { Err("openssl: {utf8.lossy(o.err)}") }
+}
+
+fn words(line: str) -> List[String] { strings.split(line, " ") }
+
+/// The public key, as `app.updates` takes it.
+fn public(key: String) -> Result[String, String] uses io, fs, net {
+    let mut a = words("pkey -pubout -outform DER -in")
+    a.push(key)
+    let der = openssl(a)?
+    if der.len() != 44 { return Err("{key} is no Ed25519 key: alloy key makes one") }
+    Ok(encoding.base64(bytes.slice(der, 12, 44)))
+}
+
+/// Makes a key in the file `key`, which must not be there.
+pub fn make_key(key: String) -> Result[String, String] uses io, fs, net {
+    if fs.exists(key.bytes()) { return Err("{key} is there already") }
+    let pem = openssl(words("genpkey -algorithm ed25519"))?
+    let wrote = fs.write_mode(key.bytes(), pem, 384)?
+    public(key)
+}
+
+fn hash(file: String) -> Result[String, String] uses io, fs, net {
+    match run.said(List["sha256sum".bytes(), file.bytes()]) {
+        Some(line) => Ok(strings.split(line, " ")[0])
+        None => Err(String.from("sha256sum failed"))
+    }
+}
+
+/// `file` and its size and hash, as the list has them.
+fn piece(site: String, name: String) -> Result[String, String] uses io, fs, net {
+    let size = fs.stat("{site}/{name}".bytes())?.size
+    let sum = hash("{site}/{name}")?
+    Ok("{name} {size} {sum}")
+}
+
+/// Builds the app, and writes its program, patches and the signed list of `channel` into `site`. What it has written there before stays.
+pub fn publish(a: build.App, site: String, key: String, channel: String, share: String) -> Result[String, String] uses io, fs, net {
+    if a.about.id.len() == 0 { return Err(String.from("updates need the app's id in alloy.toml: id = \"org.example.notes\"")) }
+    if key.len() == 0 { return Err(String.from("ALLOY_KEY names the file of the key that signs: alloy key <file> makes one")) }
+    let known = public(key)?
+    for c in channel.bytes() { if !((c >= 97 && c <= 122) || (c >= 48 && c <= 57)) { return Err("{channel} cannot be the name of a channel") } }
+    match bytes.parse_u64(share.bytes()) {
+        Some(n) => { if n > 100 { return Err(String.from("ALLOY_SHARE is 0 to 100")) } }
+        None => { return Err(String.from("ALLOY_SHARE is 0 to 100")) }
+    }
+    let machine = strings.trim(run.said(run.words(List["uname", "-m"])).unwrap_or(String.from("x86_64")))
+    let platform = "linux-{machine}"
+    let version = a.about.version
+    let made = fs.mkdir_all(site.bytes())?
+    let name = "{a.name}-{version}-{platform}"
+    let list = "{site}/{channel}-{platform}.txt"
+    // The same version again changes only its channel or its share. Its program must not change, because somebody may have it.
+    if !fs.exists("{site}/{name}".bytes()) {
+        let built = build.build(a, build.Release)?
+        let to = "{site}/{name}"
+        let o = proc.output(if run.has("strip") { List["strip".bytes(), "-o".bytes(), to.bytes(), a.program.bytes()] } else { List["cp".bytes(), a.program.bytes(), to.bytes()] })?
+        if o.code != 0 { return Err(utf8.lossy(o.err)) }
+    }
+    let mut text = "id {a.about.id}\nplatform {platform}\nversion {version}\nshare {share}\nfile {piece(site, name)?}\n"
+    // The versions that are there, the newest first.
+    let mut before: List[String] = List.new()
+    for f in fs.list(site.bytes())? {
+        if let Some(rest) = strings.strip_prefix(utf8.lossy(f), "{a.name}-") {
+            if let Some(v) = strings.strip_suffix(rest, "-{platform}") {
+                if !patch.newer(version, v) { continue }
+                let mut i: usize = 0
+                while i < before.len() && patch.newer(before[i], v) { i = i + 1 }
+                before.insert(i, v)
+            }
+        }
+    }
+    let new = fs.read("{site}/{name}".bytes())?
+    for i in 0..before.len() {
+        if i == PATCHES { break }
+        let v = before[i]
+        let p = patch.diff(fs.read("{site}/{a.name}-{v}-{platform}".bytes())?, new)
+        if p.len() * 2 > new.len() { continue } // hardly smaller
+        let file = "{a.name}-{v}-{version}-{platform}.patch"
+        let wrote = fs.write("{site}/{file}".bytes(), p)?
+        text.append("patch {v} {piece(site, file)?}\n")
+    }
+    let unsigned = "{a.out}/update.txt"
+    let wrote = fs.write_text(unsigned.bytes(), text)?
+    let mut argv = words("pkeyutl -sign -rawin -inkey")
+    argv.push(key)
+    argv.push(String.from("-in"))
+    argv.push(unsigned)
+    let sign = openssl(argv)?
+    let all = "alloy-update 1\n{encoding.base64(sign)}\n{text}"
+    let wrote2 = fs.write_text("{list}.new".bytes(), all)?
+    let there = fs.rename("{list}.new".bytes(), list.bytes())?
+    Ok("{list}: {a.name} {version} for {share} of 100, signed by {known}")
+}

@@ -12,6 +12,7 @@ import alloy_tool.doctor
 import alloy_tool.manifest
 import alloy_tool.new
 import alloy_tool.package
+import alloy_tool.release
 import alloy_tool.run
 
 fn help() -> String {
@@ -24,6 +25,9 @@ fn help() -> String {
         "  alloy build [directory]             writes target/<name>; with --dev one that shows ALLOY_DEV_URL",
         "  alloy run [directory]               builds it and runs it",
         "  alloy package <deb|rpm> [directory] a package for the system, beside the program",
+        "  alloy key <file>                    makes a key that signs updates, and prints its public half for app.updates",
+        "  alloy release <site> [directory]    writes the app's version into the files of a web server, for app.updates.",
+        "                                      ALLOY_KEY: the key's file. ALLOY_CHANNEL: stable. ALLOY_SHARE: 100 of a hundred",
         "  alloy types [directory]             prints its commands as TypeScript",
         "  alloy caps [directory]              which package can reach files, the network, C ..",
         "                 --check                  fails when that is more than alloy.caps says",
@@ -78,7 +82,7 @@ fn main() uses io, fs, net, clock {
     if home.len() == 0 { home = utf8.lossy(fs.dirname(fs.dirname(fs.canonical("/proc/self/exe".bytes()).unwrap_or(List.new())))) }
     let version = strings.trim(fs.read_text("{home}/VERSION".bytes()).unwrap_or(String.from("?")))
     let what = if flags.contains(String.from("--version")) { String.from("version") } else if args.len() == 0 || flags.contains(String.from("--help")) { String.from("help") } else { args[0] }
-    let kind = if what == String.from("package") && args.len() > 1 { args.remove(1) } else { String.from("") }
+    let kind = if (what == String.from("package") || what == String.from("release")) && args.len() > 1 { args.remove(1) } else { String.from("") }
     let dir = if args.len() > 1 { args[1] } else { String.from(".") }
 
     if what == String.from("help") {
@@ -89,6 +93,12 @@ fn main() uses io, fs, net, clock {
         io.outln(manifest.schema().bytes())
     } else if what == String.from("doctor") {
         doctor_(json)
+    } else if what == String.from("key") {
+        if args.len() < 2 { fail(json, String.from("alloy key <file>")) }
+        match release.make_key(args[1]) {
+            Ok(public) => { if json { io.outln("{{\"ok\":true,\"public\":{text(public)}}}".bytes()) } else { io.outln("{public}".bytes()) } }
+            Err(why) => { fail(json, why) }
+        }
     } else if what == String.from("new") {
         if args.len() < 3 { fail(json, String.from("alloy new <framework> <directory>")) }
         let released = !flags.contains(String.from("--local")) && !fs.exists("{home}/.git".bytes())
@@ -99,7 +109,7 @@ fn main() uses io, fs, net, clock {
             Err(why) => { fail(json, why) }
         }
     } else {
-        if !List[String.from("types"), String.from("build"), String.from("run"), String.from("dev"), String.from("caps"), String.from("package")].contains(what) { fail(json, "no such command: {what}. `alloy --help` has them all") }
+        if !List[String.from("types"), String.from("build"), String.from("run"), String.from("dev"), String.from("caps"), String.from("package"), String.from("release")].contains(what) { fail(json, "no such command: {what}. `alloy --help` has them all") }
         let a = match build.find(dir) {
             Ok(a) => a
             Err(why) => {
@@ -107,7 +117,15 @@ fn main() uses io, fs, net, clock {
                 return
             }
         }
-        if what == String.from("package") {
+        if what == String.from("release") {
+            if kind.len() == 0 { fail(json, String.from("alloy release <site> [directory]")) }
+            if fs.exists("{a.dir}/alloy.caps".bytes()) { stop_if_grown(a, json) }
+            let or = |a: String, b: str| -> String { if a.len() > 0 { a } else { String.from(b) } }
+            match release.publish(a, kind, build.variable("ALLOY_KEY"), or(build.variable("ALLOY_CHANNEL"), "stable"), or(build.variable("ALLOY_SHARE"), "100")) {
+                Ok(done) => { if json { io.outln("{{\"ok\":true}}".bytes()) } else { io.errln(done.bytes()) } }
+                Err(why) => { fail(json, why) }
+            }
+        } else if what == String.from("package") {
             if kind != String.from("deb") && kind != String.from("rpm") { fail(json, String.from("alloy package deb, or alloy package rpm")) }
             if fs.exists("{a.dir}/alloy.caps".bytes()) { stop_if_grown(a, json) }
             match package.pack(a, kind) {

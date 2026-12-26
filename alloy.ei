@@ -31,6 +31,7 @@ import alloy.session
 import alloy.system
 import alloy.tray
 import alloy.types
+import alloy.updater
 import alloy.variant
 import alloy.webkitgtk
 
@@ -293,6 +294,14 @@ impl App {
 
     /// The desktop's services (alloy.system), for the handlers to use. After `id` has been set.
     fn system(self) -> system.System uses ffi { system.System(self.id, self.window.title, self.desk.program, webkitgtk.about()[1]) }
+
+    /// New versions of the app (alloy.updater), from a directory of a web server that `alloy release` writes: `url` ends with a slash. `keys` are the public
+    /// keys that `alloy key` has printed; an update needs one of them. After `id` has been set.
+    fn updates(self, url: str, keys: List[str]) -> updater.Updates uses ffi {
+        let mut all: List[String] = List.new()
+        for k in keys { all.push(String.from(k)) }
+        updater.Updates(String.from(url), all, String.from("stable"), self.id, webkitgtk.about()[1], self.desk.program)
+    }
 
     fn menus(self) -> Menus { Menus(self.link) }
     fn clipboard(self) -> Clipboard { Clipboard(self.link) }
@@ -597,6 +606,7 @@ impl Run {
             let what = words[0]
             if what == "ready".bytes() {
                 if !self.pages[i].shown { self.show(ui, i) }
+                updater.up(self.app.desk.program)
             } else if what == "minimize".bytes() {
                 ui.change(window, engine.Minimize)
             } else if what == "maximize".bytes() {
@@ -950,6 +960,14 @@ extern "c" fn alloy_app_main()
 
 /// `main` of the program (alloy build): the app's own `app_main`, on the process's main thread.
 export fn start() -> i32 uses ffi {
+    let program = webkitgtk.begin()
+    let words = webkitgtk.words()
+    if words.len() == 1 && words[0] == String.from(updater.PROBE) {
+        webkitgtk.print_last("alloy-probe {webkitgtk.about()[1]}\n".bytes())
+    }
+    if updater.at_start(program) {
+        webkitgtk.start_again(program)
+    }
     unsafe { alloy_app_main() }
     0
 }

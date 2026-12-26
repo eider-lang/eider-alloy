@@ -28,7 +28,7 @@ try)
   Xvfb :97 -screen 0 1024x768x24 > /dev/null 2>&1 & x=$!
   sleep 1
   program=$(sed -n 's/^Exec=\([^ ]*\).*/\1/p' "$entry")
-  got=$(DISPLAY=:97 ALLOY_NO_WEBKIT_SANDBOX=1 timeout 60 dbus-run-session -- "$program" 2>&1)
+  got=$(DISPLAY=:97 WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 timeout 60 dbus-run-session -- "$program" 2>&1)
   kill $x
   case $got in *"parcel 0.4.2 runs"*) echo "ok   it runs" ;; *) die "it does not run: $got" ;; esac
   case $file in *.deb) apt-get purge -y -qq alloy-parcel ;; *.rpm) dnf remove -y alloy-parcel ;; esac > /tmp/remove.log 2>&1 || { cat /tmp/remove.log; die "it is not removed"; }

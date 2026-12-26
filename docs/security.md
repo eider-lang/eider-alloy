@@ -53,7 +53,7 @@ parts of it, as a video does.
 ## What Alloy does not stop
 
 - **Faults in the webview.** They are fixed by the system's updates. WebKit runs pages in a process of their own, in a sandbox, unless
-  `ALLOY_NO_WEBKIT_SANDBOX=1` turns that off, which is for tests in containers.
+  `WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1` turns that off, which this repository does only for tests in containers.
 - **Code with `ffi`.** It is C, or as good as C, and can do anything. Alloy itself has it, because it calls GTK and WebKit.
 - **The app's own process** is not confined by the system: a fault in C code there reaches what the user can reach
   ([#41](https://github.com/klxdev/eider-alloy/issues/41)).

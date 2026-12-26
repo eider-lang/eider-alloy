@@ -1,0 +1,69 @@
+// Versions, the list of updates and its signature, and patches.
+// links GLib
+// links gcrypt
+import alloy.patch
+import alloy.update
+import std.bytes
+import std.encoding
+
+fn ordered(a: str, b: str) uses io {
+    let (x, y) = (String.from(a), String.from(b))
+    print("{a} < {b}: {patch.newer(y, x)} {patch.newer(x, y)}")
+}
+
+fn main() uses io, ffi {
+    for (a, b) in List[("1.9.0", "1.10.0"), ("1.0.0-beta", "1.0.0"), ("1.0.0-beta.2", "1.0.0-beta.11"), ("1.0.0-1", "1.0.0-a"), ("1.0.0-a", "1.0.0-a.1"), ("0.9.9", "1.0.0"), ("1.0.0", "1.0.0"), ("1.0.0", "1.0.0+build")] { ordered(a, b) }
+    // RFC 8032, 7.1, the second and the third test
+    for (key, text, sign) in List[
+        ("3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c", "72", "92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00"),
+        ("fc51cd8e6218a1a38da47ed00230f0580816ed13ba3303ac5deb911548908025", "af82", "6291d657deec24024827e69c3abe01a30ce548a284743a445e3680d7db5ac3ac18ff9b538d16f290ae67f760984dc6594a7c15e9716ed28dc027beceea1ec40a"),
+    ] {
+        let k = List[String.from("not a key"), encoding.base64(encoding.unhex(key.bytes()).unwrap())]
+        let t = encoding.unhex(text.bytes()).unwrap()
+        let mut s = encoding.unhex(sign.bytes()).unwrap()
+        let right = update.signed(t, s, k)
+        let other = update.signed("x".bytes(), s, k)
+        s[40] = s[40] ^ 1
+        print("signed: {right}, another text: {other}, another signature: {update.signed(t, s, k)}, no key: {update.signed(t, s, List.new())}")
+    }
+    for text in List["", "alloy-update 1\n", "alloy-update 1\nAAAA\nid a\n", "alloy-update 2\nAAAA\n"] {
+        match update.verified(text.bytes(), List.new(), String.from("a"), String.from("b")) {
+            Ok(o) => { print("taken") }
+            Err(why) => { print(why) }
+        }
+    }
+    let h = update.hash("x".bytes())
+    for text in List["id a.b\nplatform p\nversion 1.2.0\nfile f 10 {h}\npatch 1.1.0 g 5 {h}\nlater what\n", String.from("id a.b\nversion 1\n"), "id a.b\nversion 1\nfile ../f 10 {h}\n", String.from("id a.b\nversion 1\nfile f 10 abc\n")] {
+        match update.parse(text.bytes()) {
+            Ok(o) => { print("{o.id} {o.version} {o.file.name} {o.file.size} {o.share} {o.patches.len()} from {o.patches[0].from}") }
+            Err(why) => { print(why) }
+        }
+    }
+    let mut old: List[u8] = List.new()
+    let mut x: u32 = 7
+    for i in 0..200000 {
+        x = (x * 1103 + 12345) % 1000003
+        old.push((x % 251) as u8)
+    }
+    let mut new = bytes.slice(old, 0, 50000)
+    new.extend("something new in the middle".bytes())
+    new.extend(bytes.slice(old, 50010, 120000))
+    new.extend(bytes.slice(old, 1000, 9000))
+    new.extend(bytes.slice(old, 120000, 200000))
+    let p = patch.diff(old, new)
+    print("small: {p.len() < 200}, right: {patch.patched(old, p, new.len()).unwrap() == new}, too large: {patch.patched(old, p, 1000).is_none()}")
+    let none: List[u8] = List.new()
+    for (a, b) in List[(none, new), (old, none), (old, old), ("abc".bytes(), "abd".bytes())] { print("edges: {patch.patched(a, patch.diff(a, b), 1000000).unwrap() == b}") }
+    let mut fine = 0
+    for i in 0..p.len() {
+        let mut q = p.copy()
+        q[i] = q[i] ^ 85
+        match patch.patched(old, q, new.len()) {
+            Some(b) => { if b == new { fine = fine + 1 } }
+            None => {}
+        }
+        let cut = patch.patched(old, bytes.slice(p, 0, i), new.len())
+        if cut.is_some() && cut.unwrap() == new { fine = fine + 1 }
+    }
+    print("damaged and right all the same: {fine}")
+}

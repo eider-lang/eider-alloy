@@ -40,7 +40,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        run: [web.sh, web.sh sites, templates.sh, tools.sh]
+        run: [web.sh, web.sh sites, templates.sh, tools.sh, updates.sh]
     runs-on: ubuntu-24.04
     container:
       image: fedora:44
@@ -49,7 +49,7 @@ jobs:
       EIDER_VERSION: 0.10.8
     steps:
       - name: Install build tools
-        run: dnf install -y git clang lld gcc curl minisign findutils diffutils gawk which procps-ng webkitgtk6.0 webkit2gtk4.1 xorg-x11-server-Xvfb dbus-daemon nodejs npm
+        run: dnf install -y git clang lld gcc curl minisign findutils diffutils gawk which procps-ng webkitgtk6.0 webkit2gtk4.1 xorg-x11-server-Xvfb dbus-daemon nodejs npm python3 openssl
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install Eider
         env:

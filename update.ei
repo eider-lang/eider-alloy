@@ -1,0 +1,115 @@
+//! alloy.update: new versions of an app, from any web server that gives files.
+//!
+//! `alloy release` (tool/release.ei) writes a channel's file, which is signed, and the programs beside it:
+//!
+//! ```text
+//! alloy-update 1
+//! <the signature of all that follows, Ed25519, in base64>
+//! id org.example.notes
+//! platform linux-x86_64
+//! version 1.2.0
+//! share 100
+//! file notes-1.2.0-linux-x86_64 482113 <sha256>
+//! patch 1.1.0 notes-1.1.0-1.2.0-linux-x86_64.patch 20113 <sha256>
+//! ```
+//!
+//! Nothing is believed that a key of the app has not signed: neither the version, so that an old one cannot pass as new,
+//! nor what the programs are. The program that is made of a patch has to be the signed file.
+//!
+//! Versions and patches are in alloy.patch. alloy.updater does the rest.
+
+import std.bytes
+import std.encoding
+import std.strings
+import std.utf8
+import alloy.clib
+import alloy.sha256
+
+// libgcrypt comes with WebKitGTK.
+extern "c" fn gcry_check_version(version: u64) -> u64
+extern "c" fn gcry_sexp_new(to: u64, text: List[u8], detect: i32) -> i32
+extern "c" fn gcry_sexp_release(value: u64)
+extern "c" fn gcry_pk_verify(signature: u64, data: u64, key: u64) -> i32
+
+pub type Piece = { from: String, name: String, size: u64, hash: String }
+
+pub type Offer = { id: String, platform: String, version: String, share: u64, file: Piece, patches: List[Piece] }
+
+/// The text that was signed, and the signature.
+fn open(file: List[u8]) -> Result[(List[u8], List[u8]), String] {
+    let bad: Result[(List[u8], List[u8]), String] = Err(String.from("this is no list of updates"))
+    let first = bytes.find_byte(file, 10, 0).unwrap_or(0)
+    if bytes.slice(file, 0, first) != "alloy-update 1".bytes() { return bad }
+    let second = match bytes.find_byte(file, 10, first + 1) {
+        Some(i) => i
+        None => { return bad }
+    }
+    match encoding.unbase64(bytes.slice(file, first + 1, second)) {
+        Ok(sign) => if sign.len() == 64 { Ok((bytes.slice(file, second + 1, file.len()), sign)) } else { bad }
+        Err(e) => bad
+    }
+}
+
+fn piece(from: String, words: List[String]) -> Result[Piece, String] {
+    let name = words[0]
+    let size = bytes.parse_u64(words[1].bytes()).unwrap_or(0)
+    if words.len() != 3 || size == 0 || words[2].len() != 64 || bytes.find_byte(name.bytes(), 47, 0).is_some() { return Err(String.from("the list of updates is damaged")) }
+    Ok(Piece(from, name, size, words[2]))
+}
+
+/// Reads the signed text. What it does not know it passes over, for versions to come.
+pub fn parse(text: List[u8]) -> Result[Offer, String] {
+    let none = Piece(String.from(""), String.from(""), 0, String.from(""))
+    let mut out = Offer(String.from(""), String.from(""), String.from(""), 100, none, List.new())
+    for line in strings.lines(utf8.lossy(text)) {
+        let w = strings.fields(line)
+        if w.len() < 2 { continue }
+        if w[0] == String.from("id") { out.id = w[1] }
+        if w[0] == String.from("platform") { out.platform = w[1] }
+        if w[0] == String.from("version") { out.version = w[1] }
+        if w[0] == String.from("share") { out.share = bytes.parse_u64(w[1].bytes()).unwrap_or(0) }
+        if w[0] == String.from("file") && w.len() == 4 { out.file = piece(String.from(""), List[w[1], w[2], w[3]])? }
+        if w[0] == String.from("patch") && w.len() == 5 { out.patches.push(piece(w[1], List[w[2], w[3], w[4]])?) }
+    }
+    if out.id.len() == 0 || out.version.len() == 0 || out.file.size == 0 { return Err(String.from("the list of updates is damaged")) }
+    Ok(out)
+}
+
+pub fn hash(data: List[u8]) -> String { encoding.hex(sha256.digest(sha256.new(), data)) }
+
+fn value(text: String) -> u64 uses ffi {
+    let to = unsafe { g_malloc0(8) }
+    let failed = unsafe { gcry_sexp_new(to, text.bytes(), 1) }
+    let out = if failed == 0 { clib.pointer(to, 0) } else { 0 }
+    unsafe { g_free(to) }
+    out
+}
+
+/// Whether one of `keys` (32 bytes in base64) has signed `text`.
+pub fn signed(text: List[u8], sign: List[u8], keys: List[String]) -> bool uses ffi {
+    let ready = unsafe { gcry_check_version(0) }
+    let mut good = false
+    let s = value("(sig-val (eddsa (r #{encoding.hex(bytes.slice(sign, 0, 32))}#)(s #{encoding.hex(bytes.slice(sign, 32, 64))}#)))")
+    let d = value("(data (flags eddsa)(hash-algo sha512)(value #{encoding.hex(text)}#))")
+    for k in keys {
+        let raw = encoding.unbase64(k.bytes()).unwrap_or(List.new())
+        if raw.len() != 32 { continue }
+        let key = value("(public-key (ecc (curve Ed25519)(flags eddsa)(q #{encoding.hex(raw)}#)))")
+        if key != 0 && s != 0 && d != 0 && unsafe_verify(s, d, key) { good = true }
+        if key != 0 { unsafe { gcry_sexp_release(key) } }
+    }
+    if s != 0 { unsafe { gcry_sexp_release(s) } }
+    if d != 0 { unsafe { gcry_sexp_release(d) } }
+    good
+}
+
+fn unsafe_verify(s: u64, d: u64, key: u64) -> bool uses ffi { unsafe { gcry_pk_verify(s, d, key) == 0 } }
+
+/// What `file` offers to this app, if a key of it has signed that.
+pub fn verified(file: List[u8], keys: List[String], id: String, platform: String) -> Result[Offer, String] uses ffi {
+    let (text, sign) = open(file)?
+    if !signed(text, sign, keys) { return Err(String.from("the list of updates is not signed by this app's maker")) }
+    let o = parse(text)?
+    if o.id != id || o.platform != platform { return Err("the list of updates is for {o.id} on {o.platform}") }
+    Ok(o)
+}
