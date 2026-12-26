@@ -3,22 +3,30 @@
 //! The native host owns the main thread and the UI loop. These functions are called from Eider's
 //! threads, and each hands its work to the main thread, so nothing here waits for the UI except `next`.
 
-extern "c" fn alloy_open(title: str, html: List[u8], width: i32, height: i32)
+extern "c" fn alloy_open(title: str, width: i32, height: i32)
 extern "c" fn alloy_next() -> u64
+extern "c" fn alloy_is_file(id: u64) -> bool
+extern "c" fn alloy_serve(id: u64, status: i32, kind: str, body: List[u8])
 extern "c" fn alloy_size(id: u64) -> u64
 extern "c" fn alloy_read(id: u64, inout out: List[u8])
 extern "c" fn alloy_reply(id: u64, ok: i32, answer: List[u8])
 extern "c" fn alloy_quit()
 
-pub fn open(title: str, html: List[u8], width: i32, height: i32) uses ffi {
-    unsafe { alloy_open(title, html, width, height) }
+/// Opens a window on the app's first page.
+pub fn open(title: str, width: i32, height: i32) uses ffi {
+    unsafe { alloy_open(title, width, height) }
 }
 
-/// Waits for a message from the page: its id, or None when the app has ended.
+/// Waits for a call or a request for a file: its id, or None when the app has ended.
 pub fn next() -> Option[u64] uses ffi {
     let id = unsafe { alloy_next() }
     if id == 0 { None } else { Some(id) }
 }
+
+/// Whether `id` asks for a file: then `read` gives the path, and `serve` answers.
+pub fn is_file(id: u64) -> bool uses ffi { unsafe { alloy_is_file(id) } }
+
+pub fn serve(id: u64, status: i32, kind: str, body: List[u8]) uses ffi { unsafe { alloy_serve(id, status, kind, body) } }
 
 pub fn read(id: u64) -> List[u8] uses ffi {
     let size = unsafe { alloy_size(id) }

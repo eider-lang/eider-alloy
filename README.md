@@ -9,12 +9,11 @@ iOS and Android are not planned before 1.0.
 
 ```eider
 import alloy
-import std.embed
 
 const WEB: List[u8] = comptime embed_dir("web")
 
 export fn app_main() uses threads {
-    let mut app = alloy.app("Hello", embed.get(WEB, "index.html".bytes()).unwrap_or(List.new()))
+    let mut app = alloy.app("Hello", WEB)
     app.command("shout", |text: List[u8]| -> Result[List[u8], String] {
         let mut out = text.copy()
         out.push(33)
@@ -32,6 +31,8 @@ await alloy.invoke('shout', 'hello') // "hello!"
 
 - A window with a page that is packed into the program. The stripped example is 174 KB and uses the system's WebKitGTK:
   6.0 on GTK 4, or 4.1 on GTK 3 where that is what is installed. The app picks when it starts.
+- Pages from React, Vue, Solid 2, Svelte, Preact, Lit, Angular or no framework at all, each tested in a real window, and hot reload
+  from a Vite dev server: [docs/web.md](docs/web.md).
 - `alloy.invoke(command, text)`: a promise of the handler's answer, or a rejection with its error.
 - Handlers run beside each other and never on the UI thread, so a slow one freezes nothing.
 - A handler that crashes rejects its call, and the app goes on.
@@ -66,6 +67,7 @@ sh scripts/app.sh examples/hello && target/hello
 
 ```sh
 sh scripts/test.sh     # check every module, run tests/*.ei
+sh scripts/web.sh      # each web framework in a real window; needs Node
 sh scripts/smoke.sh    # tests/smoke in a real window on a virtual display (Xvfb, dbus-run-session)
 ```
 

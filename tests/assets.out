@@ -1,0 +1,17 @@
+/ -> 200 text/html; charset=utf-8: top
+ -> 200 text/html; charset=utf-8: top
+/index.html -> 200 text/html; charset=utf-8: top
+/about -> 200 text/html; charset=utf-8: about
+/about/ -> 200 text/html; charset=utf-8: about
+/docs -> 200 text/html; charset=utf-8: docs
+/docs/ -> 200 text/html; charset=utf-8: docs
+/assets/app-1.2.JS -> 200 text/javascript; charset=utf-8: js
+/a%20b.txt -> 200 text/plain; charset=utf-8: spaced
+/a%2 -> 200 text/html; charset=utf-8: top
+/%zz -> 200 text/html; charset=utf-8: top
+/LICENSE -> 200 application/octet-stream: x
+/users/42 -> 200 text/html; charset=utf-8: top
+/missing.js -> 404 text/plain; charset=utf-8: not found
+/assets/missing.css -> 404 text/plain; charset=utf-8: not found
+/../secret.txt -> 404 text/plain; charset=utf-8: not found
+/ -> 404 text/plain; charset=utf-8: not found

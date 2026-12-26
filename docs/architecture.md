@@ -11,6 +11,7 @@
 |---|---|---|
 | `alloy.ei` | Eider | What apps use: `app`, `command`, `run`, `quit` |
 | `router.ei` | Eider | From a message to the handler's answer; pure |
+| `assets.ei` | Eider | Which file answers an address; pure |
 | `host.ei` | Eider | The only module that calls C |
 | `native/alloy.h` | C | What `host.ei` calls |
 | `native/host.c` | C | `main`, the app's thread and the queue of messages; no toolkit |
@@ -22,7 +23,7 @@
 ## Engines
 
 The page runs in the system's webview (decided on 2026-12-26, [#2](https://github.com/klxdev/eider-alloy/issues/2)), behind an
-interface, `native/engine.h`: start, run, open a window, answer a message, quit. The host knows no toolkit, an engine knows
+interface, `native/engine.h`: start, run, open a window, answer a call, serve a file, quit. The host knows no toolkit, an engine knows
 no Eider, and an app does not see which engine it got.
 
 An app can carry several, and the host picks one when the app starts, by what is installed:

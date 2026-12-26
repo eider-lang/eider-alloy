@@ -1,0 +1,55 @@
+// Uses an app as a person would and reports with `done`. Every app of apps/ has the same elements.
+const lines = []
+const check = (name, ok) => lines.push(`${ok ? 'ok  ' : 'FAIL'} ${name}`)
+const $ = (id) => document.getElementById(id)
+const color = (id) => $(id) && getComputedStyle($(id)).color
+const text = (id) => $(id)?.textContent.trim()
+const until = async (test, ms = 3000) => {
+  for (const end = performance.now() + ms; performance.now() < end; await new Promise((r) => setTimeout(r, 10))) if (test()) return true
+  return false
+}
+const report = () => alloy.invoke('done', lines.join('\n'))
+addEventListener('error', (event) => check(`no error: ${event.message}`, false))
+addEventListener('unhandledrejection', (event) => check(`no rejection: ${event.reason}`, false))
+
+async function use() {
+  check('it renders', await until(() => text('title') === 'Title A'))
+  check('its style sheet applies', await until(() => color('title') === 'rgb(1, 2, 3)'))
+  $('count').click()
+  $('count').click()
+  check('state changes the page', await until(() => text('count') === '2'))
+  const input = $('name')
+  // As typing does: React overrides `value` on the element itself.
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'Ada')
+  input.dispatchEvent(new Event('input', { bubbles: true }))
+  await new Promise((r) => setTimeout(r, 50))
+  $('greet').click()
+  check('a command answers into state', await until(() => text('answer') === 'Hello, Ada'))
+  $('fail').click()
+  check('an error of a command shows', await until(() => text('error') === 'refused'))
+  $('more').click()
+  check('a component loads when it is needed', await until(() => text('lazy') === 'Loaded later'))
+  check('and its style sheet', await until(() => color('lazy') === 'rgb(4, 5, 6)'))
+  check('an image loads', await until(() => $('image')?.complete && $('image').naturalWidth === 8))
+}
+
+async function run() {
+  const before = sessionStorage.getItem('again')
+  if (!before) {
+    await use()
+    sessionStorage.setItem('again', JSON.stringify(lines))
+    localStorage.setItem('kept', 'yes')
+    history.pushState(null, '', '/users/42')
+    return location.reload()
+  }
+  lines.push(...JSON.parse(before))
+  check('a route of the browser survives a reload', location.pathname === '/users/42' && (await until(() => text('title') === 'Title A')))
+  check('localStorage is kept', localStorage.getItem('kept') === 'yes')
+  report()
+}
+
+// Not awaited: the app imports this module, and would wait for it before it renders.
+run().catch((error) => {
+  check(`the checks end: ${error}`, false)
+  report()
+})

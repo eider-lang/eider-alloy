@@ -13,6 +13,7 @@ typedef struct Message {
   struct Message *next;
   uint64_t id;
   void *reply;
+  bool file;
   uint64_t len;
   char text[];
 } Message;
@@ -24,11 +25,12 @@ static uint64_t last_id;
 static int ended;
 static const AlloyEngine *engine;
 
-static void on_message(const char *text, uint64_t len, void *reply) {
+static void add(bool file, const char *text, uint64_t len, void *reply) {
   Message *m = malloc(sizeof *m + len);
   if (!m) abort();
   m->next = NULL;
   m->reply = reply;
+  m->file = file;
   m->len = len;
   memcpy(m->text, text, len);
   pthread_mutex_lock(&lock);
@@ -40,6 +42,10 @@ static void on_message(const char *text, uint64_t len, void *reply) {
   pthread_mutex_unlock(&lock);
 }
 
+static void on_message(const char *text, uint64_t len, void *reply) { add(false, text, len, reply); }
+
+static void on_request(const char *path, void *request) { add(true, path, strlen(path), request); }
+
 /* Where the pending message `id` hangs, or the end of the list. With the lock held. */
 static Message **find(uint64_t id) {
   Message **at = &pending;
@@ -47,8 +53,13 @@ static Message **find(uint64_t id) {
   return at;
 }
 
-void alloy_open(const char *title, const uint8_t *html, uint64_t html_len, int32_t width, int32_t height) {
-  engine->open(title, html, html_len, width, height);
+void alloy_open(const char *title, int32_t width, int32_t height) {
+  const char *url = "alloy://app/";
+#ifdef ALLOY_DEV
+  const char *dev = getenv("ALLOY_DEV_URL");
+  if (dev && *dev) url = dev;
+#endif
+  engine->open(title, url, width, height);
 }
 
 uint64_t alloy_next(void) {
@@ -67,6 +78,14 @@ uint64_t alloy_next(void) {
   return id;
 }
 
+bool alloy_is_file(uint64_t id) {
+  pthread_mutex_lock(&lock);
+  Message *m = *find(id);
+  bool file = m && m->file;
+  pthread_mutex_unlock(&lock);
+  return file;
+}
+
 uint64_t alloy_size(uint64_t id) {
   pthread_mutex_lock(&lock);
   Message *m = *find(id);
@@ -82,12 +101,26 @@ void alloy_read(uint64_t id, uint8_t *out, uint64_t len) {
   pthread_mutex_unlock(&lock);
 }
 
-void alloy_reply(uint64_t id, int32_t ok, const uint8_t *answer, uint64_t len) {
+/* Takes the pending message `id` out of the list, if it is of that kind. */
+static Message *take(uint64_t id, bool file) {
   pthread_mutex_lock(&lock);
   Message **at = find(id);
   Message *m = *at;
-  if (m) *at = m->next;
+  if (m && m->file == file) *at = m->next;
+  else m = NULL;
   pthread_mutex_unlock(&lock);
+  return m;
+}
+
+void alloy_serve(uint64_t id, int32_t status, const char *kind, const uint8_t *body, uint64_t len) {
+  Message *m = take(id, true);
+  if (!m) return;
+  engine->serve(m->reply, status, kind, body, len);
+  free(m);
+}
+
+void alloy_reply(uint64_t id, int32_t ok, const uint8_t *answer, uint64_t len) {
+  Message *m = take(id, false);
   if (!m) return;
   engine->answer(m->reply, ok, answer, len);
   free(m);
@@ -103,7 +136,7 @@ static void *run_app(void *arg) {
 }
 
 int main(void) {
-  static const AlloyHost host = {on_message};
+  static const AlloyHost host = {on_message, on_request};
   engine = alloy_choose_engine();
   if (!engine) return 1;
   const char *why = engine->start(&host);

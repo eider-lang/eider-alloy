@@ -7,20 +7,29 @@
  * Byte lists arrive as a pointer and a length, valid only during the call. */
 #ifndef ALLOY_H
 #define ALLOY_H
+#include <stdbool.h>
 #include <stdint.h>
 
 /* The app: `export fn app_main()` of the program. */
 void eider_app_main(void);
 
-void alloy_open(const char *title, const uint8_t *html, uint64_t html_len, int32_t width, int32_t height);
+/* A window on alloy://app/, whose files alloy_next then asks for. In a development build (ALLOY_DEV) the
+ * environment's ALLOY_DEV_URL, a dev server, takes its place. */
+void alloy_open(const char *title, int32_t width, int32_t height);
 
-/* Waits for a message from the page. Its id, or 0 when the app has ended. */
+/* Waits for a call from the page or a request for a file. Its id, or 0 when the app has ended. */
 uint64_t alloy_next(void);
+bool alloy_is_file(uint64_t id);
+
+/* The text of a call, or the path of a file. */
 uint64_t alloy_size(uint64_t id);
 void alloy_read(uint64_t id, uint8_t *out, uint64_t len);
 
-/* Answers message `id`, once: with a value (ok = 1) or an error (ok = 0), both UTF-8. */
+/* Answers call `id`, once: with a value (ok = 1) or an error (ok = 0), both UTF-8. */
 void alloy_reply(uint64_t id, int32_t ok, const uint8_t *answer, uint64_t len);
+
+/* Answers file `id`, once: `kind` is its content type. */
+void alloy_serve(uint64_t id, int32_t status, const char *kind, const uint8_t *body, uint64_t len);
 
 void alloy_quit(void);
 

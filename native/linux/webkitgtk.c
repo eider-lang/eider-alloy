@@ -16,10 +16,9 @@
 #include "../engine.h"
 #include "bridge.h" /* js/bridge.js as kBridge, written by scripts/app.sh */
 
-#define PAGE "alloy://app/"
-
 static const AlloyHost *host;
 static GMainLoop *loop;
+static char *origin; /* of the app's page, with a slash at the end */
 
 /* ---- on the main thread ---- */
 
@@ -30,12 +29,16 @@ static gboolean on_message(WebKitUserContentManager *manager, JSCValue *value, W
   return TRUE;
 }
 
+static void on_request(WebKitURISchemeRequest *request, gpointer data) {
+  host->request(webkit_uri_scheme_request_get_path(request), g_object_ref(request));
+}
+
 /* The page and its frames stay on the app's own page: anything else would get the bridge too. */
 static gboolean on_policy(WebKitWebView *view, WebKitPolicyDecision *decision, WebKitPolicyDecisionType type, gpointer data) {
   if (type == WEBKIT_POLICY_DECISION_TYPE_RESPONSE) return FALSE;
   WebKitNavigationAction *action = webkit_navigation_policy_decision_get_navigation_action(WEBKIT_NAVIGATION_POLICY_DECISION(decision));
   const char *uri = webkit_uri_request_get_uri(webkit_navigation_action_get_request(action));
-  if (type == WEBKIT_POLICY_DECISION_TYPE_NAVIGATION_ACTION && g_str_has_prefix(uri, PAGE)) return FALSE;
+  if (type == WEBKIT_POLICY_DECISION_TYPE_NAVIGATION_ACTION && g_str_has_prefix(uri, origin)) return FALSE;
   webkit_policy_decision_ignore(decision);
   return TRUE;
 }
@@ -51,12 +54,15 @@ static gboolean on_close(GtkWidget *window, GdkEvent *event, gpointer data) {
 
 typedef struct {
   char *title;
-  GBytes *html;
+  char *url;
   int width, height;
 } Open;
 
 static gboolean open_window(gpointer data) {
   Open *o = data;
+  const char *path = strchr(strstr(o->url, "://") ? strstr(o->url, "://") + 3 : o->url, '/');
+  g_free(origin);
+  origin = path ? g_strndup(o->url, path + 1 - o->url) : g_strconcat(o->url, "/", NULL);
   WebKitUserContentManager *manager = webkit_user_content_manager_new();
   WebKitUserScript *bridge = webkit_user_script_new(kBridge, WEBKIT_USER_CONTENT_INJECT_TOP_FRAME,
                                                     WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START, NULL, NULL);
@@ -82,11 +88,11 @@ static gboolean open_window(gpointer data) {
 #endif
   gtk_window_set_title(GTK_WINDOW(window), o->title);
   gtk_window_set_default_size(GTK_WINDOW(window), o->width, o->height);
-  webkit_web_view_load_bytes(WEBKIT_WEB_VIEW(view), o->html, "text/html", "UTF-8", PAGE);
+  webkit_web_view_load_uri(WEBKIT_WEB_VIEW(view), o->url);
   gtk_window_present(GTK_WINDOW(window));
 
   g_free(o->title);
-  g_bytes_unref(o->html);
+  g_free(o->url);
   g_free(o);
   return G_SOURCE_REMOVE;
 }
@@ -114,6 +120,29 @@ static gboolean send_answer(gpointer data) {
   return G_SOURCE_REMOVE;
 }
 
+typedef struct {
+  WebKitURISchemeRequest *request;
+  int status;
+  char *kind;
+  GBytes *body;
+} File;
+
+static gboolean send_file(gpointer data) {
+  File *f = data;
+  GInputStream *stream = g_memory_input_stream_new_from_bytes(f->body);
+  WebKitURISchemeResponse *response = webkit_uri_scheme_response_new(stream, g_bytes_get_size(f->body));
+  webkit_uri_scheme_response_set_status(response, f->status, NULL);
+  webkit_uri_scheme_response_set_content_type(response, f->kind);
+  webkit_uri_scheme_request_finish_with_response(f->request, response);
+  g_object_unref(response);
+  g_object_unref(stream);
+  g_object_unref(f->request);
+  g_bytes_unref(f->body);
+  g_free(f->kind);
+  g_free(f);
+  return G_SOURCE_REMOVE;
+}
+
 static gboolean end(gpointer data) {
   g_main_loop_quit(loop);
   return G_SOURCE_REMOVE;
@@ -127,6 +156,11 @@ static const char *start(const AlloyHost *h) {
   if (!gtk_init_check(NULL, NULL)) return "no display to open a window on";
 #endif
   loop = g_main_loop_new(NULL, FALSE);
+  WebKitWebContext *context = webkit_web_context_get_default();
+  webkit_web_context_register_uri_scheme(context, "alloy", on_request, NULL, NULL);
+  /* As https is: module scripts, crypto.subtle and the like need it. */
+  webkit_security_manager_register_uri_scheme_as_secure(webkit_web_context_get_security_manager(context), "alloy");
+  webkit_security_manager_register_uri_scheme_as_cors_enabled(webkit_web_context_get_security_manager(context), "alloy");
   return NULL;
 }
 
@@ -134,10 +168,10 @@ static void run(void) { g_main_loop_run(loop); }
 
 /* ---- from any thread ---- */
 
-static void open_(const char *title, const uint8_t *html, uint64_t html_len, int32_t width, int32_t height) {
+static void open_(const char *title, const char *url, int32_t width, int32_t height) {
   Open *o = g_new0(Open, 1);
   o->title = g_strdup(title);
-  o->html = g_bytes_new(html, html_len);
+  o->url = g_strdup(url);
   o->width = width;
   o->height = height;
   g_idle_add(open_window, o);
@@ -151,9 +185,18 @@ static void answer(void *reply, int32_t ok, const uint8_t *text, uint64_t len) {
   g_idle_add(send_answer, a);
 }
 
+static void serve(void *request, int32_t status, const char *kind, const uint8_t *body, uint64_t len) {
+  File *f = g_new0(File, 1);
+  f->request = request;
+  f->status = status;
+  f->kind = g_strdup(kind);
+  f->body = g_bytes_new(body, len);
+  g_idle_add(send_file, f);
+}
+
 static void quit(void) { g_idle_add(end, NULL); }
 
 __attribute__((visibility("default"))) const AlloyEngine *alloy_engine(void) {
-  static const AlloyEngine engine = {ALLOY_ENGINE_VERSION, NAME, start, run, open_, answer, quit};
+  static const AlloyEngine engine = {ALLOY_ENGINE_VERSION, NAME, start, run, open_, answer, serve, quit};
   return &engine;
 }

@@ -9,12 +9,15 @@
 #include <stdint.h>
 
 /* Changes with this file: a host refuses an engine that was built for another. */
-#define ALLOY_ENGINE_VERSION 1
+#define ALLOY_ENGINE_VERSION 2
 
 typedef struct {
   /* The page has sent a message. `reply` is the engine's, and comes back once in `answer`, or never when
    * the app ends first. The text is copied. From the UI thread. */
   void (*message)(const char *text, uint64_t len, void *reply);
+
+  /* The page wants the file at `path` of alloy://app/ (percent-encoded). `request` comes back in `serve`. */
+  void (*request)(const char *path, void *request);
 } AlloyHost;
 
 typedef struct {
@@ -27,8 +30,10 @@ typedef struct {
   void (*run)(void);
 
   /* From any thread: these copy what they are given, hand it to the main thread and return at once. */
-  void (*open)(const char *title, const uint8_t *html, uint64_t html_len, int32_t width, int32_t height);
+  /* `url` is the page to begin with. The window stays on its origin, and only there is the bridge. */
+  void (*open)(const char *title, const char *url, int32_t width, int32_t height);
   void (*answer)(void *reply, int32_t ok, const uint8_t *text, uint64_t len);
+  void (*serve)(void *request, int32_t status, const char *kind, const uint8_t *body, uint64_t len);
   void (*quit)(void);
 } AlloyEngine;
 

@@ -1,0 +1,23 @@
+{
+  "name": "alloy-web-tests",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@solidjs/web": "2.0.6",
+    "lit": "3.3.3",
+    "preact": "11.3.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "solid-js": "2.0.6",
+    "svelte": "5.63.0",
+    "vue": "3.5.48"
+  },
+  "devDependencies": {
+    "@preact/preset-vite": "2.10.6",
+    "@sveltejs/vite-plugin-svelte": "7.4.0",
+    "@vitejs/plugin-react": "6.4.0",
+    "@vitejs/plugin-vue": "6.1.2",
+    "vite": "8.4.6",
+    "vite-plugin-solid": "3.0.0-next.27"
+  }
+}

@@ -6,4 +6,4 @@ description = "Desktop apps for Linux, macOS and Windows with a web UI in the sy
 
 # the C functions of native/alloy.h that host.ei calls; only host.ei has unmanaged code
 [ffi]
-symbols = ["alloy_open", "alloy_next", "alloy_size", "alloy_read", "alloy_reply", "alloy_quit"]
+symbols = ["alloy_open", "alloy_next", "alloy_is_file", "alloy_serve", "alloy_size", "alloy_read", "alloy_reply", "alloy_quit"]

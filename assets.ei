@@ -1,0 +1,99 @@
+//! alloy.assets: which file of the app's web directory answers an address. Pure, so it is tested without a window.
+//!
+//! The rules fit what the usual tools write (Vite and the frameworks on it, static exports, plain HTML):
+//! the file itself; `about` as `about.html` or `about/index.html`; and any other address without a file
+//! extension as the page at the top, for apps whose routes exist in the browser only.
+
+import std.bytes
+import std.embed
+
+pub type File = { status: i32, kind: str, body: List[u8] }
+
+const SLASH: u8 = 47
+const DOT: u8 = 46
+const PERCENT: u8 = 37
+
+/// The answer for `path`, as it stands in the address (`/assets/app.js`, percent-encoded).
+pub fn find(web: List[u8], path: List[u8]) -> File {
+    let mut name = decode(path)
+    while name.len() > 0 && name[0] == SLASH { name = bytes.slice(name, 1, name.len()) }
+    while name.len() > 0 && name[name.len() - 1] == SLASH { name = bytes.slice(name, 0, name.len() - 1) }
+    if name.len() == 0 { name = "index.html".bytes() }
+    if let Some(b) = embed.get(web, name) { return File(200, content_type(name), b) }
+    if extension(name).len() == 0 {
+        for end in List[".html", "/index.html"] {
+            let mut page = name.copy()
+            page.extend(end.bytes())
+            if let Some(b) = embed.get(web, page) { return File(200, HTML, b) }
+        }
+        if let Some(b) = embed.get(web, "index.html".bytes()) { return File(200, HTML, b) }
+    }
+    File(404, "text/plain; charset=utf-8", "not found".bytes())
+}
+
+fn hex(c: u8) -> Option[u8] {
+    if c >= 48 && c <= 57 { return Some(c - 48) }
+    if c >= 65 && c <= 70 { return Some(c - 55) }
+    if c >= 97 && c <= 102 { return Some(c - 87) }
+    None
+}
+
+/// `%20` as a space; a `%` that begins no byte stays as it is.
+fn decode(s: List[u8]) -> List[u8] {
+    let mut out: List[u8] = List.new()
+    let mut i: usize = 0
+    while i < s.len() {
+        if s[i] == PERCENT && i + 2 < s.len() {
+            if let Some(high) = hex(s[i + 1]) {
+                if let Some(low) = hex(s[i + 2]) {
+                    out.push(high * 16 + low)
+                    i = i + 3
+                    continue
+                }
+            }
+        }
+        out.push(s[i])
+        i = i + 1
+    }
+    out
+}
+
+/// What follows the last dot of the last part, in lower case, or nothing.
+fn extension(name: List[u8]) -> List[u8] {
+    let mut out: List[u8] = List.new()
+    let mut seen = false
+    for c in name {
+        if c == SLASH || c == DOT {
+            out = List.new()
+            seen = c == DOT
+        } else if seen {
+            out.push(if c >= 65 && c <= 90 { c + 32 } else { c })
+        }
+    }
+    out
+}
+
+const HTML: str = "text/html; charset=utf-8"
+
+/// Browsers refuse a module script or a WebAssembly module that comes with the wrong type.
+fn content_type(name: List[u8]) -> str {
+    let e = extension(name)
+    for (ends, kind) in List[
+        ("html", HTML), ("htm", HTML),
+        ("js", "text/javascript; charset=utf-8"), ("mjs", "text/javascript; charset=utf-8"),
+        ("css", "text/css; charset=utf-8"),
+        ("json", "application/json"), ("map", "application/json"),
+        ("webmanifest", "application/manifest+json"),
+        ("wasm", "application/wasm"),
+        ("svg", "image/svg+xml"), ("png", "image/png"), ("jpg", "image/jpeg"), ("jpeg", "image/jpeg"),
+        ("gif", "image/gif"), ("webp", "image/webp"), ("avif", "image/avif"), ("ico", "image/x-icon"),
+        ("woff2", "font/woff2"), ("woff", "font/woff"), ("ttf", "font/ttf"), ("otf", "font/otf"),
+        ("mp3", "audio/mpeg"), ("ogg", "audio/ogg"), ("wav", "audio/wav"),
+        ("mp4", "video/mp4"), ("webm", "video/webm"),
+        ("txt", "text/plain; charset=utf-8"), ("md", "text/plain; charset=utf-8"), ("xml", "text/xml; charset=utf-8"),
+        ("pdf", "application/pdf"),
+    ] {
+        if e == ends.bytes() { return kind }
+    }
+    "application/octet-stream"
+}

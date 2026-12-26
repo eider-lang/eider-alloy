@@ -1,7 +1,9 @@
 #!/bin/sh
 # Build an Alloy app: the program as an Eider library, linked with the native host, which has `main`.
 #
-#   sh scripts/app.sh <directory>     writes target/<name of the directory>
+#   sh scripts/app.sh <directory>          writes target/<name of the directory>
+#   sh scripts/app.sh --dev <directory>    a development build: with ALLOY_DEV_URL=http://localhost:5173 the
+#                                          window shows that dev server, with its hot reload
 #
 # The directory has an eider.toml that depends on alloy, and a main.ei with `export fn app_main()`.
 # The program carries every engine (native/engine.h) whose development files are here, and takes the
@@ -12,7 +14,9 @@
 set -e
 here=$(cd "$(dirname "$0")/.." && pwd -P)
 . "$here/scripts/env.sh"
-[ -f "$1/main.ei" ] || die "usage: scripts/app.sh <directory with a main.ei>"
+dev=
+if [ "$1" = --dev ]; then dev=-DALLOY_DEV; shift; fi
+[ -f "$1/main.ei" ] || die "usage: scripts/app.sh [--dev] <directory with a main.ei>"
 app=$(cd "$1" && pwd -P)
 [ "$(uname -s)" = Linux ] || die "only Linux has a host yet (README.md, Status)"
 gtk_of() { case $1 in webkitgtk-6.0) echo gtk4 ;; webkit2gtk-4.1) echo gtk+-3.0 ;; *) die "no engine is called $1" ;; esac; }
@@ -55,6 +59,6 @@ done
 echo '.section .note.GNU-stack,"",%progbits' >> "$out/engines.s"
 echo "static const Library kLibraries[] = {$table};" >> "$out/engines.h"
 # shellcheck disable=SC2086
-${CC:-cc} -O2 -Wall $CFLAGS -I "$out" "$here/native/host.c" "$here/native/linux/engines.c" "$out/engines.s" "$out/libapp.a" \
+${CC:-cc} -O2 -Wall $CFLAGS $dev -I "$out" "$here/native/host.c" "$here/native/linux/engines.c" "$out/engines.s" "$out/libapp.a" \
   -o "$here/target/$name" -ldl -lm -lpthread
 echo "built target/$name with$engines"

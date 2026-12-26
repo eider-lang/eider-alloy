@@ -1,0 +1,20 @@
+// Which file answers an address (tests/site), and with what type.
+import core.sys
+import alloy.assets
+
+const SITE: List[u8] = comptime embed_dir("site")
+
+fn show(web: List[u8], path: str) uses io {
+    let f = assets.find(web, path.bytes())
+    let body = sys.to_string(f.body)
+    print("{path} -> {f.status} {f.kind}: {body}")
+}
+
+fn main() uses io {
+    let web = SITE
+    for p in List["/", "", "/index.html", "/about", "/about/", "/docs", "/docs/", "/assets/app-1.2.JS",
+                  "/a%20b.txt", "/a%2", "/%zz", "/LICENSE", "/users/42", "/missing.js", "/assets/missing.css", "/../secret.txt"] {
+        show(web, p)
+    }
+    show(List.new(), "/")
+}

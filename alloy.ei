@@ -1,22 +1,26 @@
 //! alloy: a desktop app whose UI is a web page in the system's webview and whose core is Eider.
 //!
 //! ```text
-//! export fn app_main() uses io, threads {
-//!     let mut app = alloy.app("Hello", PAGE)
+//! const WEB: List[u8] = comptime embed_dir("web")
+//!
+//! export fn app_main() uses threads {
+//!     let mut app = alloy.app("Hello", WEB)
 //!     app.command("greet", |name| { ... })
 //!     app.run()
 //! }
 //! ```
 //!
-//! The page calls `await alloy.invoke("greet", "Ada")`. Early: one window, one page, text payloads.
+//! The page calls `await alloy.invoke("greet", "Ada")`. The web directory is
+//! plain HTML or what a framework's build wrote (alloy.assets). Early: one window, text payloads.
 
+import alloy.assets
 import alloy.host
 import alloy.router
 
-pub type App = { title: str, html: List[u8], width: i32, height: i32, commands: router.Router }
+pub type App = { title: str, web: List[u8], width: i32, height: i32, commands: router.Router }
 
-/// An app with one window that shows `html`.
-pub fn app(title: str, html: List[u8]) -> App { App(title, html, 900, 600, router.new()) }
+/// An app with one window, which shows `index.html` of `web`: a directory packed with `comptime embed_dir(..)`.
+pub fn app(title: str, web: List[u8]) -> App { App(title, web, 900, 600, router.new()) }
 
 impl App {
     /// Lets the page call `name`. Handlers run at the same time as each other, off the UI thread.
@@ -24,7 +28,7 @@ impl App {
 
     /// Opens the window and answers the page until the app ends, then waits for the handlers that still run.
     fn run(self) uses threads, ffi {
-        host.open(self.title, self.html, self.width, self.height)
+        host.open(self.title, self.width, self.height)
         // A Task that nothing holds is waited for, which would answer one message at a time: each is
         // kept until its handler has said that it is done.
         let mut running: Map[u64, Task[()]] = Map.new()
@@ -33,6 +37,12 @@ impl App {
             match host.next() {
                 None => { return }
                 Some(id) => {
+                    // Files are answered here: finding one is quick, and a task would get a copy of them all.
+                    if host.is_file(id) {
+                        let f = assets.find(self.web, host.read(id))
+                        host.serve(id, f.status, f.kind, f.body)
+                        continue
+                    }
                     while let Some(old) = done.try_recv() { running.remove(old) }
                     let commands = self.commands
                     running.insert(id, spawn(|| -> () {
