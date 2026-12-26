@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.10.2 (2026-12-26)
+
+The system the app runs on, on Linux (docs/system.md).
+
+- `app.id`, the app's name for the system. Pages' storage is kept under it: an app that sets one starts with an empty localStorage.
+- One running app, and links and files that open it: `app.on_opened`. `alloy.restart()`; SIGTERM and SIGINT end the app in order.
+- `app.system()`: notices, the theme, language, battery, keeping awake, opening files and addresses, start at login.
+- Settings as an Eider record, the app's directories, and secrets in the desktop's keyring.
+- A tray icon with a menu: `app.tray`. Sleep, lock and theme changes: `app.on_system`. Screens: `windows.displays()`.
+- Windows that open as large as they were: `remember` in their options.
+- Pages follow the desktop's dark or light.
+- A page whose process crashes is loaded again, the second time without the graphics card. Known faults with NVIDIA's driver are worked around.
+
 ## 0.10.1 (2026-12-26)
 
 The desktop around the page, on Linux (docs/desktop.md).

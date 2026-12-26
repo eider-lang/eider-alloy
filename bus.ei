@@ -1,0 +1,170 @@
+//! alloy.bus: D-Bus, over which a Linux desktop offers most of its services. Values are GLib's text (alloy.variant).
+//!
+//! Works once the engine is loaded. Calls wait for the answer, so make them in a task. What others send to the app comes
+//! back as events, through the engine's queue.
+
+import std.bytes
+import std.utf8
+import alloy.clib
+import alloy.engine
+
+extern "c" fn g_bus_get_sync(which: i32, stop: u64, error: u64) -> u64
+extern "c" fn g_dbus_connection_call_sync(bus: u64, to: u64, path: u64, interface: u64, member: u64, args: u64, reply: u64, flags: i32, ms: i32, stop: u64, error: u64) -> u64
+extern "c" fn g_dbus_connection_signal_subscribe(bus: u64, sender: u64, interface: u64, member: u64, path: u64, arg: u64, flags: i32, call: u64, data: u64, free: u64) -> u32
+extern "c" fn g_dbus_connection_emit_signal(bus: u64, to: u64, path: u64, interface: u64, member: u64, args: u64, error: u64) -> i32
+extern "c" fn g_dbus_connection_register_object(bus: u64, path: u64, interface: u64, calls: u64, data: u64, free: u64, error: u64) -> u32
+extern "c" fn g_dbus_connection_get_unique_name(bus: u64) -> u64
+extern "c" fn g_dbus_connection_set_exit_on_close(bus: u64, on: i32)
+extern "c" fn g_dbus_node_info_new_for_xml(xml: u64, error: u64) -> u64
+extern "c" fn g_dbus_node_info_lookup_interface(node: u64, name: u64) -> u64
+extern "c" fn g_dbus_method_invocation_return_value(call: u64, value: u64)
+extern "c" fn g_dbus_method_invocation_return_dbus_error(call: u64, name: str, message: u64)
+extern "c" fn g_variant_type_new(kind: u64) -> u64
+extern "c" fn g_variant_type_free(kind: u64)
+extern "c" fn g_variant_parse(kind: u64, text: u64, limit: u64, end: u64, error: u64) -> u64
+extern "c" fn g_variant_print(value: u64, types: i32) -> u64
+extern "c" fn g_variant_unref(value: u64)
+
+fn c(t: str) -> u64 uses ffi { unsafe { g_strndup(t.bytes()) } }
+
+fn text_of(value: u64) -> String uses ffi {
+    if value == 0 { return String.from("()") }
+    utf8.lossy(clib.taken(unsafe { g_variant_print(value, 0) }))
+}
+
+fn said(queue: u64, id: u64, path: u64, member: u64, args: u64) uses ffi {
+    let mut all = clib.text(path)
+    all.push(10)
+    all.extend(clib.text(member))
+    all.push(10)
+    all.extend(text_of(args).bytes())
+    clib.put(queue, clib.BUS, 0, unsafe { g_strndup(all) }, id)
+}
+
+export fn on_call(bus: u64, sender: u64, path: u64, interface: u64, member: u64, args: u64, call: u64, queue: u64) uses ffi {
+    said(queue, call, path, member, args)
+}
+
+export fn on_signal(bus: u64, sender: u64, path: u64, interface: u64, member: u64, args: u64, queue: u64) uses ffi {
+    said(queue, 0, path, member, args)
+}
+
+/// What `on_call` and `on_signal` put.
+pub fn heard(first: u64, second: u64) -> engine.Said uses ffi {
+    let all = clib.taken(first)
+    let a = bytes.find_byte(all, 10, 0).unwrap_or(all.len())
+    let b = bytes.find_byte(all, 10, a + 1).unwrap_or(all.len())
+    engine.Said(second, utf8.lossy(bytes.slice(all, 0, a)), utf8.lossy(bytes.slice(all, a + 1, b)), utf8.lossy(bytes.slice(all, b + 1, all.len())))
+}
+
+/// One of the two buses; 0 when it is not there.
+pub type Bus = { at: u64 }
+
+pub fn session() -> Bus uses ffi { open(2) }
+pub fn system() -> Bus uses ffi { open(1) }
+
+fn open(which: i32) -> Bus uses ffi {
+    let at = unsafe { g_bus_get_sync(which, 0, 0) }
+    if at != 0 { unsafe { g_dbus_connection_set_exit_on_close(at, 0) } }
+    Bus(at)
+}
+
+/// The GVariant of type `kind` that `text` is, or 0.
+fn value(kind: str, text: String) -> u64 uses ffi {
+    let k = c(kind)
+    let t = unsafe { g_variant_type_new(k) }
+    let from = unsafe { g_strndup(text.bytes()) }
+    let out = unsafe { g_variant_parse(t, from, 0, 0, 0) }
+    unsafe { g_free(from) }
+    unsafe { g_variant_type_free(t) }
+    unsafe { g_free(k) }
+    out
+}
+
+impl Bus {
+    fn there(self) -> bool { self.at != 0 }
+
+    /// Our own name on it.
+    fn name(self) -> String uses ffi { utf8.lossy(clib.text(unsafe { g_dbus_connection_get_unique_name(self.at) })) }
+
+    /// Calls `interface.member` of `to`, with `args` of the type `kind`: `"(su)"` and `"('a', 1)"`. The answer as text.
+    fn call(self, to: str, path: String, interface: String, member: String, kind: str, args: String) -> Result[String, String] uses ffi { self.reach(to.bytes(), path, interface, member, kind, args) }
+
+    fn reach(self, to: List[u8], path: String, interface: String, member: String, kind: str, args: String) -> Result[String, String] uses ffi {
+        if self.at == 0 { return Err(String.from("there is no D-Bus")) }
+        let v = value(kind, args)
+        if v == 0 { return Err("not a value of type {kind}: {args}") }
+        let texts = List[unsafe { g_strndup(to) }, unsafe { g_strndup(path.bytes()) }, unsafe { g_strndup(interface.bytes()) }, unsafe { g_strndup(member.bytes()) }]
+        let error = unsafe { g_malloc0(8) }
+        let got = unsafe { g_dbus_connection_call_sync(self.at, texts[0], texts[1], texts[2], texts[3], v, 0, 0, 25000, 0, error) }
+        for t in texts { unsafe { g_free(t) } }
+        let e = clib.pointer(error, 0)
+        unsafe { g_free(error) }
+        if got == 0 {
+            if e == 0 { return Err("{member} failed") }
+            let why = utf8.lossy(clib.text(clib.pointer(e, 1))) // GError: two ints and a text
+            unsafe { g_error_free(e) }
+            return Err(why)
+        }
+        let out = text_of(got)
+        unsafe { g_variant_unref(got) }
+        Ok(out)
+    }
+
+    fn call_named(self, to: String, path: String, interface: String, member: String, kind: str, args: String) -> Result[String, String] uses ffi { self.reach(to.bytes(), path, interface, member, kind, args) }
+
+    /// Signals of `member` of `interface` from `sender` come as events from now on; with `about`, only those whose first value
+    /// is that text. Call it on the main thread.
+    fn listen(self, sender: str, interface: str, member: str, about: str, queue: u64) uses ffi {
+        if self.at == 0 { return }
+        let s = c(sender)
+        let a = if about.len() > 0 { c(about) } else { 0 }
+        let i = c(interface)
+        let m = c(member)
+        let id = unsafe { g_dbus_connection_signal_subscribe(self.at, s, i, m, 0, a, 0, clib.callback("eider_bus__on_signal"), queue, 0) }
+        unsafe { g_free(i) }
+        unsafe { g_free(m) }
+        unsafe { g_free(s) }
+        unsafe { g_free(a) }
+    }
+
+    /// Offers `interface`, which `xml` describes, at `path`. Calls come as events, those for properties too. On the main thread.
+    fn offer(self, path: String, xml: str, interface: str, queue: u64) -> bool uses ffi {
+        if self.at == 0 { return false }
+        let node = unsafe { g_dbus_node_info_new_for_xml(c(xml), 0) }
+        if node == 0 { panic("alloy: the description of {interface} is wrong") }
+        // A GDBusInterfaceVTable with only the first function: then that one gets the calls for properties too.
+        let calls = unsafe { g_malloc0(88) }
+        let mut first: List[u8] = List.new()
+        let mut n = clib.callback("eider_bus__on_call")
+        for i in 0..8 {
+            first.push((n % 256) as u8)
+            n = n / 256
+        }
+        let same = unsafe { memcpy(calls, first) }
+        let id = unsafe { g_dbus_connection_register_object(self.at, g_strndup(path.bytes()), g_dbus_node_info_lookup_interface(node, c(interface)), calls, queue, 0, 0) }
+        id != 0
+    }
+
+    fn emit(self, path: str, interface: str, member: str, kind: str, args: String) uses ffi {
+        if self.at == 0 { return }
+        let texts = List[c(path), c(interface), c(member)]
+        let ok = unsafe { g_dbus_connection_emit_signal(self.at, 0, texts[0], texts[1], texts[2], value(kind, args), 0) }
+        for t in texts { unsafe { g_free(t) } }
+    }
+}
+
+/// Answers a call, once.
+pub fn answer(id: u64, kind: str, text: String) uses ffi {
+    if id == 0 { return }
+    let v = value(kind, text)
+    if v == 0 { panic("alloy: not a value of type {kind}: {text}") }
+    unsafe { g_dbus_method_invocation_return_value(id, v) }
+}
+
+pub fn refuse(id: u64, why: str) uses ffi {
+    if id == 0 { return }
+    let text = c(why)
+    unsafe { g_dbus_method_invocation_return_dbus_error(id, "org.freedesktop.DBus.Error.Failed", text) }
+    unsafe { g_free(text) }
+}

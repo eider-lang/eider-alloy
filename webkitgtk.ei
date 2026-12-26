@@ -13,6 +13,7 @@
 import core.sys
 import std.bytes
 import std.utf8
+import alloy.bus
 import alloy.clib
 import alloy.dialog
 import alloy.engine
@@ -20,6 +21,7 @@ import alloy.gtk
 import alloy.menu
 
 extern "c" fn dlopen(name: str, flags: i32) -> u64
+extern "c" fn readlink(path: str, inout to: List[u8]) -> i64
 extern "c" fn dlerror() -> u64
 extern "c" fn exit(code: i32)
 extern "c" fn _exit(code: i32)
@@ -38,6 +40,15 @@ extern "c" fn g_get_monotonic_time() -> i64
 extern "c" fn g_input_stream_read_bytes(stream: u64, most: usize, stop: u64, error: u64) -> u64
 extern "c" fn g_memory_input_stream_new_from_bytes(bytes: u64) -> u64
 
+extern "c" fn execv(path: u64, words: u64) -> i32
+extern "c" fn g_canonicalize_filename(name: u64, from: u64) -> u64
+extern "c" fn g_file_test(path: u64, what: i32) -> i32
+extern "c" fn g_set_prgname(name: u64)
+extern "c" fn g_setenv(name: str, value: str, replace: i32) -> i32
+extern "c" fn g_unix_signal_add(signal: i32, call: u64, data: u64) -> u32
+extern "c" fn g_value_set_boolean(value: u64, on: i32)
+
+extern "c" fn gtk_settings_get_default() -> u64
 extern "c" fn gtk_init_check(argc: u64, argv: u64) -> i32
 extern "c" fn gtk_box_new(direction: i32, space: i32) -> u64
 extern "c" fn gtk_box_append(box: u64, child: u64) // GTK 4
@@ -76,6 +87,12 @@ extern "c" fn gdk_window_get_state(window: u64) -> i32 // GTK 3
 extern "c" fn gtk_window_begin_move_drag(window: u64, button: i32, x: i32, y: i32, time: u32) // GTK 3
 extern "c" fn gtk_window_begin_resize_drag(window: u64, edge: i32, button: i32, x: i32, y: i32, time: u32) // GTK 3
 extern "c" fn gtk_native_get_surface(window: u64) -> u64 // GTK 4
+extern "c" fn gdk_display_get_monitors(display: u64) -> u64 // GTK 4
+extern "c" fn gdk_display_get_n_monitors(display: u64) -> i32 // GTK 3
+extern "c" fn gdk_display_get_monitor(display: u64, i: i32) -> u64 // GTK 3
+extern "c" fn gdk_monitor_get_geometry(monitor: u64, into: u64)
+extern "c" fn gdk_monitor_get_model(monitor: u64) -> u64
+extern "c" fn gdk_monitor_get_scale_factor(monitor: u64) -> i32
 extern "c" fn gdk_display_get_default_seat(display: u64) -> u64
 extern "c" fn gdk_seat_get_pointer(seat: u64) -> u64
 extern "c" fn gdk_toplevel_begin_move(surface: u64, device: u64, button: i32, x: f64, y: f64, time: u32) // GTK 4
@@ -89,6 +106,8 @@ extern "c" fn webkit_security_manager_register_uri_scheme_as_cors_enabled(manage
 extern "c" fn webkit_web_view_new() -> u64
 extern "c" fn webkit_web_view_get_user_content_manager(view: u64) -> u64
 extern "c" fn webkit_web_view_get_settings(view: u64) -> u64
+extern "c" fn webkit_settings_set_hardware_acceleration_policy(settings: u64, policy: i32)
+extern "c" fn webkit_web_view_reload(view: u64)
 extern "c" fn webkit_web_view_execute_editing_command(view: u64, what: str)
 extern "c" fn webkit_web_view_load_uri(view: u64, uri: u64)
 extern "c" fn webkit_settings_set_enable_write_console_messages_to_stdout(settings: u64, on: i32)
@@ -138,6 +157,15 @@ export fn on_close(window: u64, queue: u64) -> i32 uses ffi {
     1
 }
 
+/// The process that shows the page has crashed, or was ended for its memory.
+export fn on_broken(view: u64, why: i32, queue: u64) uses ffi { clib.put(queue, clib.BROKEN, clib.window_of(view), 0, 0) }
+
+/// SIGTERM or SIGINT: the app ends as with its last window.
+export fn on_stop(data: u64) -> i32 uses ffi {
+    quit()
+    1
+}
+
 /// GTK 3's delete-event.
 export fn on_delete(window: u64, event: u64, queue: u64) -> i32 uses ffi { on_close(window, queue) }
 
@@ -161,8 +189,13 @@ pub type WebKitGtk = { gtk4: bool, queue: u64 }
 type Library = { name: str, file: str, gtk4: bool }
 
 /// The first form that this system has, ready to open a window, or the end of the program with what is missing.
-/// ALLOY_ENGINE=<name> takes that one or none; ALLOY_ENGINE_LOG=1 says what was tried.
-pub fn load() -> WebKitGtk uses ffi {
+/// ALLOY_ENGINE=<name> takes that one or none; ALLOY_ENGINE_LOG=1 says what was tried. `id` is the app's: WebKit keeps
+/// what the pages store under it, and the desktop knows the windows by it.
+pub fn load(id: String, program: String) -> WebKitGtk uses ffi {
+    let name = unsafe { g_strndup(id.bytes()) } // GLib before 2.72 keeps this very text
+    unsafe { g_set_prgname(name) }
+    mark("alloy-program", unsafe { g_strndup(program.bytes()) })
+    nvidia()
     let only = clib.env("ALLOY_ENGINE")
     let log = clib.env("ALLOY_ENGINE_LOG").len() > 0
     let mut tried: List[u8] = List.new()
@@ -198,6 +231,18 @@ pub fn load() -> WebKitGtk uses ffi {
     WebKitGtk(false, 0)
 }
 
+/// With NVIDIA's driver WebKitGTK shows an empty window under X11, and is thrown out by the compositor under Wayland
+/// (https://bugs.webkit.org/show_bug.cgi?id=280210, https://v2.tauri.app/develop/debug/linux-graphics/). For each there is a
+/// variable that turns off the part that fails. One that the user has set wins.
+fn nvidia() uses ffi {
+    let at = unsafe { g_strndup("/proc/driver/nvidia/version".bytes()) }
+    let there = unsafe { g_file_test(at, 16) }
+    unsafe { g_free(at) }
+    if there == 0 { return }
+    let wayland = clib.env("WAYLAND_DISPLAY").len() > 0
+    let set = unsafe { g_setenv(if wayland { "__NV_DISABLE_EXPLICIT_SYNC" } else { "WEBKIT_DISABLE_DMABUF_RENDERER" }, "1", 0) }
+}
+
 fn fail(why: List[u8]) uses ffi {
     clib.say(why)
     unsafe { exit(1) }
@@ -212,6 +257,7 @@ fn start(l: Library) -> WebKitGtk uses ffi {
         fail(out)
     }
     let queue = unsafe { g_queue_new() }
+    for signal in List[2, 15] { let id = unsafe { g_unix_signal_add(signal, clib.callback("eider_webkitgtk__on_stop"), 0) } }
     let context = unsafe { webkit_web_context_get_default() }
     let on_request = clib.address("eider_webkitgtk__on_request")
     unsafe { webkit_web_context_register_uri_scheme(context, "alloy", on_request, queue, 0) }
@@ -245,10 +291,70 @@ pub fn print_last(text: List[u8]) uses ffi {
     unsafe { _exit(0) }
 }
 
+/// A line on the standard error.
+pub fn complain(text: String) uses ffi { clib.say(text.bytes()) }
+
 /// Ends the process now, without waiting for threads.
 pub fn leave() uses ffi {
+    again()
     let flushed = unsafe { fflush(0) }
     unsafe { _exit(0) }
+}
+
+// ---- the process
+
+/// Before everything else. The program's file, as it was when it started; and GLib, so that the app can use `alloy.system`
+/// before its engine is loaded. Without GLib there is no engine either, and `load` says so.
+pub fn begin() -> String uses ffi {
+    let library = unsafe { dlopen("libgio-2.0.so.0", 257) }
+    let mut path: List[u8] = List.new()
+    for i in 0..4096 { path.push(0) }
+    let size = unsafe { readlink("/proc/self/exe", inout path) }
+    utf8.lossy(bytes.slice(path, 0, if size > 0 { size as usize } else { 0 }))
+}
+
+/// What the program was started with, after its own name.
+pub fn words() -> List[String] uses ffi {
+    let mut out: List[String] = List.new()
+    for w in bytes.split(clib.file(String.from("/proc/self/cmdline")), 0) { out.push(utf8.lossy(w)) }
+    if out.len() > 0 { out.remove(0) }
+    if out.len() > 0 { let end = out.pop() } // after the last zero
+    out
+}
+
+/// The same for a program in another directory: a file that is there gets its whole path.
+pub fn whole(word: String) -> String uses ffi {
+    let b = word.bytes()
+    if b.len() == 0 || b[0] == 45 { return word }
+    let at = unsafe { g_strndup(b) }
+    let there = unsafe { g_file_test(at, 16) }
+    let mut out = word.copy()
+    if there != 0 { out = utf8.lossy(clib.taken(unsafe { g_canonicalize_filename(at, 0) })) }
+    unsafe { g_free(at) }
+    out
+}
+
+fn mark(name: str, value: u64) uses ffi { unsafe { g_dataset_id_set_data_full(g_main_context_default(), g_quark_from_string(name), value, 0) } }
+fn marked_as(name: str) -> u64 uses ffi { unsafe { g_dataset_id_get_data(g_main_context_default(), g_quark_from_string(name)) } }
+
+/// Has `again` start the program anew once the app has ended.
+pub fn then() uses ffi { mark("alloy-again", 1) }
+
+/// Becomes the program anew, if `then` was called.
+pub fn again() uses ffi {
+    if marked_as("alloy-again") == 0 { return }
+    let path = marked_as("alloy-program")
+    let flushed = unsafe { fflush(0) }
+    let words = unsafe { g_malloc0(16) } // the program's name, and the end
+    let mut n = path
+    let mut first: List[u8] = List.new()
+    for i in 0..8 {
+        first.push((n % 256) as u8)
+        n = n / 256
+    }
+    let same = unsafe { memcpy(words, first) }
+    let failed = unsafe { execv(path, words) }
+    clib.say("alloy: the program did not start again".bytes())
 }
 
 /// Makes `turn` return, from any thread, once the engine is loaded.
@@ -258,6 +364,9 @@ pub fn wake() uses ffi { unsafe { g_main_context_wakeup(0) } }
 fn at_least(size: i32) -> i32 { if size > 0 { size } else { 0 - 1 } }
 
 impl WebKitGtk {
+    /// Without the graphics card. The numbers of "never" differ between the two forms.
+    fn safe(self, view: u64) uses ffi { unsafe { webkit_settings_set_hardware_acceleration_policy(webkit_web_view_get_settings(view), if self.gtk4 { 1 } else { 2 }) } }
+
     /// On GTK 4.
     fn drag(self, window: u64, edge: i32, button: i32, x: i32, y: i32) uses ffi {
         let surface = unsafe { gtk_native_get_surface(window) }
@@ -271,6 +380,8 @@ impl engine.Engine for WebKitGtk {
     fn open(self, options: engine.Options, parent: u64, url: List[u8], bridge: List[u8]) -> u64 uses ffi {
         let view = unsafe { webkit_web_view_new() }
         let manager = unsafe { webkit_web_view_get_user_content_manager(view) }
+        clib.connect(view, "web-process-terminated", "eider_webkitgtk__on_broken", self.queue)
+        if clib.env("ALLOY_SAFE_GRAPHICS").len() > 0 { self.safe(view) }
         clib.connect(manager, "script-message-with-reply-received::alloy", "eider_webkitgtk__on_message", self.queue)
         let registered = unsafe { webkit_user_content_manager_register_script_message_handler_with_reply(manager, "alloy", 0) }
         let script = unsafe { g_strndup(bridge) }
@@ -376,6 +487,27 @@ impl engine.Engine for WebKitGtk {
         engine.State(width, height, max != 0, full, seen != 0, active != 0)
     }
 
+    fn displays(self) -> List[engine.Display] uses ffi {
+        let display = unsafe { gdk_display_get_default() }
+        let list = if self.gtk4 { unsafe { gdk_display_get_monitors(display) } } else { 0 }
+        let mut count = 0
+        if self.gtk4 {
+            let n = unsafe { g_list_model_get_n_items(list) }
+            count = n as i32
+        } else { count = unsafe { gdk_display_get_n_monitors(display) } }
+        let mut out: List[engine.Display] = List.new()
+        let at = unsafe { g_malloc0(16) } // a GdkRectangle: four C ints
+        for i in 0..count {
+            let m = if self.gtk4 { unsafe { g_list_model_get_item(list, i as u32) } } else { unsafe { gdk_display_get_monitor(display, i) } }
+            unsafe { gdk_monitor_get_geometry(m, at) }
+            let scale = unsafe { gdk_monitor_get_scale_factor(m) }
+            out.push(engine.Display(utf8.lossy(clib.text(unsafe { gdk_monitor_get_model(m) })), clib.int(at), clib.int(at + 4), clib.int(at + 8), clib.int(at + 12), scale))
+            if self.gtk4 { unsafe { g_object_unref(m) } }
+        }
+        unsafe { g_free(at) }
+        out
+    }
+
     fn set_menu(self, window: u64, items: List[menu.Item]) uses ffi {
         gtk.set_menu(self.gtk4, window, unsafe { g_object_get_data(window, "alloy-box") }, self.queue, items)
     }
@@ -389,6 +521,20 @@ impl engine.Engine for WebKitGtk {
     fn ask(self, window: u64, token: u64, what: dialog.Request) uses ffi { gtk.ask(self.gtk4, window, token, self.queue, what) }
     fn read_clip(self, token: u64, kind: String) uses ffi { gtk.read_clip(self.gtk4, self.queue, token, kind) }
     fn write_clip(self, parts: List[(String, List[u8])]) uses ffi { gtk.write_clip(self.gtk4, parts) }
+
+    fn reload(self, window: u64, safe: bool) uses ffi {
+        let view = unsafe { g_object_get_data(window, "alloy-view") }
+        if safe { self.safe(view) }
+        unsafe { webkit_web_view_reload(view) }
+    }
+
+    fn dark(self, on: bool) uses ffi {
+        let value = unsafe { g_malloc0(24) } // a GValue
+        let same = unsafe { g_value_init(value, 20) } // of a gboolean
+        unsafe { g_value_set_boolean(value, if on { 1 } else { 0 }) }
+        unsafe { g_object_set_property(gtk_settings_get_default(), "gtk-application-prefer-dark-theme", value) }
+        unsafe { g_free(value) }
+    }
 
     fn close(self, window: u64) uses ffi {
         gtk.unhang(self.gtk4, window)
@@ -420,6 +566,8 @@ impl engine.Engine for WebKitGtk {
         if kind == clib.CHOSE { return Some(engine.Answered(window, gtk.answered(self.gtk4, first, second))) }
         if kind == clib.CLIP { return Some(engine.Clip(window, if first == 0 { None } else { Some(clib.unpacked(first)) })) }
         if kind == clib.DROP { return Some(engine.Dropped(window, gtk.dropped(first))) }
+        if kind == clib.BUS { return Some(engine.Heard(bus.heard(first, second))) }
+        if kind == clib.BROKEN { return Some(engine.Broken(window)) }
         Some(engine.Closing(window))
     }
 

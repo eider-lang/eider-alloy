@@ -1,0 +1,349 @@
+//! alloy.system: what the desktop around the app offers, and where the app keeps things.
+//!
+//! `let system = app.system()`, for the handlers to use: most of it waits for another program's answer. What a desktop does not
+//! have is an error that says so.
+
+import std.bytes
+import std.utf8
+import std.serialization
+import json
+import alloy.bus
+import alloy.clib
+import alloy.variant
+
+extern "c" fn g_app_info_launch_default_for_uri(uri: u64, context: u64, error: u64) -> i32
+extern "c" fn g_app_info_set_as_default_for_type(info: u64, kind: u64, error: u64) -> i32
+extern "c" fn g_desktop_app_info_new(id: u64) -> u64
+extern "c" fn g_filename_to_uri(path: u64, host: u64, error: u64) -> u64
+
+/// `id` is the app's name for the system, like "org.example.notes"; `name` the one for people, and `program` its file.
+pub type System = { id: String, name: String, program: String }
+
+/// `actions` are buttons: an id, and what is on it. A click on the notice itself has the id "default" (`App.on_notice`).
+pub type Notice = { title: String, body: String, icon: String, actions: List[(String, String)] }
+
+pub fn notice(title: str, body: str) -> Notice { Notice(String.from(title), String.from(body), String.from(""), List.new()) }
+
+/// What the user has set for all apps. None: the desktop does not say.
+pub type Theme = { dark: Option[bool], accent: Option[String], contrast: bool }
+
+pub type Battery = { percent: i64, charging: bool }
+
+/// Something about the system that has changed (`App.on_system`).
+pub type Change = | Dark(bool) | Sleep | Wake | Lock | Unlock
+
+pub type Dirs = { data: String, config: String, cache: String, state: String }
+
+fn call(b: bus.Bus, to: str, path: String, member: str, kind: str, args: String) -> Result[variant.Value, String] uses ffi {
+    let m = member.bytes()
+    let dot = bytes.rfind_byte(m, 46).unwrap_or(0)
+    let said = b.call(to, path, utf8.lossy(bytes.slice(m, 0, dot)), utf8.lossy(bytes.slice(m, dot + 1, m.len())), kind, args)?
+    match variant.parse(said.bytes()) {
+        Some(v) => Ok(v)
+        None => Err("{to} answered something else: {said}")
+    }
+}
+
+const PORTAL: str = "org.freedesktop.portal.Desktop"
+const PORTAL_AT: str = "/org/freedesktop/portal/desktop"
+
+fn setting(name: str) -> Option[variant.Value] uses ffi {
+    match call(bus.session(), PORTAL, String.from(PORTAL_AT), "org.freedesktop.portal.Settings.Read", "(ss)", "('org.freedesktop.appearance', '{name}')") {
+        Ok(v) => Some(v.bare())
+        Err(e) => None
+    }
+}
+
+fn channel(v: variant.Value) -> i64 {
+    // "0.2" and the like, of which two digits are enough
+    match v {
+        variant.Real(b) => {
+            let dot = bytes.find_byte(b, 46, 0).unwrap_or(b.len())
+            let mut n: i64 = 0
+            for k in 1..4 {
+                let i = k as usize
+                n = n * 10
+                if dot + i < b.len() && b[dot + i] >= 48 && b[dot + i] <= 57 { n = n + b[dot + i] as i64 - 48 }
+            }
+            if b[0] == 49 { 255 } else { n * 255 / 1000 }
+        }
+        variant.Int(n) => if n >= 1 { 255 } else { 0 }
+        _ => 0
+    }
+}
+
+fn hex(n: i64) -> String { utf8.lossy(bytes.hex(List[(n % 256) as u8])) }
+
+impl System {
+    /// Shows a notice of the desktop. The number it has got, for `withdraw` and `on_notice`.
+    fn notify(self, n: Notice) -> Result[i64, String] uses ffi {
+        let mut actions: List[String] = List.new()
+        actions.push(String.from("default"))
+        actions.push(n.title)
+        for (id, label) in n.actions {
+            actions.push(id)
+            actions.push(label)
+        }
+        let args: String = "({variant.quote(self.name)}, uint32 0, {variant.quote(n.icon)}, {variant.quote(n.title)}, {variant.quote(n.body)}, {variant.texts(actions)}, {{'desktop-entry': <{variant.quote(self.id)}>}}, -1)"
+        let v = call(bus.session(), "org.freedesktop.Notifications", String.from("/org/freedesktop/Notifications"), "org.freedesktop.Notifications.Notify", "(susssasa{{sv}}i)", args)?
+        Ok(v.int().unwrap_or(0))
+    }
+
+    fn withdraw(self, number: i64) -> Result[(), String] uses ffi {
+        let v = call(bus.session(), "org.freedesktop.Notifications", String.from("/org/freedesktop/Notifications"), "org.freedesktop.Notifications.CloseNotification", "(u)", "(uint32 {number},)")?
+        Ok(())
+    }
+
+    /// Opens an address in the program that the user has for it. Only `https:`, `http:` and `mailto:`: others can start
+    /// programs, so use `open_with` for them, never with an address that a page or a stranger gave.
+    fn open(self, address: String) -> Result[(), String] uses ffi {
+        let b = address.bytes()
+        for scheme in List["https://", "http://", "mailto:"] {
+            if bytes.starts_with(b, scheme.bytes()) { return self.open_with(address) }
+        }
+        Err("not an address of the web or of mail: {address}")
+    }
+
+    fn open_with(self, address: String) -> Result[(), String] uses ffi {
+        let uri = unsafe { g_strndup(address.bytes()) }
+        let done = unsafe { g_app_info_launch_default_for_uri(uri, 0, 0) }
+        unsafe { g_free(uri) }
+        if done == 0 { Err("no program opens {address}") } else { Ok(()) }
+    }
+
+    /// Opens a file in its usual program.
+    fn open_file(self, path: String) -> Result[(), String] uses ffi { self.open_with(uri_of(path)?) }
+
+    /// Shows a file in the file manager.
+    fn reveal(self, path: String) -> Result[(), String] uses ffi {
+        let v = call(bus.session(), "org.freedesktop.FileManager1", String.from("/org/freedesktop/FileManager1"), "org.freedesktop.FileManager1.ShowItems", "(ass)", "({variant.texts(List[uri_of(path)?])}, '')")?
+        Ok(())
+    }
+
+    fn theme(self) -> Theme uses ffi {
+        let dark = match setting("color-scheme") {
+            Some(v) => match v.int() {
+                Some(n) => if n == 0 { None } else { Some(n == 1) }
+                None => None
+            }
+            None => None
+        }
+        let accent = match setting("accent-color") {
+            Some(v) => if v.all().len() == 3 { Some("#{hex(channel(v.all()[0]))}{hex(channel(v.all()[1]))}{hex(channel(v.all()[2]))}") } else { None }
+            None => None
+        }
+        let contrast = match setting("contrast") {
+            Some(v) => v.int() == Some(1)
+            None => false
+        }
+        Theme(dark, accent, contrast)
+    }
+
+    /// The user's language, like "de-CH".
+    fn language(self) -> String uses ffi {
+        for name in List["LC_ALL", "LC_MESSAGES", "LANG"] {
+            let v = clib.env(name)
+            if v.len() == 0 { continue }
+            let mut out: List[u8] = List.new()
+            for c in v {
+                if c == 46 || c == 64 { break }
+                out.push(if c == 95 { 45 } else { c })
+            }
+            if out == "C".bytes() || out == "POSIX".bytes() { break }
+            return utf8.lossy(out)
+        }
+        String.from("en")
+    }
+
+    fn battery(self) -> Result[Battery, String] uses ffi {
+        let at = "/org/freedesktop/UPower/devices/DisplayDevice"
+        let b = bus.system()
+        let all = call(b, "org.freedesktop.UPower", String.from(at), "org.freedesktop.DBus.Properties.GetAll", "(s)", String.from("('org.freedesktop.UPower.Device',)"))?.part(0).unwrap_or(variant.Pairs(List.new()))
+        if all.get("IsPresent").unwrap_or(variant.Bool(false)).bare() != variant.Bool(true) { return Err(String.from("this computer has no battery")) }
+        let percent = match all.get("Percentage").unwrap_or(variant.Int(0)).bare() {
+            variant.Real(r) => bytes.parse_u64(bytes.slice(r, 0, bytes.find_byte(r, 46, 0).unwrap_or(r.len()))).unwrap_or(0) as i64
+            variant.Int(n) => n
+            _ => 0
+        }
+        let state = all.get("State").unwrap_or(variant.Int(0)).int().unwrap_or(0)
+        Ok(Battery(percent, state == 1 || state == 4 || state == 5))
+    }
+
+    /// Keeps the screen on and the computer awake, until `rest` with the number that this gives, or the app ends.
+    fn stay_awake(self, why: String) -> Result[i64, String] uses ffi {
+        let v = call(bus.session(), "org.freedesktop.ScreenSaver", String.from("/org/freedesktop/ScreenSaver"), "org.freedesktop.ScreenSaver.Inhibit", "(ss)", "({variant.quote(self.name)}, {variant.quote(why)})")?
+        Ok(v.int().unwrap_or(0))
+    }
+
+    fn rest(self, number: i64) -> Result[(), String] uses ffi {
+        let v = call(bus.session(), "org.freedesktop.ScreenSaver", String.from("/org/freedesktop/ScreenSaver"), "org.freedesktop.ScreenSaver.UnInhibit", "(u)", "(uint32 {number},)")?
+        Ok(())
+    }
+
+    /// Whether the desktop shows tray icons. Do not hide the only window of an app when it does not.
+    fn has_tray(self) -> bool uses ffi {
+        match call(bus.session(), "org.kde.StatusNotifierWatcher", String.from("/StatusNotifierWatcher"), "org.freedesktop.DBus.Properties.Get", "(ss)", String.from("('org.kde.StatusNotifierWatcher', 'IsStatusNotifierHostRegistered')")) {
+            Ok(v) => v.bare() == variant.Bool(true)
+            Err(e) => false
+        }
+    }
+
+    // ---- places
+
+    /// The app's own directories, which may not be there yet: `data` for what the user made, `config` for settings, `cache` for
+    /// what can be made again, `state` for logs and the like.
+    fn dirs(self) -> Dirs uses ffi {
+        let home = utf8.lossy(clib.env("HOME"))
+        let place = |name: str, usual: str| -> String {
+            let v = clib.env(name)
+            if v.len() > 0 && v[0] == 47 { return "{utf8.lossy(v)}/{self.id}" }
+            "{home}/{usual}/{self.id}"
+        }
+        Dirs(place("XDG_DATA_HOME", ".local/share"), place("XDG_CONFIG_HOME", ".config"), place("XDG_CACHE_HOME", ".cache"), place("XDG_STATE_HOME", ".local/state"))
+    }
+
+    /// The settings that `save` has written; None the first time. T is a record that derives Serialize and Deserialize; a field
+    /// that is new in this version of the app needs `@[serialization(default)]`.
+    fn load[T: serialization.Deserialize](self) -> Result[Option[T], String] uses ffi {
+        let path = "{self.dirs().config}/settings.json"
+        let text = clib.file(path)
+        if text.len() == 0 { return Ok(None) }
+        let r: Result[T, serialization.Error] = json.from_bytes(text)
+        match r {
+            Ok(t) => Ok(Some(t))
+            Err(e) => Err("{path}: {utf8.lossy(serialization.error_text(e))}")
+        }
+    }
+
+    /// Writes the settings. They are the old ones or the new ones, also when the computer stops in the middle.
+    fn save[T: serialization.Serialize](self, settings: T) -> Result[(), String] uses ffi {
+        match json.to_bytes(settings) {
+            Ok(b) => clib.put_file(self.dirs().config, String.from("settings.json"), b)
+            Err(e) => Err(utf8.lossy(serialization.error_text(e)))
+        }
+    }
+
+    /// Whether the app starts when the user logs in.
+    fn autostart(self, on: bool) -> Result[(), String] uses ffi {
+        let mut base = utf8.lossy(clib.env("XDG_CONFIG_HOME"))
+        if base.len() == 0 {
+            let home = utf8.lossy(clib.env("HOME"))
+            base = "{home}/.config"
+        }
+        if !on {
+            let path = unsafe { g_strndup("{base}/autostart/{self.id}.desktop".bytes()) }
+            let gone = unsafe { unlink(path) }
+            unsafe { g_free(path) }
+            return Ok(())
+        }
+        clib.put_file("{base}/autostart", "{self.id}.desktop", "[Desktop Entry]\nType=Application\nName={self.name}\nExec=\"{self.program}\"\n".bytes())
+    }
+
+    /// Makes this the app that opens links like `notes://..`, for this user: they come to `App.on_opened`. A package
+    /// does this for all users when it is installed, so this is for apps without one, and for trying it.
+    fn open_links(self, scheme: str) -> Result[(), String] uses ffi {
+        let data = utf8.lossy(clib.env("XDG_DATA_HOME"))
+        let home = utf8.lossy(clib.env("HOME"))
+        let dir: String = if data.len() > 0 { "{data}/applications" } else { "{home}/.local/share/applications" }
+        clib.put_file(dir, "{self.id}.desktop", "[Desktop Entry]\nType=Application\nName={self.name}\nExec=\"{self.program}\" %u\nMimeType=x-scheme-handler/{scheme};\n".bytes())?
+        let file = unsafe { g_strndup("{self.id}.desktop".bytes()) }
+        let info = unsafe { g_desktop_app_info_new(file) }
+        unsafe { g_free(file) }
+        if info == 0 { return Err("the desktop does not find {dir}/{self.id}.desktop") }
+        let kind = unsafe { g_strndup("x-scheme-handler/{scheme}".bytes()) }
+        let done = unsafe { g_app_info_set_as_default_for_type(info, kind, 0) }
+        unsafe { g_free(kind) }
+        unsafe { g_object_unref(info) }
+        if done == 0 { Err("the desktop did not take {scheme}: for this app") } else { Ok(()) }
+    }
+
+    // ---- secrets, in the desktop's keyring
+
+    /// The secret that `keep` has put under `name`. An Err when there is no keyring: there is no other place that is safe.
+    fn secret(self, name: String) -> Result[Option[List[u8]], String] uses ffi {
+        let k = keyring()?
+        match k.find(self.id, name)? {
+            Some(item) => {
+                let v = call(k.bus, SECRETS, item, "org.freedesktop.Secret.Item.GetSecret", "(o)", "(objectpath '{k.session}',)")?
+                Ok(Some(v.part(0).unwrap_or(v).part(2).unwrap_or(v).data()))
+            }
+            None => Ok(None)
+        }
+    }
+
+    fn keep(self, name: String, secret: List[u8]) -> Result[(), String] uses ffi {
+        let k = keyring()?
+        let mut raw = String.from("@ay [")
+        for i in 0..secret.len() {
+            if i > 0 { raw.push_str(", ") }
+            raw.append("{secret[i]}")
+        }
+        raw.push_str("]")
+        let label = variant.quote("{self.name}: {name}")
+        let about: String = "{{'org.freedesktop.Secret.Item.Label': <{label}>, 'org.freedesktop.Secret.Item.Attributes': <{{'app': {variant.quote(self.id)}, 'name': {variant.quote(name)}}}>}}"
+        let v = call(k.bus, SECRETS, k.collection, "org.freedesktop.Secret.Collection.CreateItem", "(a{{sv}}(oayays)b)", "({about}, (objectpath '{k.session}', @ay [], {raw}, 'application/octet-stream'), true)")?
+        Ok(())
+    }
+
+    fn forget(self, name: String) -> Result[(), String] uses ffi {
+        let k = keyring()?
+        if let Some(item) = k.find(self.id, name)? {
+            let v = call(k.bus, SECRETS, item, "org.freedesktop.Secret.Item.Delete", "()", String.from("()"))?
+        }
+        Ok(())
+    }
+}
+
+fn uri_of(path: String) -> Result[String, String] uses ffi {
+    let p = unsafe { g_strndup(path.bytes()) }
+    let u = clib.taken(unsafe { g_filename_to_uri(p, 0, 0) })
+    unsafe { g_free(p) }
+    if u.len() == 0 { Err("not a whole path: {path}") } else { Ok(utf8.lossy(u)) }
+}
+
+/// The path that a `file://` address is, or what it is otherwise.
+pub fn path_of(address: String) -> String uses ffi {
+    if !bytes.starts_with(address.bytes(), "file://".bytes()) { return address }
+    let u = unsafe { g_strndup(address.bytes()) }
+    let p = clib.taken(unsafe { g_filename_from_uri(u, 0, 0) })
+    unsafe { g_free(u) }
+    if p.len() == 0 { address } else { utf8.lossy(p) }
+}
+
+const SECRETS: str = "org.freedesktop.secrets"
+
+type Keyring = { bus: bus.Bus, session: String, collection: String }
+
+/// The user's default keyring, open. It may ask for the password.
+fn keyring() -> Result[Keyring, String] uses ffi {
+    let b = bus.session()
+    let at = "/org/freedesktop/secrets"
+    let opened = call(b, SECRETS, String.from(at), "org.freedesktop.Secret.Service.OpenSession", "(sv)", String.from("('plain', <''>)"))?
+    let session = opened.part(1).unwrap_or(opened).text().unwrap_or(String.from("/"))
+    let found = call(b, SECRETS, String.from(at), "org.freedesktop.Secret.Service.ReadAlias", "(s)", String.from("('default',)"))?.text().unwrap_or(String.from("/"))
+    if found == String.from("/") { return Err(String.from("the desktop has no keyring to keep secrets in")) }
+    let unlocked = call(b, SECRETS, String.from(at), "org.freedesktop.Secret.Service.Unlock", "(ao)", "([objectpath '{found}'],)")?
+    let prompt = unlocked.part(1).unwrap_or(unlocked).text().unwrap_or(String.from("/"))
+    if prompt != String.from("/") {
+        let asked = call(b, SECRETS, prompt, "org.freedesktop.Secret.Prompt.Prompt", "(s)", String.from("('',)"))?
+        let pause: Chan[bool] = Chan.new()
+        let mut locked = true
+        for i in 0..400 { // two minutes for the user
+            let v = call(b, SECRETS, found, "org.freedesktop.DBus.Properties.Get", "(ss)", String.from("('org.freedesktop.Secret.Collection', 'Locked')"))?
+            locked = v.bare() == variant.Bool(true)
+            if !locked { break }
+            let nothing = pause.recv_timeout(300)
+        }
+        if locked { return Err(String.from("the keyring stayed locked")) }
+    }
+    Ok(Keyring(b, session, found))
+}
+
+impl Keyring {
+    fn find(self, app: String, name: String) -> Result[Option[String], String] uses ffi {
+        let v = call(self.bus, SECRETS, self.collection, "org.freedesktop.Secret.Collection.SearchItems", "(a{{ss}})", "({{'app': {variant.quote(app)}, 'name': {variant.quote(name)}}},)")?
+        let items = v.part(0).unwrap_or(v).all()
+        if items.len() == 0 { return Ok(None) }
+        Ok(items[0].text())
+    }
+}

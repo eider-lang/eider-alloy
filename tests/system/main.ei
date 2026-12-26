@@ -1,0 +1,159 @@
+// The desktop's services, against tests/system/desk.py and a keyring (scripts/system.sh). The app runs twice: it starts
+// itself again in the middle.
+import alloy
+import alloy.bus
+import alloy.menu
+import alloy.system
+import alloy.types
+import alloy.variant
+import core.sys
+import std.env
+import std.fs
+import std.serialization
+
+const WEB: List[u8] = comptime embed_dir("web")
+
+@[derive(Serialize, Deserialize)]
+type Settings = { round: i32, name: String }
+
+fn desk(words: List[String]) -> String uses ffi {
+    match bus.session().call("test.desk", String.from("/test/desk"), String.from("test.desk"), String.from("Do"), "(as)", "({variant.texts(words)},)") {
+        Ok(v) => variant.parse(v.bytes()).unwrap().part(0).unwrap().text().unwrap()
+        Err(e) => "failed: {e}"
+    }
+}
+
+fn say(what: str) -> String uses ffi { desk(List[String.from(what)]) }
+
+fn check(what: str, got: String, wanted: String) uses io {
+    if got == wanted { print("ok {what}") } else { print("FAIL {what}: {got}, not {wanted}") }
+}
+
+fn yes(what: str, right: bool) uses io { if right { print("ok {what}") } else { print("FAIL {what}") } }
+
+fn shown[T](r: Result[T, String]) -> String { match r { Ok(t) => String.from("ok"), Err(e) => e } }
+
+export fn app_main() uses io, fs, threads, ffi {
+    let mut app = alloy.app("System test", WEB)
+    app.id = String.from("org.example.alloy-test")
+    app.window.remember = true
+    let place = sys.to_string(env.get("ALLOY_TEST_PLACE".bytes()).unwrap())
+    let heard: Chan[String] = Chan.new()
+    let pages: Chan[String] = Chan.new()
+    let next = || -> String { heard.recv_timeout(5000).unwrap_or(String.from("nothing")) }
+    app.command("seen", |what: String| -> Result[types.Empty, String] {
+        pages.send(what)
+        Ok(types.Nothing)
+    })
+    app.on_opened(|all: List[String]| -> () { heard.send("opened {all.len()}{variant.texts(all)}") })
+    app.on_notice(|n: i64, action: String| -> () { heard.send("notice {n} {action}") })
+    app.on_menu(|id: String, w: alloy.Window| -> () { heard.send("menu {id} in {w.name}") })
+    app.on_system(|c: system.Change| -> () {
+        heard.send(match c {
+            system.Dark(on) => "dark {on}"
+            system.Sleep => String.from("sleep")
+            system.Wake => String.from("wake")
+            system.Lock => String.from("lock")
+            system.Unlock => String.from("unlock")
+        })
+    })
+    let icon = app.tray("mail-unread", List[menu.item("new", "New \"note\"", ""), menu.check("quiet", "Quiet", "", true), menu.sub("More", List[menu.item("deep", "Deep", "")]), menu.quit()])
+    let s = app.system()
+    let app_windows = app.windows()
+    let window = app_windows.named(String.from("main"))
+    let checks = spawn(|| -> () {
+        let first = pages.recv_timeout(20000).unwrap_or(String.from("no page"))
+        let old: Result[Option[Settings], String] = s.load()
+        let dirs = s.dirs()
+        if old.unwrap().is_some() {
+            // the second round
+            check("settings are there after a restart", old.unwrap().unwrap().name, String.from("Ada \"L\""))
+            let now = window.state().unwrap()
+            check("the window has its size again", "{now.width}x{now.height}", String.from("640x480"))
+            // killed twice: the second time it goes on without the graphics card
+            check("a page's process is killed", say("crash"), String.from("1"))
+            check("the page is loaded again", pages.recv_timeout(20000).unwrap_or(String.from("no page")), String.from("loaded light"))
+            check("and once more", say("crash"), String.from("1"))
+            check("the page is loaded again", pages.recv_timeout(20000).unwrap_or(String.from("no page")), String.from("loaded light"))
+            let told = say("end")
+            return
+        }
+        check("the page takes the desktop's light", first, String.from("loaded light"))
+        let t = s.theme()
+        check("theme", t.accent.unwrap_or(String.from("none")), String.from("#337fff"))
+        yes("light, with contrast", t.dark == Some(false) && t.contrast)
+        let changed = say("dark")
+        check("it turns dark", next(), String.from("dark true"))
+        check("and the page too", pages.recv_timeout(5000).unwrap_or(String.from("nothing")), String.from("dark"))
+        let slept = say("sleep")
+        let (one, two) = (next(), next())
+        check("sleep and wake", if one < two { "{one} {two}" } else { "{two} {one}" }, String.from("sleep wake"))
+        let locked = say("lock")
+        check("lock", next(), String.from("lock"))
+        let screens = app_windows.displays()
+        check("the screen", if screens.len() == 1 { "{screens[0].x} {screens[0].y} {screens[0].width}x{screens[0].height} {screens[0].scale}" } else { "{screens.len()}" }, String.from("0 0 1024x768 1"))
+        check("language", s.language(), String.from("de-CH"))
+        let b = s.battery().unwrap()
+        check("battery", "{b.percent} {b.charging}", String.from("73 false"))
+
+        let mut n = system.notice("Saved", "It's \"done\" {{now}}")
+        n.actions.push((String.from("undo"), String.from("Undo")))
+        check("a notice", "{s.notify(n).unwrap_or(0)}", String.from("7"))
+        check("its button", next(), String.from("notice 7 undo"))
+        check("withdrawn", shown(s.withdraw(7)), String.from("ok"))
+        check("what the desktop got", say("said"), String.from("Notify ('System test', 0, '', 'Saved', 'It\\'s \"done\" {{now}}', ['default', 'Saved', 'undo', 'Undo'], {{'desktop-entry': 'org.example.alloy-test'}}, -1); CloseNotification (7,)"))
+
+        yes("stay awake", s.stay_awake(String.from("a film")).unwrap_or(0) == 5)
+        check("rest", shown(s.rest(5)), String.from("ok"))
+        check("reveal", shown(s.reveal("{place}/a b.txt")), String.from("ok"))
+        check("what the desktop got", say("said"), "Inhibit ('System test', 'a film'); UnInhibit (5,); ShowItems (['file://{place}/a%20b.txt'], '')")
+        check("no program from an address", shown(s.open(String.from("file:///bin/sh"))), String.from("not an address of the web or of mail: file:///bin/sh"))
+
+        check("no tray yet", "{s.has_tray()}", String.from("false"))
+        let has = say("tray")
+        let pause: Chan[bool] = Chan.new()
+        let waited = pause.recv_timeout(500)
+        check("a tray", "{s.has_tray()}", String.from("true"))
+        check("the icon", say("item"), String.from("[('Category', 'ApplicationStatus'), ('IconName', 'mail-unread'), ('Id', 'org.example.alloy-test'), ('ItemIsMenu', False), ('Menu', '/MenuBar'), ('Status', 'Active'), ('Title', 'System test')]"))
+        check("its menu", say("layout"), String.from("(0, (0, {{'children-display': 'submenu'}}, [(1, {{'label': 'New \"note\"', 'enabled': True}}, []), (2, {{'label': 'Quiet', 'enabled': True, 'toggle-type': 'checkmark', 'toggle-state': 1}}, []), (3, {{'label': 'More', 'children-display': 'submenu'}}, [(4, {{'label': 'Deep', 'enabled': True}}, [])]), (5, {{'label': '_Quit'}}, [])]))"))
+        check("one entry", say("group"), String.from("([(1, {{'label': 'New \"note\"', 'enabled': True}})],)"))
+        let clicked = desk(List[String.from("click"), String.from("4")])
+        check("a choice", next(), String.from("menu deep in main"))
+        let hit = say("activate")
+        check("a click", next(), String.from("menu tray in main"))
+        icon.set(String.from("mail-read"), List[menu.item("only", "Only", "")])
+        let w2 = pause.recv_timeout(300)
+        check("another menu", say("layout"), String.from("(1, (0, {{'children-display': 'submenu'}}, [(1, {{'label': 'Only', 'enabled': True}}, [])]))"))
+
+        check("a second start ends", desk(List[String.from("start"), place, String.from("a b.txt"), String.from("notes://x?a=1&b=2"), String.from("--new"), String.from("not there")]), String.from("0"))
+        check("and the first gets what it was for", next(), "opened 4@as ['{place}/a b.txt', 'notes://x?a=1&b=2', '--new', 'not there']")
+        check("a second start for nothing", desk(List[String.from("start"), place]), String.from("0"))
+        check("is told too", next(), String.from("opened 0@as []"))
+
+        check("no secret yet", match s.secret(String.from("token")) { Ok(v) => "{v.is_none()}", Err(e) => e }, String.from("true"))
+        check("a secret is kept", shown(s.keep(String.from("token"), "s3\ncret'".bytes())), String.from("ok"))
+        check("another", shown(s.keep(String.from("other"), List[0 as u8, 255, 10])), String.from("ok"))
+        check("kept again", shown(s.keep(String.from("token"), "s4\ncret'".bytes())), String.from("ok"))
+        yes("and found", s.secret(String.from("token")).unwrap().unwrap() == "s4\ncret'".bytes())
+        yes("as bytes too", s.secret(String.from("other")).unwrap().unwrap() == List[0 as u8, 255, 10])
+        check("forgotten", shown(s.forget(String.from("token"))), String.from("ok"))
+        yes("and gone", s.secret(String.from("token")).unwrap().is_none())
+
+        check("starts with the login", shown(s.autostart(true)), String.from("ok"))
+        yes("in its file", fs.exists("{place}/config/autostart/org.example.alloy-test.desktop".bytes()))
+        check("and not any more", shown(s.autostart(false)), String.from("ok"))
+        yes("without a file", !fs.exists("{place}/config/autostart/org.example.alloy-test.desktop".bytes()))
+        check("opens its links", shown(s.open_links("alloytest")), String.from("ok"))
+        check("opened by the desktop", shown(s.open_with(String.from("alloytest://x"))), String.from("ok"))
+        check("which starts it with the link", next(), String.from("opened 1@as ['alloytest://x']"))
+        check("not those of nobody", shown(s.open_with(String.from("nobody-has-this://x"))), String.from("no program opens nobody-has-this://x"))
+
+        check("directories", "{dirs.data} {dirs.config}", "{place}/data/org.example.alloy-test {place}/config/org.example.alloy-test")
+        check("settings are written", shown(s.save(Settings(1, String.from("Ada \"L\"")))), String.from("ok"))
+        window.size(640, 480)
+        let w3 = pause.recv_timeout(500)
+        alloy.restart()
+    })
+    app.run()
+    print("ended")
+}

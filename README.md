@@ -40,6 +40,7 @@ await alloy.invoke('greet', 42)    // does not compile: the types come from the 
   `AbortSignal`, and binary data without JSON: [docs/commands.md](docs/commands.md).
 - Several windows, with a title bar of your own if you like, and a word in whether one may close: [docs/windows.md](docs/windows.md).
 - Menus, dialogs, the clipboard and dropped files: [docs/desktop.md](docs/desktop.md).
+- Notices, the tray, links, one running app, settings, secrets, the theme and more: [docs/system.md](docs/system.md).
 - Handlers run beside each other and never on the UI thread, so a slow one freezes nothing.
 - A handler that crashes rejects its call, and the app goes on.
 - The page can call only registered commands, and cannot navigate away from the app.
@@ -51,7 +52,6 @@ Planned, not built; the reasons and sources are in [docs/research.md](docs/resea
 - **The backend has limits too.** Eider's compiler knows which package can reach files, the network or C. A build
   reports it for the whole app, and a release in which it grew is stopped. Tauri and Electron leave the backend unrestricted.
 - **Small, signed updates that undo themselves** when the new version does not start, on all three systems.
-- **Linux as a first-class system:** GTK 4, and known graphics faults detected and worked around by Alloy.
 - **A pinned engine as an option** that renders the same everywhere, behind the interface that the system's engines use already.
 - **TypeScript backends** on [eider-bao](https://github.com/klxdev/eider-bao), for apps that come from Electron.
 - **Tests of the real app** with one tool on all three systems.
@@ -82,6 +82,7 @@ sh scripts/web.sh      # each web framework in a real window; needs Node
 sh scripts/web.sh sites     # the static exports
 sh scripts/templates.sh     # each template, from new.sh to a real window
 sh scripts/smoke.sh    # tests/smoke in a real window on a virtual display (Xvfb, dbus-run-session)
+sh scripts/system.sh   # tests/system: the services of the desktop, against stand-ins and GNOME's keyring
 sh scripts/desktop.sh  # the same on a real desktop: a virtual machine with GNOME's window manager (hm)
 ```
 

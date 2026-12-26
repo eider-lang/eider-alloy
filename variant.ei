@@ -1,0 +1,299 @@
+//! alloy.variant: the values of D-Bus, as GLib writes them in text: `('a', uint32 1, [<true>], {'k': <2>})`. Pure.
+//!
+//! Alloy talks to the desktop's services in this text, so that no value has to be built or read piece by piece in C.
+
+import std.bytes
+import std.utf8
+
+pub type Value =
+    | Text(String)
+    | Int(i64)
+    | Real(List[u8])          // as written
+    | Bool(bool)
+    | Items(List[Value])      // an array, a tuple, or the one value of a <variant>
+    | Pairs(List[(Value, Value)])
+    | Bytes(List[u8])         // b'...'
+
+/// Text as GLib reads it.
+pub fn quote(text: String) -> String {
+    let mut out: List[u8] = List[39]
+    for c in text.bytes() {
+        if c == 39 || c == 92 {
+            out.push(92)
+            out.push(c)
+        } else if c == 10 {
+            out.extend("\\n".bytes())
+        } else if c < 32 || c == 127 {
+            out.push(32) // no control characters in what a desktop shows
+        } else {
+            out.push(c)
+        }
+    }
+    out.push(39)
+    utf8.lossy(out)
+}
+
+pub fn texts(all: List[String]) -> String {
+    let mut out = String.from("@as [")
+    for i in 0..all.len() {
+        if i > 0 { out.push_str(", ") }
+        out.append(quote(all[i]))
+    }
+    out.push_str("]")
+    out
+}
+
+type Reader = { text: List[u8], at: usize }
+
+/// The value that `text` is, or None.
+pub fn parse(text: List[u8]) -> Option[Value] {
+    let mut r = Reader(text, 0)
+    let v = r.value(0)?
+    r.space()
+    if r.at == text.len() { Some(v) } else { None }
+}
+
+fn escaped(c: u8) -> u8 {
+    if c == 110 { return 10 }
+    if c == 116 { return 9 }
+    if c == 114 { return 13 }
+    if c == 97 { return 7 }
+    if c == 98 { return 8 }
+    if c == 102 { return 12 }
+    if c == 118 { return 11 }
+    c
+}
+
+fn digit(c: u8) -> Option[u32] {
+    if c >= 48 && c <= 57 { return Some(c as u32 - 48) }
+    if c >= 97 && c <= 102 { return Some(c as u32 - 87) }
+    if c >= 65 && c <= 70 { return Some(c as u32 - 55) }
+    None
+}
+
+impl Reader {
+    fn peek(self) -> u8 { if self.at < self.text.len() { self.text[self.at] } else { 0 } }
+
+    fn space(inout self) {
+        while self.peek() == 32 || self.peek() == 10 { self.at = self.at + 1 }
+    }
+
+    /// Goes past `c`, if it is next.
+    fn eat(inout self, c: u8) -> bool {
+        self.space()
+        if self.at < self.text.len() && self.text[self.at] == c {
+            self.at = self.at + 1
+            return true
+        }
+        false
+    }
+
+    fn word(inout self) -> List[u8] {
+        let from = self.at
+        while self.at < self.text.len() {
+            let c = self.text[self.at]
+            if c == 44 || c == 32 || c == 41 || c == 93 || c == 125 || c == 62 || c == 58 { break }
+            self.at = self.at + 1
+        }
+        bytes.slice(self.text, from, self.at)
+    }
+
+    fn quoted(inout self, raw: bool) -> Option[List[u8]] {
+        let end = self.peek()
+        self.at = self.at + 1
+        let mut out: List[u8] = List.new()
+        while self.at < self.text.len() {
+            let c = self.text[self.at]
+            self.at = self.at + 1
+            if c == end { return Some(out) }
+            if c != 92 {
+                out.push(c)
+                continue
+            }
+            let e = self.peek()
+            self.at = self.at + 1
+            if raw && e >= 48 && e <= 55 { // three digits of base 8
+                let mut n = e as u32 - 48
+                for i in 0..2 {
+                    if self.peek() >= 48 && self.peek() <= 55 {
+                        n = n * 8 + self.peek() as u32 - 48
+                        self.at = self.at + 1
+                    }
+                }
+                out.push((n % 256) as u8)
+            } else if !raw && (e == 117 || e == 85) { // u and four, U and eight digits of base 16
+                let mut n: u32 = 0
+                let digits = if e == 117 { 4 } else { 8 }
+                for i in 0..digits {
+                    n = n * 16 + digit(self.peek())?
+                    if n > 1114111 { return None }
+                    self.at = self.at + 1
+                }
+                put_char(inout out, n)
+            } else {
+                out.push(escaped(e))
+            }
+        }
+        None
+    }
+
+    fn list(inout self, end: u8, depth: i32) -> Option[List[Value]] {
+        let mut out: List[Value] = List.new()
+        while !self.eat(end) {
+            out.push(self.value(depth + 1)?)
+            if !self.eat(44) {
+                if self.eat(end) { return Some(out) }
+                return None
+            }
+        }
+        Some(out)
+    }
+
+    fn value(inout self, depth: i32) -> Option[Value] {
+        if depth > 64 { return None }
+        self.space()
+        let c = self.peek()
+        if c == 39 || c == 34 { return Some(Text(utf8.lossy(self.quoted(false)?))) }
+        if c == 98 && self.at + 1 < self.text.len() && (self.text[self.at + 1] == 39 || self.text[self.at + 1] == 34) {
+            self.at = self.at + 1
+            let mut b = self.quoted(true)?
+            b.push(0) // which GLib leaves out: it writes bytes this way only when a zero ends them
+            return Some(Bytes(b))
+        }
+        if c == 40 {
+            self.at = self.at + 1
+            return Some(Items(self.list(41, depth)?))
+        }
+        if c == 91 {
+            self.at = self.at + 1
+            return Some(Items(self.list(93, depth)?))
+        }
+        if c == 60 {
+            self.at = self.at + 1
+            return Some(Items(self.list(62, depth)?))
+        }
+        if c == 123 {
+            self.at = self.at + 1
+            let mut out: List[(Value, Value)] = List.new()
+            while !self.eat(125) {
+                let k = self.value(depth + 1)?
+                if !self.eat(58) { return None }
+                out.push((k, self.value(depth + 1)?))
+                if !self.eat(44) {
+                    if self.eat(125) { break }
+                    return None
+                }
+            }
+            return Some(Pairs(out))
+        }
+        if c == 64 { // a type before the value: `@a{sv} {}`
+            while self.at < self.text.len() && self.peek() != 32 { self.at = self.at + 1 }
+            return self.value(depth + 1)
+        }
+        let w = self.word()
+        if w.len() == 0 { return None }
+        if w == "true".bytes() { return Some(Bool(true)) }
+        if w == "false".bytes() { return Some(Bool(false)) }
+        if w[0] >= 97 && w[0] <= 122 { return self.value(depth + 1) } // `uint32 1`
+        Some(number(w))
+    }
+}
+
+fn put_char(inout out: List[u8], n: u32) {
+    if n < 128 {
+        out.push(n as u8)
+    } else if n < 2048 {
+        out.push((192 + n / 64) as u8)
+        out.push((128 + n % 64) as u8)
+    } else if n < 65536 {
+        out.push((224 + n / 4096) as u8)
+        out.push((128 + n / 64 % 64) as u8)
+        out.push((128 + n % 64) as u8)
+    } else {
+        out.push((240 + n / 262144) as u8)
+        out.push((128 + n / 4096 % 64) as u8)
+        out.push((128 + n / 64 % 64) as u8)
+        out.push((128 + n % 64) as u8)
+    }
+}
+
+fn number(w: List[u8]) -> Value {
+    let minus = w[0] == 45
+    let rest = bytes.slice(w, if minus { 1 } else { 0 }, w.len())
+    if rest.len() > 2 && rest[0] == 48 && rest[1] == 120 {
+        let mut n: i64 = 0
+        for i in 2..rest.len() {
+            match digit(rest[i]) {
+                Some(d) => { if n < 576460752303423487 { n = n * 16 + d as i64 } }
+                None => { return Real(w) }
+            }
+        }
+        return Int(n)
+    }
+    match bytes.parse_u64(rest) {
+        Some(n) => if n < 9223372036854775807 { Int(if minus { 0 - n as i64 } else { n as i64 }) } else { Real(w) }
+        None => Real(w)
+    }
+}
+
+impl Value {
+    /// Part `i` of a tuple, an array or a variant.
+    fn part(self, i: usize) -> Option[Value] {
+        match self {
+            Items(all) => if i < all.len() { Some(all[i]) } else { None }
+            _ => None
+        }
+    }
+
+    /// The value itself, out of the variants around it.
+    fn bare(self) -> Value {
+        match self {
+            Items(all) => if all.len() == 1 { all[0].bare() } else { self }
+            _ => self
+        }
+    }
+
+    fn text(self) -> Option[String] {
+        match self.bare() {
+            Text(t) => Some(t)
+            _ => None
+        }
+    }
+
+    fn int(self) -> Option[i64] {
+        match self.bare() {
+            Int(n) => Some(n)
+            _ => None
+        }
+    }
+
+    fn all(self) -> List[Value] {
+        match self {
+            Items(all) => all
+            _ => List.new()
+        }
+    }
+
+    /// Of a dictionary with text for keys.
+    fn get(self, key: str) -> Option[Value] {
+        if let Pairs(all) = self {
+            for (k, v) in all {
+                if k == Text(String.from(key)) { return Some(v) }
+            }
+        }
+        None
+    }
+
+    /// Bytes, however GLib has written them.
+    fn data(self) -> List[u8] {
+        match self {
+            Bytes(b) => { return b }
+            _ => {}
+        }
+        let mut out: List[u8] = List.new()
+        for v in self.all() {
+            if let Int(n) = v { out.push((n % 256) as u8) }
+        }
+        out
+    }
+}

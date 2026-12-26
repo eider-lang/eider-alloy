@@ -1,0 +1,159 @@
+//! alloy.tray: an icon in the desktop's tray with a menu, as KDE's StatusNotifierItem and the D-Bus menu that belongs to it.
+//! Pure: what the app is asked over D-Bus, and what it answers (alloy.bus). GNOME has no tray without an extension.
+
+import alloy.menu
+import alloy.variant
+
+/// `icon` is a name of the icon theme or the path of a file.
+pub type Tray = { icon: String, title: String, items: List[menu.Item] }
+
+pub const ITEM: str = "/StatusNotifierItem"
+pub const MENU: str = "/MenuBar"
+
+pub const ITEM_XML: str = "<node><interface name='org.kde.StatusNotifierItem'><property name='Category' type='s' access='read'/><property name='Id' type='s' access='read'/><property name='Title' type='s' access='read'/><property name='Status' type='s' access='read'/><property name='IconName' type='s' access='read'/><property name='Menu' type='o' access='read'/><property name='ItemIsMenu' type='b' access='read'/><method name='Activate'><arg type='i' direction='in'/><arg type='i' direction='in'/></method><method name='SecondaryActivate'><arg type='i' direction='in'/><arg type='i' direction='in'/></method><method name='ContextMenu'><arg type='i' direction='in'/><arg type='i' direction='in'/></method><method name='Scroll'><arg type='i' direction='in'/><arg type='s' direction='in'/></method><signal name='NewIcon'/><signal name='NewTitle'/></interface></node>"
+
+pub const MENU_XML: str = "<node><interface name='com.canonical.dbusmenu'><property name='Version' type='u' access='read'/><property name='Status' type='s' access='read'/><property name='TextDirection' type='s' access='read'/><property name='IconThemePath' type='as' access='read'/><method name='GetLayout'><arg type='i' direction='in'/><arg type='i' direction='in'/><arg type='as' direction='in'/><arg type='u' direction='out'/><arg type='(ia{{sv}}av)' direction='out'/></method><method name='GetGroupProperties'><arg type='ai' direction='in'/><arg type='as' direction='in'/><arg type='a(ia{{sv}})' direction='out'/></method><method name='GetProperty'><arg type='i' direction='in'/><arg type='s' direction='in'/><arg type='v' direction='out'/></method><method name='Event'><arg type='i' direction='in'/><arg type='s' direction='in'/><arg type='v' direction='in'/><arg type='u' direction='in'/></method><method name='EventGroup'><arg type='a(isvu)' direction='in'/><arg type='ai' direction='out'/></method><method name='AboutToShow'><arg type='i' direction='in'/><arg type='b' direction='out'/></method><signal name='LayoutUpdated'><arg type='u'/><arg type='i'/></signal></interface></node>"
+
+/// One entry: its number is its place in the list. `inside` are the numbers of a submenu's entries.
+type Row = { id: String, looks: String, inside: List[i32] }
+
+fn row(inout rows: List[Row], items: List[menu.Item]) -> List[i32] {
+    let mut out: List[i32] = List.new()
+    for i in items {
+        let at = rows.len()
+        out.push(at as i32)
+        rows.push(Row(String.from(""), String.from(""), List.new()))
+        match i {
+            menu.Line => { rows[at].looks = String.from("'type': <'separator'>") }
+            menu.Sub(label, inner) => {
+                rows[at].looks = "'label': <{variant.quote(label)}>, 'children-display': <'submenu'>"
+                rows[at].inside = row(inout rows, inner)
+            }
+            menu.Entry(id, label, key, enabled, checked) => {
+                rows[at].id = id
+                let mut looks = "'label': <{variant.quote(label)}>, 'enabled': <{enabled}>"
+                if let Some(on) = checked {
+                    let state = if on { 1 } else { 0 }
+                    looks.append(", 'toggle-type': <'checkmark'>, 'toggle-state': <{state}>")
+                }
+                rows[at].looks = looks
+            }
+            menu.Standard(what) => {
+                let (label, key, does) = menu.standard(what)
+                rows[at].id = "alloy:{what}"
+                rows[at].looks = "'label': <{variant.quote(String.from(label))}>"
+            }
+        }
+    }
+    out
+}
+
+fn rows(items: List[menu.Item]) -> List[Row] {
+    let mut out = List[Row(String.from(""), String.from("'children-display': <'submenu'>"), List.new())]
+    let top = row(inout out, items)
+    out[0].inside = top
+    out
+}
+
+fn tree(all: List[Row], at: usize) -> String {
+    let mut out: String = "({at}, @a{{sv}} {{{all[at].looks}}}, @av ["
+    let mut first = true
+    for i in all[at].inside {
+        if !first { out.push_str(", ") }
+        first = false
+        out.append("<{tree(all, i as usize)}>")
+    }
+    out.push_str("])")
+    out
+}
+
+fn first_int(args: String) -> usize {
+    match variant.parse(args.bytes()) {
+        Some(v) => {
+            let n = v.part(0).unwrap_or(variant.Int(0)).int().unwrap_or(0)
+            if n > 0 { n as usize } else { 0 }
+        }
+        None => 0
+    }
+}
+
+/// What to answer, its type, and the id of an entry that was chosen, or "". Nothing to answer: None.
+pub type Reply = { kind: str, text: String, chosen: String }
+
+fn reply(kind: str, text: String) -> Option[Reply] { Some(Reply(kind, text, String.from(""))) }
+
+fn properties(all: List[(str, String)], member: String, args: String) -> Option[Reply] {
+    if member == String.from("GetAll") {
+        let mut out = String.from("({{")
+        for i in 0..all.len() {
+            let (name, value) = all[i]
+            if i > 0 { out.push_str(", ") }
+            out.append("'{name}': <{value}>")
+        }
+        out.push_str("}},)")
+        return reply("(a{{sv}})", out)
+    }
+    if member == String.from("Get") {
+        if let Some(v) = variant.parse(args.bytes()) {
+            for (name, value) in all {
+                if v.part(1) == Some(variant.Text(String.from(name))) { return reply("(v)", "(<{value}>,)") }
+            }
+        }
+    }
+    None
+}
+
+/// The answer to a call for the icon.
+pub fn item(t: Tray, id: String, member: String, args: String) -> Option[Reply] {
+    if member == String.from("Activate") { return Some(Reply("()", String.from("()"), String.from("tray"))) }
+    if member == String.from("SecondaryActivate") || member == String.from("ContextMenu") || member == String.from("Scroll") { return reply("()", String.from("()")) }
+    properties(List[
+        ("Category", String.from("'ApplicationStatus'")),
+        ("Id", variant.quote(id)),
+        ("Title", variant.quote(t.title)),
+        ("Status", String.from("'Active'")),
+        ("IconName", variant.quote(t.icon)),
+        ("Menu", String.from("objectpath '/MenuBar'")),
+        ("ItemIsMenu", String.from("false")),
+    ], member, args)
+}
+
+/// The answer to a call for its menu. `revision` grows with each change.
+pub fn menu_call(t: Tray, revision: u64, member: String, args: String) -> Option[Reply] {
+    let all = rows(t.items)
+    if member == String.from("GetLayout") {
+        let at = first_int(args)
+        if at >= all.len() { return None }
+        return reply("(u(ia{{sv}}av))", "({revision}, {tree(all, at)})")
+    }
+    if member == String.from("GetGroupProperties") {
+        let mut wanted: List[variant.Value] = List.new()
+        if let Some(v) = variant.parse(args.bytes()) { wanted = v.part(0).unwrap_or(variant.Items(List.new())).all() }
+        let mut out = String.from("([")
+        let mut first = true
+        for i in 0..all.len() {
+            if wanted.len() > 0 && !wanted.contains(variant.Int(i as i64)) { continue }
+            if !first { out.push_str(", ") }
+            first = false
+            out.append("({i}, {{{all[i].looks}}})")
+        }
+        out.push_str("],)")
+        return reply("(a(ia{{sv}}))", out)
+    }
+    if member == String.from("Event") {
+        let at = first_int(args)
+        let clicked = match variant.parse(args.bytes()) {
+            Some(v) => v.part(1) == Some(variant.Text(String.from("clicked")))
+            None => false
+        }
+        return Some(Reply("()", String.from("()"), if clicked && at < all.len() { all[at].id } else { String.from("") }))
+    }
+    if member == String.from("EventGroup") { return reply("(ai)", String.from("([],)")) }
+    if member == String.from("AboutToShow") { return reply("(b)", String.from("(false,)")) }
+    properties(List[
+        ("Version", String.from("uint32 3")),
+        ("Status", String.from("'normal'")),
+        ("TextDirection", String.from("'ltr'")),
+        ("IconThemePath", String.from("@as []")),
+    ], member, args)
+}

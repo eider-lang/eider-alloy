@@ -1,0 +1,41 @@
+// GLib's text for the values of D-Bus.
+import alloy.variant
+
+fn show(v: variant.Value) -> String {
+    match v {
+        variant.Text(t) => "text({t})"
+        variant.Int(n) => "{n}"
+        variant.Real(b) => "real({b.len()})"
+        variant.Bool(b) => "{b}"
+        variant.Bytes(b) => "bytes({b.len()})"
+        variant.Items(all) => {
+            let mut out = String.from("[")
+            for one in all {
+                out.append(show(one))
+                out.push_str(" ")
+            }
+            out.push_str("]")
+            out
+        }
+        variant.Pairs(all) => {
+            let mut out = String.from("{{")
+            for (k, one) in all { out.append("{show(k)}={show(one)} ") }
+            out.push_str("}}")
+            out
+        }
+    }
+}
+
+fn main() uses io {
+    for t in List["('a', uint32 1)", "(uint32 7,)", "()", "[<true>, <-3>, <1.5>]", "{{'k': <2>, 'l': <@as []>}}", "@a{{sv}} {{}}", "'it\\'s \\u00e9\\n'", "\"it's\"", "[byte 0x01, 0xff]", "b'a\\001'", "objectpath '/a/b'", "('a'", "(1 2)", "", "'open"] {
+        match variant.parse(t.bytes()) {
+            Some(v) => { print("{t} -> {show(v)}") }
+            None => { print("{t} refused") }
+        }
+    }
+    let odd = String.from("a'b\\c\nd")
+    print(variant.quote(odd))
+    print(variant.parse(variant.quote(odd).bytes()).unwrap().text().unwrap() == odd)
+    print(variant.texts(List[String.from("a"), String.from("b'")]))
+    print(variant.parse("[byte 0x01, 0xff]".bytes()).unwrap().data().len())
+}

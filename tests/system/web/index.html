@@ -1,0 +1,9 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>System</title>
+<p id="p">The page.</p>
+<script type="module">
+  const dark = matchMedia('(prefers-color-scheme: dark)')
+  dark.onchange = () => alloy.invoke('seen', dark.matches ? 'dark' : 'light')
+  await alloy.invoke('seen', dark.matches ? 'loaded dark' : 'loaded light')
+</script>

@@ -18,6 +18,8 @@ All of it is Eider, except the few lines of JavaScript that the page sees. There
 | `assets.ei` | Which file answers an address; pure |
 | `policy.ei`, `sha256.ei` | The Content-Security-Policy that goes with a file; pure |
 | `engine.ei` | The interface that every rendering engine implements |
+| `system.ei` | What the desktop offers: notices, theme, keyring, and the app's directories and settings |
+| `bus.ei`, `variant.ei`, `tray.ei` | D-Bus and its values as text, and the tray icon's protocol |
 | `webkitgtk.ei` | WebKitGTK on GTK 4 and GTK 3, and the choice between them |
 | `gtk.ei` | Menus, dialogs, the clipboard and dropped files on both |
 | `clib.ei` | What the two share. No other module calls C; `scripts/symbols.sh` lists what they call in `eider.toml` |

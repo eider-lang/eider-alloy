@@ -15,7 +15,7 @@ if [ "$1" = --prepare ]; then
   hm exec "${1:-$vm}" -- sh -ec '
     export DEBIAN_FRONTEND=noninteractive
     apt-get update -qq
-    apt-get install -y -qq --no-install-recommends mutter xvfb xdotool xclip python3-gi gir1.2-gtk-3.0 dbus dbus-x11 libwebkitgtk-6.0-4 libwebkit2gtk-4.1-0 \
+    apt-get install -y -qq --no-install-recommends mutter xvfb xdotool xclip python3-gi gir1.2-gtk-3.0 gnome-keyring dbus dbus-x11 libwebkitgtk-6.0-4 libwebkit2gtk-4.1-0 \
       at-spi2-core bubblewrap xdg-dbus-proxy clang lld git curl ca-certificates minisign diffutils adwaita-icon-theme fonts-dejavu-core gsettings-desktop-schemas
     # A link into /proc, which the sandbox of WebKit cannot mount.
     if [ -L /etc/resolv.conf ]; then cat /etc/resolv.conf > /etc/resolv.new; mv /etc/resolv.new /etc/resolv.conf; fi
@@ -35,4 +35,4 @@ if ! hm exec "$vm" -- test -d "/home/test/.eider/toolchains/$theirs"; then
   hm exec "$vm" -- sh -c 'cd /home/test && tar -xzf eider.tgz && chown -R test: .eider && rm eider.tgz' || exit 1
 fi
 hm exec "$vm" -- sh -c 'mkdir /home/test/alloy && cd /home/test/alloy && tar -xzf ../alloy.tgz && chown -R test: . && rm ../alloy.tgz'
-hm exec "$vm" -- runuser -u test -- sh -c 'cd /home/test/alloy && export HOME=/home/test EIDER_TOOLCHAIN=/home/test/.eider/toolchains/$0 && ALLOY_WM="mutter --x11" sh scripts/smoke.sh' "$theirs"
+hm exec "$vm" -- runuser -u test -- sh -c 'cd /home/test/alloy && export HOME=/home/test EIDER_TOOLCHAIN=/home/test/.eider/toolchains/$0 && ALLOY_WM="mutter --x11" sh scripts/smoke.sh && sh scripts/system.sh' "$theirs"

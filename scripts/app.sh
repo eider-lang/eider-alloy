@@ -51,7 +51,7 @@ link() { # the program, more options
   # shellcheck disable=SC2086
   $cc -pie $CFLAGS -o "$to" -Wl,-u,eider_app_main,-u,eider_alloy__start "$out/libapp.a" "$out/engine.so" \
     -Wl,--defsym=main=eider_alloy__start,--defsym=alloy_app_main=eider_app_main "$@" \
-    -Wl,-z,lazy '-Wl,--export-dynamic-symbol=eider_webkitgtk__*' '-Wl,--export-dynamic-symbol=eider_gtk__*' -lm -lpthread
+    -Wl,-z,lazy '-Wl,--export-dynamic-symbol=eider_webkitgtk__*' '-Wl,--export-dynamic-symbol=eider_gtk__*' '-Wl,--export-dynamic-symbol=eider_bus__*' -lm -lpthread
 }
 library
 # The commands as TypeScript: a program with this mark prints them instead of opening its window.

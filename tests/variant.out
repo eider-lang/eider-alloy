@@ -1,0 +1,20 @@
+('a', uint32 1) -> [text(a) 1 ]
+(uint32 7,) -> [7 ]
+() -> []
+[<true>, <-3>, <1.5>] -> [[true ] [-3 ] [real(3) ] ]
+{'k': <2>, 'l': <@as []>} -> {text(k)=[2 ] text(l)=[[] ] }
+@a{sv} {} -> {}
+'it\'s \u00e9\n' -> text(it's é
+)
+"it's" -> text(it's)
+[byte 0x01, 0xff] -> [1 255 ]
+b'a\001' -> bytes(3)
+objectpath '/a/b' -> text(/a/b)
+('a' refused
+(1 2) refused
+ refused
+'open refused
+'a\'b\\c\nd'
+true
+@as ['a', 'b\'']
+2

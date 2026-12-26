@@ -21,6 +21,7 @@ pub type Options = {
     fullscreen: bool,
     hidden: bool,       // until `show`
     parent: String,     // stays above the window of this name
+    remember: bool,     // opens as large as it was when it closed, under this name
     menu: bool,         // has the app's menu, if it has a frame
     files: bool,        // files that are dropped on it go to `on_files`, not to the page
     modal: bool,        // and the parent takes no input as long as this one is open
@@ -40,6 +41,12 @@ pub type Change =
 
 pub type State = { width: i32, height: i32, maximized: bool, fullscreen: bool, visible: bool, focused: bool }
 
+/// A screen: its place among the others, in the units of windows, and how many dots one of them is.
+pub type Display = { name: String, x: i32, y: i32, width: i32, height: i32, scale: i32 }
+
+/// Over D-Bus: a call from another program, whose answer needs `id`, or a signal, with the id 0. `args` is GVariant's text.
+pub type Said = { id: u64, path: String, member: String, args: String }
+
 /// What has happened. `window` is what `open` gave; the number after it belongs to the engine, and goes back to it
 /// in the answer.
 pub type Event =
@@ -50,6 +57,8 @@ pub type Event =
     | Answered(token: u64, answer: dialog.Answer)               // of `ask`
     | Clip(token: u64, data: Option[List[u8]])                  // of `read_clip`
     | Dropped(window: u64, paths: List[String])
+    | Heard(said: Said)                                     // over D-Bus, on Linux
+    | Broken(window: u64)                                       // the process that shows the page has ended
     | Quit
 
 /// All of it is called on the main thread, except `read` and `now`.
@@ -59,6 +68,7 @@ pub trait Engine {
     fn open(self, options: Options, parent: u64, url: List[u8], bridge: List[u8]) -> u64
     fn change(self, window: u64, change: Change)
     fn state(self, window: u64) -> State
+    fn displays(self) -> List[Display]
     /// The menu bar of a window, in place of the one before.
     fn set_menu(self, window: u64, items: List[menu.Item])
     /// Changes an entry of the bar.
@@ -71,6 +81,10 @@ pub trait Engine {
     fn read_clip(self, token: u64, kind: String)
     /// One thing in several media types.
     fn write_clip(self, parts: List[(String, List[u8])])
+    /// Loads the page again after a `Broken`. `safe`: without the graphics card from now on.
+    fn reload(self, window: u64, safe: bool)
+    /// What pages and dialogs take as the user's choice of dark or light.
+    fn dark(self, on: bool)
     /// Removes the window. Its messages and requests may still be answered.
     fn close(self, window: u64)
     /// Runs the UI until something has happened, or something woke it.

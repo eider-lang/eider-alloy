@@ -8,7 +8,6 @@ import alloy.dialog
 import alloy.menu
 
 extern "c" fn g_dgettext(domain: str, text: str) -> u64
-extern "c" fn memcpy(to: u64, from: List[u8]) -> u64 // from takes two of its three parameters
 extern "c" fn g_queue_free(queue: u64)
 extern "c" fn g_queue_peek_nth(queue: u64, at: u32) -> u64
 extern "c" fn g_queue_free_full(queue: u64, free: u64)
@@ -20,8 +19,8 @@ extern "c" fn g_slist_length(list: u64) -> u32
 extern "c" fn g_slist_free(list: u64)
 extern "c" fn g_strfreev(texts: u64)
 extern "c" fn g_strv_length(texts: u64) -> u32
-extern "c" fn g_object_set_property(object: u64, name: str, value: u64)
-extern "c" fn g_value_init(value: u64, kind: usize) -> u64
+pub extern "c" fn g_object_set_property(object: u64, name: str, value: u64)
+pub extern "c" fn g_value_init(value: u64, kind: usize) -> u64
 extern "c" fn g_value_set_string(value: u64, text: u64)
 extern "c" fn g_value_get_boxed(value: u64) -> u64
 extern "c" fn g_value_unset(value: u64)
@@ -46,9 +45,9 @@ extern "c" fn g_action_get_name(action: u64) -> u64
 extern "c" fn g_action_activate(action: u64, parameter: u64)
 extern "c" fn g_file_new_for_path(path: u64) -> u64
 extern "c" fn g_file_get_path(file: u64) -> u64
-extern "c" fn g_filename_from_uri(uri: u64, host: u64, error: u64) -> u64
-extern "c" fn g_list_model_get_n_items(list: u64) -> u32
-extern "c" fn g_list_model_get_item(list: u64, at: u32) -> u64
+pub extern "c" fn g_filename_from_uri(uri: u64, host: u64, error: u64) -> u64
+pub extern "c" fn g_list_model_get_n_items(list: u64) -> u32
+pub extern "c" fn g_list_model_get_item(list: u64, at: u32) -> u64
 extern "c" fn g_memory_output_stream_new_resizable() -> u64
 extern "c" fn g_memory_output_stream_steal_as_bytes(stream: u64) -> u64
 extern "c" fn g_output_stream_splice_async(to: u64, from: u64, flags: i32, priority: i32, stop: u64, call: u64, data: u64)
