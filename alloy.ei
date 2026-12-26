@@ -14,9 +14,10 @@
 //! plain HTML or what a framework's build wrote (alloy.assets). Early: one window, text payloads.
 
 import alloy.assets
-import alloy.host
+import alloy.engine
 import alloy.policy
 import alloy.router
+import alloy.webkitgtk
 
 pub type App = { title: str, web: List[u8], width: i32, height: i32, commands: router.Router, policy: policy.Policy }
 
@@ -32,34 +33,72 @@ impl App {
     fn allow(inout self, directive: str, source: str) { self.policy.allow(directive, source) }
 
     /// Opens the window and answers the page until the app ends, then waits for the handlers that still run.
-    fn run(self) uses threads, ffi {
-        host.open(self.title, self.width, self.height)
-        // A Task that nothing holds is waited for, which would answer one message at a time: each is
-        // kept until its handler has said that it is done.
-        let mut running: Map[u64, Task[()]] = Map.new()
-        let done: Chan[u64] = Chan.new()
-        while true {
-            match host.next() {
-                None => { return }
-                Some(id) => {
-                    // Files are answered here: finding one is quick, and a task would get a copy of them all.
-                    if host.is_file(id) {
-                        let f = assets.find(self.web, host.read(id))
-                        let page = if f.kind == assets.HTML { f.body } else { List.new() }
-                        host.serve(id, f.status, f.kind, self.policy.header(page), f.body)
-                        continue
-                    }
-                    while let Some(old) = done.try_recv() { running.remove(old) }
-                    let commands = self.commands
+    /// Call it from `app_main`, which is on the process's main thread, where a UI has to be.
+    fn run(self) uses threads, ffi { drive(self, webkitgtk.load()) }
+}
+
+/// What a task has for the page. Only the main thread talks to the engine.
+type Reply =
+    | Answer(u64, Result[List[u8], String])
+    | Send(u64, assets.File, List[u8])
+
+fn drive[E: engine.Engine](app: App, ui: E) uses threads, ffi {
+    let replies: Chan[Reply] = Chan.new()
+    let files: Chan[(u64, List[u8])] = Chan.new()
+    // One task finds all files: each task gets a copy of what it uses, and here that is the whole web directory.
+    let web = app.web
+    let rules = app.policy
+    let server = spawn(|| -> () {
+        while let Some((id, path)) = files.recv() {
+            let f = assets.find(web, path)
+            let page = if f.kind == assets.HTML { f.body } else { List.new() }
+            replies.send(Send(id, f, rules.header(page)))
+            ui.wake()
+        }
+    })
+    // A Task that nothing holds is waited for, which would answer one message at a time: each is
+    // kept until its handler has answered.
+    let mut running: Map[u64, Task[()]] = Map.new()
+    ui.open(app.title, app.width, app.height)
+    let mut open = true
+    while open {
+        ui.turn()
+        while let Some(e) = ui.event() {
+            match e {
+                engine.Call(id, message) => {
+                    let commands = app.commands
                     running.insert(id, spawn(|| -> () {
-                        host.reply(id, commands.answer(host.read(id)))
-                        done.send(id)
+                        replies.send(Answer(id, commands.answer(message)))
+                        ui.wake()
                     }))
+                }
+                engine.File(id, path) => { files.send((id, path)) }
+                engine.Closed => {
+                    open = false
+                    break
                 }
             }
         }
+        while let Some(r) = replies.try_recv() {
+            match r {
+                Answer(id, answer) => {
+                    ui.answer(id, answer)
+                    running.remove(id)
+                }
+                Send(id, f, header) => { ui.serve(id, f.status, f.kind, header, f.body) }
+            }
+        }
     }
+    files.close()
 }
 
 /// Ends the app: `run` returns.
-pub fn quit() uses ffi { host.quit() }
+pub fn quit() uses ffi { webkitgtk.quit() }
+
+extern "c" fn alloy_app_main()
+
+/// `main` of the program (scripts/app.sh): the app's own `app_main`, on the process's main thread.
+export fn start() -> i32 uses ffi {
+    unsafe { alloy_app_main() }
+    0
+}

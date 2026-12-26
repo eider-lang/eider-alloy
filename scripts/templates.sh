@@ -8,11 +8,11 @@
 # Needs Node and npm, and what scripts/window.sh needs. ALLOY_JOBS: how many at a time (default 4).
 here=$(cd "$(dirname "$0")/.." && pwd -P)
 all=${*:-html react vue solid svelte preact lit}
+. "$here/scripts/window.sh"
 engines=
-for e in webkitgtk-6.0 webkit2gtk-4.1; do pkg-config --exists "$e" && engines="$engines $e"; done
+for e in webkitgtk-6.0 webkit2gtk-4.1; do has_engine "$e" && engines="$engines $e"; done
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
-. "$here/scripts/window.sh"
 . "$here/scripts/env.sh"
 node "$here/tests/templates/command.mjs" || exit 1
 

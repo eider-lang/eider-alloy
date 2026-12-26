@@ -11,7 +11,7 @@ smoke=$here/target/smoke
 export ALLOY_DEV_URL=http://127.0.0.1:9/ # a release build must not follow it
 jobs=
 for e in webkitgtk-6.0 webkit2gtk-4.1; do
-  [ -f "$smoke.build/$e.so" ] || { echo "skip $e: not installed"; continue; }
+  has_engine "$e" || { echo "skip $e: not installed"; continue; }
   in_window "$e" "$smoke" "$e" "$e" & jobs="$jobs $e:$!"
 done
 case $jobs in *6.0*4.1*)

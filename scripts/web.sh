@@ -14,11 +14,11 @@ web=$here/tests/web
 all=${*:-html react vue solid svelte preact lit angular}
 [ "$all" != sites ] || all="next nuxt sveltekit solidstart astro"
 export NEXT_TELEMETRY_DISABLED=1 NUXT_TELEMETRY_DISABLED=1 ASTRO_TELEMETRY_DISABLED=1
+. "$here/scripts/window.sh"
 engines=
-for e in webkitgtk-6.0 webkit2gtk-4.1; do pkg-config --exists "$e" && engines="$engines $e"; done
+for e in webkitgtk-6.0 webkit2gtk-4.1; do has_engine "$e" && engines="$engines $e"; done
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
-. "$here/scripts/window.sh"
 (cd "$web" && npm ci --no-audit --no-fund --loglevel error) > "$T/npm.log" 2>&1 || { cat "$T/npm.log"; exit 1; }
 
 # As many jobs at a time as ALLOY_JOBS; `finish` waits for the rest.

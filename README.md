@@ -29,7 +29,7 @@ await alloy.invoke('shout', 'hello') // "hello!"
 
 ## What works
 
-- A window with a page that is packed into the program. The stripped example is 174 KB and uses the system's WebKitGTK:
+- A window with a page that is packed into the program. Alloy is written in Eider, without C code of its own. The stripped example is 229 KB and uses the system's WebKitGTK:
   6.0 on GTK 4, or 4.1 on GTK 3 where that is what is installed. The app picks when it starts.
 - Pages from React, Vue, Solid 2, Svelte, Preact, Lit, Angular or no framework at all, each tested in a real window, and hot reload
   from a Vite dev server: [docs/web.md](docs/web.md). Static exports of Next, Nuxt, SvelteKit, SolidStart and Astro too.
@@ -55,9 +55,8 @@ Planned, not built; the reasons and sources are in [docs/research.md](docs/resea
 
 ## Trying it
 
-Needs Eider 0.10 (`install.sh` of [eider-lang](https://github.com/klxdev/eider-lang)), clang, and WebKitGTK 6.0:
-`webkitgtk6.0-devel` on Fedora, `libwebkitgtk-6.0-dev` on Debian and Ubuntu. With `webkit2gtk4.1-devel` (`libwebkit2gtk-4.1-dev`)
-as well, the app also runs where only the GTK 3 engine is installed.
+Needs Eider 0.10 (`install.sh` of [eider-lang](https://github.com/klxdev/eider-lang)) and clang to build. To run, WebKitGTK 6.0 or 4.1:
+`webkitgtk6.0` or `webkit2gtk4.1` on Fedora, `libwebkitgtk-6.0-4` or `libwebkit2gtk-4.1-0` on Debian and Ubuntu. No development packages.
 
 ```sh
 sh scripts/app.sh examples/hello && target/hello

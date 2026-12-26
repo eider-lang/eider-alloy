@@ -1,0 +1,39 @@
+//! alloy.engine: the interface between an app and what shows its page.
+//!
+//! An app can run on several engines. When it starts it takes the first that the system has (alloy.linux),
+//! and uses only that one. alloy.ei knows no toolkit; an engine knows nothing of commands and files.
+
+/// What the page wants, or that it is gone. The number is the engine's own, and goes back to it in the answer.
+pub type Event =
+    | Call(u64, List[u8])      // a message of alloy.invoke
+    | File(u64, List[u8])      // the file at this path of alloy://app/, percent-encoded
+    | Closed
+
+/// All of it is called on the main thread, except `wake` and `quit`.
+pub trait Engine {
+    /// A window on `url`. It stays on the origin of that page, and only there is the bridge.
+    fn open(self, title: str, width: i32, height: i32)
+    /// Runs the UI until something has happened, or until `wake`.
+    fn turn(self)
+    /// What the page has asked since; empty when nothing is left.
+    fn event(self) -> Option[Event]
+    /// Settles a call, once.
+    fn answer(self, call: u64, answer: Result[List[u8], String])
+    /// Sends a file, once, with its Content-Type and Content-Security-Policy. The engine must enforce both.
+    fn serve(self, file: u64, status: i32, kind: str, policy: List[u8], body: List[u8])
+    /// Makes `turn` return. From any thread.
+    fn wake(self)
+}
+
+/// `http://localhost:5173/` of `http://localhost:5173/a/b`: scheme and host, with a slash at the end.
+pub fn origin(url: List[u8]) -> List[u8] {
+    let mut out: List[u8] = List.new()
+    let mut slashes = 0
+    for c in url {
+        out.push(c)
+        if c == 47 { slashes = slashes + 1 }
+        if slashes == 3 { return out }
+    }
+    out.push(47)
+    out
+}

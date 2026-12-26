@@ -6,6 +6,9 @@
 command -v Xvfb >/dev/null && command -v dbus-run-session >/dev/null || { echo "$(basename "$0"): needs Xvfb and dbus-run-session" >&2; exit 2; }
 [ -z "$ALLOY_NO_WEBKIT_SANDBOX" ] || export WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1
 
+# has_engine <name>: whether this system has its library. In /sbin, which a user's PATH may lack.
+has_engine() { PATH=$PATH:/usr/sbin:/sbin ldconfig -p | grep -q "lib$1\.so\."; }
+
 # in_window <name of the run> <program> <ALLOY_ENGINE, or "" to let the host choose> <the engine it must use>
 # The program must print `ok ...` lines, none with FAIL, and `ended`. All it prints is in $T/<name>/out.
 in_window() {

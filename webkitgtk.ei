@@ -1,0 +1,330 @@
+//! alloy.webkitgtk: WebKitGTK as an engine (alloy.engine), in both of its forms: 6.0 on GTK 4 and 4.1 on GTK 3.
+//!
+//! The only module that calls C, and all of it is here: Alloy has no C code of its own. A pointer is a u64.
+//!
+//! The program is not linked with GTK or WebKit. `load` opens the library, and its functions are looked up when
+//! they are first called (scripts/app.sh), so that one program runs on either form, and starts without both
+//! to say what is missing. A function that only one form has may be called only when `gtk4` says so.
+//!
+//! GTK calls the `export fn`s below on the main thread. Such a function sees its arguments only, so it puts what
+//! it was given into a queue, a GQueue that is its last argument, and `event` takes it out: three entries for each,
+//! the kind and two pointers.
+
+import core.sys
+import alloy.engine
+
+extern "c" fn dlopen(name: str, flags: i32) -> u64
+extern "c" fn dlsym(library: u64, name: str) -> u64
+extern "c" fn dlerror() -> u64
+extern "c" fn strlen(text: u64) -> usize
+extern "c" fn bcopy(from: u64, inout to: List[u8])
+extern "c" fn getenv(name: str) -> u64
+extern "c" fn write(to: i32, text: List[u8]) -> i64
+extern "c" fn exit(code: i32)
+
+extern "c" fn g_strndup(text: List[u8]) -> u64
+extern "c" fn g_free(memory: u64)
+extern "c" fn g_str_has_prefix(text: u64, prefix: u64) -> i32
+extern "c" fn g_queue_new() -> u64
+extern "c" fn g_queue_push_tail(queue: u64, entry: u64)
+extern "c" fn g_queue_pop_head(queue: u64) -> u64
+extern "c" fn g_main_context_default() -> u64
+extern "c" fn g_main_context_iteration(context: u64, wait: i32) -> i32
+extern "c" fn g_main_context_wakeup(context: u64)
+extern "c" fn g_quark_from_string(text: str) -> u32
+extern "c" fn g_dataset_id_set_data_full(at: u64, key: u32, value: u64, free: u64)
+extern "c" fn g_dataset_id_get_data(at: u64, key: u32) -> u64
+extern "c" fn g_object_ref(object: u64) -> u64
+extern "c" fn g_object_unref(object: u64)
+extern "c" fn g_signal_connect_data(object: u64, signal: str, call: u64, data: u64, free: u64, flags: i32) -> u64
+extern "c" fn g_bytes_new(bytes: List[u8]) -> u64
+extern "c" fn g_bytes_unref(bytes: u64)
+extern "c" fn g_memory_input_stream_new_from_bytes(bytes: u64) -> u64
+
+extern "c" fn gtk_init_check(argc: u64, argv: u64) -> i32
+extern "c" fn gtk_window_new(kind: i32) -> u64
+extern "c" fn gtk_window_set_child(window: u64, child: u64) // GTK 4
+extern "c" fn gtk_container_add(window: u64, child: u64) // GTK 3
+extern "c" fn gtk_widget_show(widget: u64)
+extern "c" fn gtk_window_set_title(window: u64, title: str)
+extern "c" fn gtk_window_set_default_size(window: u64, width: i32, height: i32)
+extern "c" fn gtk_window_present(window: u64)
+
+extern "c" fn webkit_web_context_get_default() -> u64
+extern "c" fn webkit_web_context_register_uri_scheme(context: u64, scheme: str, call: u64, data: u64, free: u64)
+extern "c" fn webkit_web_context_get_security_manager(context: u64) -> u64
+extern "c" fn webkit_security_manager_register_uri_scheme_as_secure(manager: u64, scheme: str)
+extern "c" fn webkit_security_manager_register_uri_scheme_as_cors_enabled(manager: u64, scheme: str)
+extern "c" fn webkit_web_view_new() -> u64
+extern "c" fn webkit_web_view_get_user_content_manager(view: u64) -> u64
+extern "c" fn webkit_web_view_get_settings(view: u64) -> u64
+extern "c" fn webkit_web_view_load_uri(view: u64, uri: u64)
+extern "c" fn webkit_settings_set_enable_write_console_messages_to_stdout(settings: u64, on: i32)
+extern "c" fn webkit_user_script_new(source: u64, frames: i32, time: i32, allow: u64, block: u64) -> u64
+extern "c" fn webkit_user_script_unref(script: u64)
+extern "c" fn webkit_user_content_manager_add_script(manager: u64, script: u64)
+extern "c" fn webkit_user_content_manager_register_script_message_handler_with_reply(manager: u64, name: str, world: u64) -> i32
+extern "c" fn webkit_script_message_reply_ref(reply: u64) -> u64
+extern "c" fn webkit_script_message_reply_unref(reply: u64)
+extern "c" fn webkit_script_message_reply_return_value(reply: u64, value: u64)
+extern "c" fn webkit_script_message_reply_return_error_message(reply: u64, text: u64)
+extern "c" fn webkit_uri_scheme_request_get_path(request: u64) -> u64
+extern "c" fn webkit_uri_scheme_request_finish_with_response(request: u64, response: u64)
+extern "c" fn webkit_uri_scheme_response_new(stream: u64, size: i64) -> u64
+extern "c" fn webkit_uri_scheme_response_set_status(response: u64, status: i32, reason: u64)
+extern "c" fn webkit_uri_scheme_response_set_content_type(response: u64, kind: str)
+extern "c" fn webkit_uri_scheme_response_set_http_headers(response: u64, headers: u64)
+extern "c" fn webkit_navigation_policy_decision_get_navigation_action(decision: u64) -> u64
+extern "c" fn webkit_navigation_action_get_request(action: u64) -> u64
+extern "c" fn webkit_uri_request_get_uri(request: u64) -> u64
+extern "c" fn webkit_policy_decision_ignore(decision: u64)
+extern "c" fn soup_message_headers_new(kind: i32) -> u64
+extern "c" fn soup_message_headers_append(headers: u64, name: str, value: u64)
+extern "c" fn jsc_value_to_string(value: u64) -> u64
+extern "c" fn jsc_context_new() -> u64
+extern "c" fn jsc_value_new_string(context: u64, text: u64) -> u64
+
+const BRIDGE: List[u8] = comptime embed("js/bridge.js")
+
+const CALL: u64 = 1
+const FILE: u64 = 2
+const CLOSED: u64 = 3
+
+/// The text at `from`, which C ends with a NUL.
+fn text(from: u64) -> List[u8] uses ffi {
+    let mut out: List[u8] = List.new()
+    if from == 0 { return out }
+    let size = unsafe { strlen(from) }
+    for i in 0..size { out.push(0) }
+    unsafe { bcopy(from, inout out) }
+    out
+}
+
+fn env(name: str) -> List[u8] uses ffi { text(unsafe { getenv(name) }) }
+
+/// The address of a function or a mark of this program, or 0.
+fn address(name: str) -> u64 uses ffi { unsafe { dlsym(0, name) } }
+
+fn say(line: List[u8]) uses ffi {
+    let mut out = line.copy()
+    out.push(10)
+    let written = unsafe { write(2, out) }
+}
+
+fn put(queue: u64, kind: u64, first: u64, second: u64) uses ffi {
+    unsafe { g_queue_push_tail(queue, kind) }
+    unsafe { g_queue_push_tail(queue, first) }
+    unsafe { g_queue_push_tail(queue, second) }
+}
+
+// ---- called by GTK
+
+export fn on_message(manager: u64, value: u64, reply: u64, queue: u64) -> i32 uses ffi {
+    let kept = unsafe { webkit_script_message_reply_ref(reply) }
+    put(queue, CALL, kept, unsafe { jsc_value_to_string(value) })
+    1
+}
+
+export fn on_request(request: u64, queue: u64) uses ffi {
+    put(queue, FILE, unsafe { g_object_ref(request) }, 0)
+}
+
+export fn on_destroy(window: u64, queue: u64) uses ffi { put(queue, CLOSED, 0, 0) }
+
+/// The page and its frames stay on the app's own page: anything else would get the bridge too. 1 when refused.
+export fn on_policy(view: u64, decision: u64, kind: i32, origin: u64) -> i32 uses ffi {
+    if kind == 2 { return 0 } // a response, whose address was asked about before
+    if kind == 0 {
+        let action = unsafe { webkit_navigation_policy_decision_get_navigation_action(decision) }
+        let uri = unsafe { webkit_uri_request_get_uri(webkit_navigation_action_get_request(action)) }
+        let ours = unsafe { g_str_has_prefix(uri, origin) }
+        if ours != 0 { return 0 }
+    }
+    unsafe { webkit_policy_decision_ignore(decision) }
+    1
+}
+
+// ---- the engine
+
+pub type WebKitGtk = { gtk4: bool, queue: u64 }
+
+type Library = { name: str, file: str, gtk4: bool }
+
+/// The first form that this system has, ready to open a window, or the end of the program with what is missing.
+/// ALLOY_ENGINE=<name> takes that one or none; ALLOY_ENGINE_LOG=1 says what was tried.
+pub fn load() -> WebKitGtk uses ffi {
+    let only = env("ALLOY_ENGINE")
+    let log = env("ALLOY_ENGINE_LOG").len() > 0
+    let mut tried: List[u8] = List.new()
+    let mut names: List[u8] = List.new()
+    for l in List[
+        Library("webkitgtk-6.0", "libwebkitgtk-6.0.so.4", true),
+        Library("webkit2gtk-4.1", "libwebkit2gtk-4.1.so.0", false),
+    ] {
+        names.extend("\n  ".bytes())
+        names.extend(l.name.bytes())
+        if only.len() > 0 && only != l.name.bytes() { continue }
+        let library = unsafe { dlopen(l.file, 257) } // RTLD_LAZY | RTLD_GLOBAL
+        let why = if library == 0 { text(unsafe { dlerror() }) } else { "used".bytes() }
+        let mut line = l.name.bytes()
+        line.extend(": ".bytes())
+        line.extend(why)
+        if log {
+            let mut out = "alloy: engine ".bytes()
+            out.extend(line)
+            say(out)
+        }
+        if library != 0 { return start(l) }
+        tried.extend("\n  ".bytes())
+        tried.extend(line)
+    }
+    let mut out = "alloy: this system has no web engine for the app. Install WebKitGTK. Tried:".bytes()
+    if tried.len() == 0 {
+        out = "alloy: ALLOY_ENGINE names an engine that is not in this app, which has:".bytes()
+        tried = names
+    }
+    out.extend(tried)
+    fail(out)
+    WebKitGtk(false, 0)
+}
+
+fn fail(why: List[u8]) uses ffi {
+    say(why)
+    unsafe { exit(1) }
+}
+
+fn start(l: Library) -> WebKitGtk uses ffi {
+    let ready = unsafe { gtk_init_check(0, 0) }
+    if ready == 0 {
+        let mut out = "alloy: ".bytes()
+        out.extend(l.name.bytes())
+        out.extend(": no display to open a window on".bytes())
+        fail(out)
+    }
+    let queue = unsafe { g_queue_new() }
+    let context = unsafe { webkit_web_context_get_default() }
+    let on_request = address("eider_webkitgtk__on_request")
+    unsafe { webkit_web_context_register_uri_scheme(context, "alloy", on_request, queue, 0) }
+    // As https is: module scripts, crypto.subtle and the like need it.
+    let security = unsafe { webkit_web_context_get_security_manager(context) }
+    unsafe { webkit_security_manager_register_uri_scheme_as_secure(security, "alloy") }
+    unsafe { webkit_security_manager_register_uri_scheme_as_cors_enabled(security, "alloy") }
+    WebKitGtk(l.gtk4, queue)
+}
+
+/// Where the window begins: the app's own files, or in a development build the dev server that ALLOY_DEV_URL
+/// names. Only `scripts/app.sh --dev` puts the mark `alloy_dev` into a program.
+fn first_page() -> List[u8] uses ffi {
+    if address("alloy_dev") != 0 {
+        let dev = env("ALLOY_DEV_URL")
+        if dev.len() > 0 { return dev }
+    }
+    "alloy://app/".bytes()
+}
+
+fn connect(object: u64, signal: str, name: str, data: u64) uses ffi {
+    let call = address(name)
+    if call == 0 { panic("alloy: {name} is not in the program: build it with scripts/app.sh") }
+    let id = unsafe { g_signal_connect_data(object, signal, call, data, 0, 0) }
+}
+
+impl engine.Engine for WebKitGtk {
+    fn open(self, title: str, width: i32, height: i32) uses ffi {
+        let url = first_page()
+        let view = unsafe { webkit_web_view_new() }
+        let manager = unsafe { webkit_web_view_get_user_content_manager(view) }
+        connect(manager, "script-message-with-reply-received::alloy", "eider_webkitgtk__on_message", self.queue)
+        let registered = unsafe { webkit_user_content_manager_register_script_message_handler_with_reply(manager, "alloy", 0) }
+        let script = unsafe { g_strndup(BRIDGE) }
+        let bridge = unsafe { webkit_user_script_new(script, 1, 0, 0, 0) } // in the top frame, before the page's scripts
+        unsafe { webkit_user_content_manager_add_script(manager, bridge) }
+        unsafe { webkit_user_script_unref(bridge) }
+        unsafe { g_free(script) }
+        // The origin is never freed: the window asks for it until the program ends.
+        connect(view, "decide-policy", "eider_webkitgtk__on_policy", unsafe { g_strndup(engine.origin(url)) })
+        if env("ALLOY_CONSOLE").len() > 0 {
+            unsafe { webkit_settings_set_enable_write_console_messages_to_stdout(webkit_web_view_get_settings(view), 1) }
+        }
+
+        let window = unsafe { gtk_window_new(0) } // GTK 4 takes no argument, and does not look at it
+        if self.gtk4 {
+            unsafe { gtk_window_set_child(window, view) }
+        } else {
+            unsafe { gtk_container_add(window, view) }
+            unsafe { gtk_widget_show(view) }
+        }
+        connect(window, "destroy", "eider_webkitgtk__on_destroy", self.queue)
+        unsafe { gtk_window_set_title(window, title) }
+        unsafe { gtk_window_set_default_size(window, width, height) }
+        let address = unsafe { g_strndup(url) }
+        unsafe { webkit_web_view_load_uri(view, address) }
+        unsafe { g_free(address) }
+        unsafe { gtk_window_present(window) }
+    }
+
+    fn turn(self) uses ffi {
+        let done = unsafe { g_main_context_iteration(0, 1) }
+    }
+
+    fn event(self) -> Option[engine.Event] uses ffi {
+        let quit = unsafe { g_dataset_id_get_data(g_main_context_default(), g_quark_from_string("alloy-quit")) }
+        if quit != 0 { return Some(engine.Closed) }
+        let kind = unsafe { g_queue_pop_head(self.queue) }
+        if kind == 0 { return None }
+        let first = unsafe { g_queue_pop_head(self.queue) }
+        let second = unsafe { g_queue_pop_head(self.queue) }
+        if kind == CALL {
+            let message = text(second)
+            unsafe { g_free(second) }
+            return Some(engine.Call(first, message))
+        }
+        if kind == FILE { return Some(engine.File(first, text(unsafe { webkit_uri_scheme_request_get_path(first) }))) }
+        Some(engine.Closed)
+    }
+
+    fn answer(self, call: u64, answer: Result[List[u8], String]) uses ffi {
+        match answer {
+            Ok(b) => {
+                let copy = unsafe { g_strndup(b) }
+                let context = unsafe { jsc_context_new() }
+                let value = unsafe { jsc_value_new_string(context, copy) }
+                unsafe { webkit_script_message_reply_return_value(call, value) }
+                unsafe { g_object_unref(value) }
+                unsafe { g_object_unref(context) }
+                unsafe { g_free(copy) }
+            }
+            Err(why) => {
+                let copy = unsafe { g_strndup(why.bytes()) }
+                unsafe { webkit_script_message_reply_return_error_message(call, copy) }
+                unsafe { g_free(copy) }
+            }
+        }
+        unsafe { webkit_script_message_reply_unref(call) }
+    }
+
+    fn serve(self, file: u64, status: i32, kind: str, policy: List[u8], body: List[u8]) uses ffi {
+        let bytes = unsafe { g_bytes_new(body) }
+        let stream = unsafe { g_memory_input_stream_new_from_bytes(bytes) }
+        let response = unsafe { webkit_uri_scheme_response_new(stream, body.len() as i64) }
+        unsafe { webkit_uri_scheme_response_set_status(response, status, 0) }
+        unsafe { webkit_uri_scheme_response_set_content_type(response, kind) }
+        let headers = unsafe { soup_message_headers_new(1) } // of a response, which takes them over
+        let value = unsafe { g_strndup(policy) }
+        unsafe { soup_message_headers_append(headers, "Content-Security-Policy", value) }
+        unsafe { g_free(value) }
+        unsafe { webkit_uri_scheme_response_set_http_headers(response, headers) }
+        unsafe { webkit_uri_scheme_request_finish_with_response(file, response) }
+        unsafe { g_object_unref(response) }
+        unsafe { g_object_unref(stream) }
+        unsafe { g_bytes_unref(bytes) }
+        unsafe { g_object_unref(file) }
+    }
+
+    fn wake(self) uses ffi { unsafe { g_main_context_wakeup(0) } }
+}
+
+/// Ends the app, from any thread. Eider has no globals, so the mark is kept beside GLib's own.
+pub fn quit() uses ffi {
+    unsafe { g_dataset_id_set_data_full(g_main_context_default(), g_quark_from_string("alloy-quit"), 1, 0) }
+    unsafe { g_main_context_wakeup(0) }
+}

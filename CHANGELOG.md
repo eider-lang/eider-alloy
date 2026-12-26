@@ -14,5 +14,6 @@
 - `scripts/dev.sh` runs an app with its dev server. `scripts/app.sh` runs `npm run build` when the app has a package.json.
 - Development builds (`scripts/app.sh --dev`) that show a dev server, with hot reload.
 - Types for TypeScript: `js/alloy.d.ts`.
-- Rendering engines behind one interface (`native/engine.h`). A Linux app carries WebKitGTK 6.0 (GTK 4) and 4.1 (GTK 3) and
+- Rendering engines behind one interface (`engine.ei`). A Linux app runs on WebKitGTK 6.0 (GTK 4) or 4.1 (GTK 3) and
   takes the first that is installed.
+- No C code: the window, the engines and the program's `main` are Eider. Building an app no longer needs GTK's development packages.
