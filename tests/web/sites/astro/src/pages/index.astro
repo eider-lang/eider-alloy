@@ -1,0 +1,13 @@
+---
+// An island: the App of tests/web/apps/react.
+import { App } from '../../shared/react/App.jsx'
+---
+<!doctype html>
+<html lang="en">
+  <head><meta charset="utf-8"><title>astro</title></head>
+  <body>
+    <App client:load />
+    <a id="about" href="/about">About</a>
+    <script>import '../../shared/check.js'</script>
+  </body>
+</html>

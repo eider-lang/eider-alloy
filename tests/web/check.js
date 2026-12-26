@@ -15,9 +15,11 @@ addEventListener('unhandledrejection', (event) => check(`no rejection: ${event.r
 async function use() {
   check('it renders', await until(() => text('title') === 'Title A'))
   check('its style sheet applies', await until(() => color('title') === 'rgb(1, 2, 3)'))
+  // A page that was rendered in the build answers only once its framework has taken it over.
+  await until(() => ($('count').click(), text('count') !== '0'))
+  const clicks = Number(text('count'))
   $('count').click()
-  $('count').click()
-  check('state changes the page', await until(() => text('count') === '2'))
+  check('state changes the page', await until(() => text('count') === `${clicks + 1}`))
   const input = $('name')
   // As typing does: React overrides `value` on the element itself.
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'Ada')
@@ -39,11 +41,18 @@ async function run() {
     await use()
     sessionStorage.setItem('again', JSON.stringify(lines))
     localStorage.setItem('kept', 'yes')
-    history.pushState(null, '', '/users/42')
+    if ($('about')) { // a site of several pages (sites/)
+      $('about').click()
+      // The next page is either put in place by the framework, or a document of its own, which begins again here.
+      await until(() => text('title') === 'About')
+    } else {
+      history.pushState(null, '', '/users/42')
+    }
     return location.reload()
   }
   lines.push(...JSON.parse(before))
-  check('a route of the browser survives a reload', location.pathname === '/users/42' && (await until(() => text('title') === 'Title A')))
+  if (location.pathname.startsWith('/about')) check('another page opens, and survives a reload', await until(() => text('title') === 'About'))
+  else check('a route of the browser survives a reload', location.pathname === '/users/42' && (await until(() => text('title') === 'Title A')))
   check('localStorage is kept', localStorage.getItem('kept') === 'yes')
   report()
 }

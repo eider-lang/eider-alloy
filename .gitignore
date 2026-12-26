@@ -4,3 +4,4 @@ eider.lock
 examples/*/eider.lock
 node_modules/
 tests/web/.dev/
+.angular/

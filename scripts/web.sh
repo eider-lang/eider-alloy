@@ -4,13 +4,16 @@
 # hot reload: a development build shows a Vite dev server, a source file changes, and the page has to follow
 # without loading again.
 #
-#   sh scripts/web.sh                all of them
-#   sh scripts/web.sh react vue      only these
+#   sh scripts/web.sh                all of apps/
+#   sh scripts/web.sh sites          all of sites/: the static exports of frameworks that have a server
+#   sh scripts/web.sh react next     only these
 #
 # Needs Node and npm, and what scripts/window.sh needs. ALLOY_JOBS: how many at a time (default 4).
 here=$(cd "$(dirname "$0")/.." && pwd -P)
 web=$here/tests/web
 all=${*:-html react vue solid svelte preact lit angular}
+[ "$all" != sites ] || all="next nuxt sveltekit solidstart astro"
+export NEXT_TELEMETRY_DISABLED=1 NUXT_TELEMETRY_DISABLED=1 ASTRO_TELEMETRY_DISABLED=1
 engines=
 for e in webkitgtk-6.0 webkit2gtk-4.1; do pkg-config --exists "$e" && engines="$engines $e"; done
 T=$(mktemp -d)
@@ -38,6 +41,15 @@ build() {
     cp -r "$p/angular/browser/." "$web/apps/image.svg" "$p/web/"
   elif [ "$1" = html ]; then
     cp "$web"/apps/html/* "$web"/apps/*.css "$web"/apps/image.svg "$web/check.js" "$p/web/"
+  elif [ -d "$web/sites/$1" ]; then
+    d=$here/target/sites/$1
+    mkdir -p "$d/shared" "$d/public" "$d/static"
+    cp -r "$web/sites/$1/." "$d/"
+    cp -r "$web"/apps/*.css "$web/check.js" "$web/apps/react" "$d/shared/"
+    cp "$web/apps/image.svg" "$d/shared/"; cp "$web/apps/image.svg" "$d/public/"; cp "$web/apps/image.svg" "$d/static/"
+    (cd "$d" && npm ci --no-audit --no-fund --loglevel error && npm run export) > "$T/$1.log" 2>&1 || { cat "$T/$1.log"; echo "FAIL $1: export"; return 1; }
+    case $1 in next) o=out ;; nuxt | solidstart) o=.output/public ;; sveltekit) o=build ;; astro) o=dist ;; esac
+    cp -r "$d/$o/." "$p/web/"
   else
     (cd "$web" && APP=$1 OUT=$p/web npx vite build) > "$T/$1.log" 2>&1 || { cat "$T/$1.log"; echo "FAIL $1: vite build"; return 1; }
   fi
@@ -86,7 +98,7 @@ hot() { # app, port
 }
 port=${ALLOY_PORT:-5180}
 for a in $all; do
-  case $a in html | lit | angular) continue ;; esac # the first two have none; Angular has a server of its own
+  case $a in react | vue | solid | svelte | preact) ;; *) continue ;; esac # html and lit have none; the others have servers of their own
   port=$((port + 1))
   start hot "$a" $port
 done
