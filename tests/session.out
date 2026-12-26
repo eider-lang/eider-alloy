@@ -1,0 +1,23 @@
+-- calls
+1 refused: alloy: not from the app's page
+2 refused: alloy: not from the app's page
+3 refused: alloy: a message without a command
+4 3
+5 refused: {"kind":"argument","message":"[1]: expected an integer, found a string"}
+7 refused: {"kind":"unknown","message":"alloy: no such command"}
+8 refused: {"kind":"crash","message":"an integer is beyond 2^53, which JavaScript cannot hold: send it as a String"}
+-- a stream, and after its end
+10 null
+11 {"items":[0,1,2],"done":true,"error":{"kind":"error","data":"enough"}}
+12 {"items":[],"done":true}
+-- binary
+20 200 body
+21 403 
+22 500 {"kind":"unknown","message":"alloy: no such command"}
+-- events, from when somebody listens
+30 [["kept",1]]
+-- a new page may use the numbers of the old one
+42 null
+43 null
+44 4
+true

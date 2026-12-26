@@ -20,7 +20,8 @@ const WEB: List[u8] = comptime embed_dir("dist")
 ```
 
 There is no plugin and no setting: the defaults of Vite and of the Angular CLI work. `alloy` is there before the page's first
-script; for TypeScript add [js/alloy.d.ts](../js/alloy.d.ts) to your `tsconfig.json`.
+script; for TypeScript, make a directory `src/alloy` with [js/alloy.d.ts](../js/alloy.d.ts), and the build writes the types of your commands
+beside it, before it runs `npm run build`. The templates have it. [commands.md](commands.md) is about the commands themselves.
 
 ## What is tested
 

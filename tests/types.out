@@ -1,0 +1,10 @@
+Array<Hit>
+{ 'text': string; 'limit'?: number; 'by': Record<string, boolean> }
+{ kind: 'NotFound'; 'path': string } | { kind: 'TooMany'; 'count': number; 'limit': number }
+'Dot' | { 'Circle': { '0': number } }
+Tree | null
+void
+Hit = { 'title': string; 'fileSize': number; 'changed'?: number | null; 'tags': Array<string> }
+Tree = { 'value': number; 'children': Array<Tree> }
+true
+false

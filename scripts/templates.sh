@@ -23,11 +23,19 @@ start() { "$@" & jobs="$jobs $!"; count=$((count + 1)); [ $count -lt "${ALLOY_JO
 make() { # an app from the template, with the checks added to its page and the command `done` to its core
   app=$T/new-$1
   sh "$here/scripts/new.sh" "$1" "$app" || return 1
-  sed 's/uses threads/uses io, threads/; s/^import alloy$/import alloy\nimport core.sys/; s/^    app.run()$/    app.command("done", |report: List[u8]| -> Result[List[u8], String] {\n        print(sys.to_string(report))\n        alloy.quit()\n        Ok(report)\n    })\n    app.run()\n    print("ended")/' "$app/main.ei" > "$T/$1.ei" && cat "$T/$1.ei" > "$app/main.ei"
+  sed 's/uses threads/uses io, threads/; s/^    app.run()$/    app.command("done", |report: String| -> Result[String, String] {\n        print(report)\n        alloy.quit()\n        Ok(report)\n    })\n    app.run()\n    print("ended")/' "$app/main.ei" > "$T/$1.ei" && cat "$T/$1.ei" > "$app/main.ei"
   if [ "$1" = html ]; then page=$app/web; at=/check.js; cp "$here/tests/templates/check.js" "$page/"
   else page=$app; at=/src/check.js; cp "$here/tests/templates/check.js" "$app/src/"; fi
   sed "s#</body>#<script type=\"module\" src=\"$at\"></script></body>#" "$page/index.html" > "$T/$1.html" && cat "$T/$1.html" > "$page/index.html"
   sh "$here/scripts/app.sh" "$app"
+}
+mismatch() { # a page that disagrees with its backend must not build: app, what to change in main.ei, how tsc says it
+  app=$T/mismatch
+  cp "$app/main.ei" "$T/keep.ei"
+  sed "$1" "$T/keep.ei" > "$app/main.ei"
+  if sh "$here/scripts/app.sh" "$app" > "$T/mismatch.log" 2>&1; then echo "FAIL a page built although $3"; return 1; fi
+  cat "$T/keep.ei" > "$app/main.ei"
+  if grep -q "$2" "$T/mismatch.log"; then echo "ok   no build when $3"; else cat "$T/mismatch.log"; echo "FAIL not the expected error when $3"; return 1; fi
 }
 build() { make "$1" > "$T/$1.log" 2>&1 || { cat "$T/$1.log"; echo "FAIL $1: build"; return 1; }; }
 use() { # app, engine
@@ -43,6 +51,13 @@ for a in $all; do start build "$a"; done; finish
 ALLOY_JOBS=$use_jobs
 [ $fail = 0 ] || exit 1
 for a in $all; do for e in $engines; do start use "$a" "$e"; done; done; finish
+
+case " $all " in *" react "*)
+  sh "$here/scripts/new.sh" react "$T/mismatch" > "$T/new.log" && {
+    mismatch 's/"greet"/"welcome"/' 'error TS2345' 'a command has another name' &&
+    mismatch 's/|name: String|/|name: List[String]|/' 'error TS2345' 'an argument has another type'
+  } || fail=1 ;;
+esac
 
 for a in $all; do
   [ "$a" != html ] || continue

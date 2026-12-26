@@ -1,23 +1,19 @@
-// The Eider side of every app of apps/: scripts/web.sh puts a copy beside each built web directory.
+// The Eider side of every app of apps/ and sites/: scripts/web.sh puts a copy beside each built web directory.
 import alloy
-import core.sys
+import alloy.types
 
 const WEB: List[u8] = comptime embed_dir("web")
 
 export fn app_main() uses io, threads {
     let mut app = alloy.app("Web", WEB)
-    app.command("greet", |name: List[u8]| -> Result[List[u8], String] {
-        let mut out = "Hello, ".bytes()
-        out.extend(name)
-        Ok(out)
+    app.command("greet", |name: String| -> Result[String, String] { Ok("Hello, {name}") })
+    app.command("fail", |_: types.Empty| -> Result[String, String] { Err(String.from("refused")) })
+    app.command("say", |s: String| -> Result[String, String] {
+        print(s)
+        Ok(s)
     })
-    app.command("fail", |b: List[u8]| -> Result[List[u8], String] { Err(String.from("refused")) })
-    app.command("say", |b: List[u8]| -> Result[List[u8], String] {
-        print(sys.to_string(b))
-        Ok(b)
-    })
-    app.command("done", |report: List[u8]| -> Result[List[u8], String] {
-        print(sys.to_string(report))
+    app.command("done", |report: String| -> Result[String, String] {
+        print(report)
         alloy.quit()
         Ok(report)
     })

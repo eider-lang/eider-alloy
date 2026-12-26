@@ -9,7 +9,7 @@
 # built once under ThreadSanitizer and run once each, when $CC can build a TSan program
 # (else `skip`). Prints `ok   <test>` or `FAIL <test>` with a diff, then `ALL OK`; exits 1
 # on a failure, 2 when there is no usable toolchain (scripts/env.sh).
-TSAN=""
+TSAN="tests/session.ei"
 here=$(cd "$(dirname "$0")/.." && pwd -P)
 if [ -z "$NOBUILD" ]; then
   sh "$here/scripts/build.sh" || exit $?
@@ -23,10 +23,12 @@ for f in tests/*.ei examples/*/tests/*.ei; do
   if [ "$got" = "$(cat "${f%.ei}.out")" ]; then echo "ok   $f"; else echo "FAIL $f"; echo "$got" | diff "${f%.ei}.out" - | head -10; fail=1; fi
 done
 if [ -n "$TSAN" ]; then
+  CC=${CC:-clang}
+  export CC
   T=$(mktemp -d)
   trap 'rm -rf "$T"' EXIT
   printf 'int main(void) { return 0; }\n' > "$T/probe.c"
-  if ${CC:-cc} -fsanitize=thread -o "$T/probe" "$T/probe.c" 2>/dev/null && "$T/probe"; then
+  if $CC -fsanitize=thread -o "$T/probe" "$T/probe.c" 2>/dev/null && "$T/probe"; then
     for f in $TSAN; do
       if ! (EIDER_CACHE=off EIDER_CFLAGS="-fsanitize=thread -g"; export EIDER_CACHE EIDER_CFLAGS; ei build "$f" -o "$T/t") > "$T/log" 2>&1; then
         echo "FAIL $f (tsan): build"; cat "$T/log"; fail=1; continue
@@ -35,7 +37,7 @@ if [ -n "$TSAN" ]; then
       if [ "$got" = "$(cat "${f%.ei}.out")" ]; then echo "ok   $f (tsan)"; else echo "FAIL $f (tsan)"; echo "$got" | diff "${f%.ei}.out" - | head -20; fail=1; fi
     done
   else
-    echo "skip tsan runs ($TSAN): ${CC:-cc} cannot build a -fsanitize=thread program"
+    echo "skip tsan runs ($TSAN): $CC cannot build a -fsanitize=thread program"
   fi
 fi
 [ $fail = 0 ] && echo "ALL OK"

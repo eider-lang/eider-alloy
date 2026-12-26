@@ -1,0 +1,235 @@
+//! alloy.types: how an Eider type looks in TypeScript. Pure.
+//!
+//! A type that crosses to the page derives `Typed` beside `Serialize` and `Deserialize`:
+//!
+//! ```text
+//! @[derive(Serialize, Deserialize, Typed), ts(name = "Hit")]
+//! type Hit = { title: String, size: u64, @[serialization(name = "changedAt")] changed_at: Option[i64] }
+//! ```
+//!
+//! With a name it is an interface of the generated file, without one it is written out where it is used. A type
+//! that contains itself needs a name. The names and tags of `serialization` and `json` are followed.
+
+import core.sys
+import std.serialization
+
+/// `name`: the name of the type in TypeScript.
+pub attr ts { name: str = "" }
+
+/// The named types met so far, each once.
+pub type Defs = { names: List[str], bodies: List[String], depth: i32 }
+
+pub fn defs() -> Defs { Defs(List.new(), List.new(), 0) }
+
+/// JavaScript has one kind of number, exact for integers up to this. A larger one is refused, not rounded.
+const SAFE: u64 = 9007199254740991
+
+@[derive]
+pub trait Typed {
+    /// The type as TypeScript.
+    fn ts(inout into: Defs) -> String {
+        comptime if attr[ts](Self).name == "" {
+            into.depth = into.depth + 1
+            if into.depth > 50 { panic("alloy: a type that contains itself needs a name: @[ts(name = \"..\")]") }
+            let out = body[Self](inout into)
+            into.depth = into.depth - 1
+            out
+        } else {
+            let name = attr[ts](Self).name
+            if !into.names.contains(name) {
+                into.names.push(name)
+                into.bodies.push(String.from(""))
+                let at = into.names.len() - 1
+                let text = body[Self](inout into)
+                into.bodies[at] = text
+            }
+            String.from(name)
+        }
+    }
+    /// Whether a member of this type may be left out.
+    fn optional() -> bool { false }
+    /// Whether every integer in the value is one that JavaScript can hold.
+    fn fits(self) -> bool {
+        comptime if is_enum_type[Self] {
+            comptime for v in variants(Self) {
+                if v.matches(self) {
+                    comptime for f in fields(v) {
+                        if !self.[f].fits() { return false }
+                    }
+                }
+            }
+        } else {
+            comptime for f in fields(Self) {
+                comptime if !(attr[serialization](f).skip || attr[json](f).skip) {
+                    if !self.[f].fits() { return false }
+                }
+            }
+        }
+        true
+    }
+}
+
+pub fn of[T: Typed](inout into: Defs) -> String { T.ts(inout into) }
+
+fn may_miss[T: Typed]() -> bool { T.optional() }
+
+fn quoted(name: List[u8]) -> String {
+    let mut out = String.from("'")
+    out.append(sys.to_string(name))
+    out.push_str("'")
+    out
+}
+
+fn body[T](inout into: Defs) -> String {
+    let rule = serialization.pick("json", attr[serialization](T).rename_all, attr[json](T).rename_all, "")
+    let mut out = String.from("")
+    comptime if is_enum_type[T] {
+        let tag = serialization.pick("json", attr[serialization](T).tag, attr[json](T).tag, "")
+        comptime for v in variants(T) {
+            if v.index > 0 { out.push_str(" | ") }
+            let name = quoted(serialization.member_name(v.name, serialization.pick("json", attr[serialization](v).name, attr[json](v).name, ""), rule))
+            let mut inner = String.from("")
+            comptime for f in fields(v) {
+                if f.index > 0 { inner.push_str("; ") }
+                inner.append(quoted(serialization.member_name(f.name, serialization.pick("json", attr[serialization](f).name, attr[json](f).name, ""), rule)))
+                inner.push_str(": ")
+                inner.append(of[f.Type](inout into))
+            }
+            if inner.len() == 0 {
+                out.append(name)
+            } else if tag.len() > 0 {
+                out.append("{{ {tag}: ")
+                out.append(name)
+                out.push_str("; ")
+                out.append(inner)
+                out.push_str(" }}")
+            } else {
+                out.push_str("{{ ")
+                out.append(name)
+                out.push_str(": {{ ")
+                out.append(inner)
+                out.push_str(" }} }}")
+            }
+        }
+    } else {
+        out.push_str("{{ ")
+        let mut first = true
+        comptime for f in fields(T) {
+            comptime if !(attr[serialization](f).skip || attr[json](f).skip) {
+                if !first { out.push_str("; ") }
+                first = false
+                out.append(quoted(serialization.member_name(f.name, serialization.pick("json", attr[serialization](f).name, attr[json](f).name, ""), rule)))
+                if may_miss[f.Type]() || attr[serialization](f).default || attr[json](f).default { out.push_str("?") }
+                out.push_str(": ")
+                out.append(of[f.Type](inout into))
+            }
+        }
+        out.push_str(" }}")
+    }
+    out
+}
+
+impl Typed for bool {
+    fn ts(inout into: Defs) -> String { String.from("boolean") }
+    fn fits(self) -> bool { true }
+}
+impl Typed for String {
+    fn ts(inout into: Defs) -> String { String.from("string") }
+    fn fits(self) -> bool { true }
+}
+impl Typed for f64 {
+    fn ts(inout into: Defs) -> String { String.from("number") }
+    fn fits(self) -> bool { true }
+}
+impl Typed for u8 {
+    fn ts(inout into: Defs) -> String { String.from("number") }
+    fn fits(self) -> bool { true }
+}
+impl Typed for u16 {
+    fn ts(inout into: Defs) -> String { String.from("number") }
+    fn fits(self) -> bool { true }
+}
+impl Typed for i16 {
+    fn ts(inout into: Defs) -> String { String.from("number") }
+    fn fits(self) -> bool { true }
+}
+impl Typed for u32 {
+    fn ts(inout into: Defs) -> String { String.from("number") }
+    fn fits(self) -> bool { true }
+}
+impl Typed for i32 {
+    fn ts(inout into: Defs) -> String { String.from("number") }
+    fn fits(self) -> bool { true }
+}
+impl Typed for u64 {
+    fn ts(inout into: Defs) -> String { String.from("number") }
+    fn fits(self) -> bool { self <= SAFE }
+}
+impl Typed for usize {
+    fn ts(inout into: Defs) -> String { String.from("number") }
+    fn fits(self) -> bool { self as u64 <= SAFE }
+}
+impl Typed for i64 {
+    fn ts(inout into: Defs) -> String { String.from("number") }
+    fn fits(self) -> bool { self <= SAFE as i64 && self >= 0 - SAFE as i64 }
+}
+impl[T: Typed] Typed for List[T] {
+    fn ts(inout into: Defs) -> String {
+        let mut out = String.from("Array<")
+        out.append(of[T](inout into))
+        out.push_str(">")
+        out
+    }
+    fn fits(self) -> bool {
+        for x in self {
+            if !x.fits() { return false }
+        }
+        true
+    }
+}
+impl[T: Typed] Typed for Map[String, T] {
+    fn ts(inout into: Defs) -> String {
+        let mut out = String.from("Record<string, ")
+        out.append(of[T](inout into))
+        out.push_str(">")
+        out
+    }
+    fn fits(self) -> bool {
+        for (k, x) in self {
+            if !x.fits() { return false }
+        }
+        true
+    }
+}
+impl[T: Typed] Typed for Option[T] {
+    fn ts(inout into: Defs) -> String {
+        let mut out = of[T](inout into)
+        out.push_str(" | null")
+        out
+    }
+    fn optional() -> bool { true }
+    fn fits(self) -> bool {
+        match self {
+            Some(x) => x.fits()
+            None => true
+        }
+    }
+}
+impl[T: Typed] Typed for Box[T] {
+    fn ts(inout into: Defs) -> String { of[T](inout into) }
+    fn fits(self) -> bool { self.get().fits() }
+}
+
+/// For a command without an argument or without an answer: `Ok(types.Nothing)`.
+pub type Empty = | Nothing
+
+impl serialization.Serialize for Empty {
+    fn serialize[S: serialization.Serializer](self, inout s: S) -> Result[(), serialization.Error] { s.none() }
+}
+impl serialization.Deserialize for Empty {
+    fn deserialize[D: serialization.Deserializer](d: D) -> Result[Empty, serialization.Error] { Ok(Nothing) }
+}
+impl Typed for Empty {
+    fn ts(inout into: Defs) -> String { String.from("void") }
+    fn fits(self) -> bool { true }
+}

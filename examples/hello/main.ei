@@ -5,12 +5,9 @@ const WEB: List[u8] = comptime embed_dir("web")
 
 export fn app_main() uses threads {
     let mut app = alloy.app("Hello from Alloy", WEB)
-    app.command("greet", |name: List[u8]| -> Result[List[u8], String] {
+    app.command("greet", |name: String| -> Result[String, String] {
         if name.len() == 0 { return Err(String.from("Type a name first.")) }
-        let mut out = "Hello, ".bytes()
-        for b in name { out.push(b) }
-        for b in ". This is Eider.".bytes() { out.push(b) }
-        Ok(out)
+        Ok("Hello, {name}. This is Eider.")
     })
     app.run()
 }

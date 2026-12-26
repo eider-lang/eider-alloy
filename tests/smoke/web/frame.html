@@ -1,0 +1,7 @@
+<!doctype html>
+<script>
+  // A page that must not reach the app: in a sandboxed frame, so of another origin, but it can post.
+  const tries = ['h', 'c1\necho\n"x"', 'x1', '', 'e'].map((text) =>
+    Promise.resolve().then(() => webkit.messageHandlers.alloy.postMessage(text)).then((v) => `answered ${v}`, () => 'refused'))
+  Promise.all(tries).then((all) => parent.postMessage({ all, bridge: typeof window.alloy }, '*'))
+</script>

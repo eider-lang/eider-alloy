@@ -1,0 +1,363 @@
+//! alloy.session: the conversation between a page and the app, on any engine (alloy.engine).
+//!
+//! Only the page speaks first; what the app has to tell waits until the page asks for it. A message is the
+//! session's secret, one letter, and what belongs to it. `id` is the page's number for a call:
+//!
+//! ```text
+//! h                       a new page: everything of the one before is cancelled
+//! c<id>\n<command>\n<json>   a call: the answer is the result
+//! s<id>\n<command>\n<json>   opens a stream: answered at once
+//! n<id>                   the next values of a stream: {"items": [..], "done": bool, "error": ..}
+//! x<id>                   cancels a call or a stream
+//! e                       the events since the last time: [[name, value], ..]
+//! q                       nobody listens to events any more
+//! ```
+//!
+//! The secret is in the bridge, which only the top page gets. A frame can post messages too, but does not know it.
+//! Binary calls are requests for alloy://app/.alloy/<secret>/<id>/<command>, with the data as their body.
+//!
+//! Slowness goes back to where the values come from: a stream and the events have credits, one is spent for each
+//! value sent, and it returns when the page has taken the value.
+
+import std.bytes
+import alloy.assets
+import alloy.command
+import alloy.engine
+import alloy.policy
+
+/// How many handlers run at once, how many calls may wait for that, and how many streams may be open.
+const RUNNING: usize = 256
+const WAITING: usize = 10000
+const STREAMS: usize = 256
+/// Values of a stream, and events, that may be on their way.
+const CREDITS: i32 = 1024
+/// Microseconds that handlers have to end after the window has closed.
+const GRACE: i64 = 2000000
+
+/// What tasks have for the page. Only the main thread talks to the engine.
+pub type Note =
+    | Answered(key: u64, reply: u64, answer: Result[List[u8], List[u8]])
+    | Posted(key: u64, request: u64, answer: Result[List[u8], List[u8]])
+    | Item(key: u64, value: List[u8])
+    | Ended(key: u64, why: Option[List[u8]])
+    | Emitted(text: List[u8])
+    | Found(request: u64, file: assets.File, policy: List[u8])
+
+type Job = { key: u64, name: List[u8], input: List[u8], to: u64, call: command.Call }
+
+type Stream = { key: u64, call: command.Call, credits: Chan[bool], items: List[List[u8]], ended: bool, why: Option[List[u8]], asked: Option[u64] }
+
+pub type Session = {
+    api: command.Api,
+    secret: List[u8],
+    notes: Chan[Note],
+    credits: Chan[bool],
+    wake: fn(),
+    page: u64,
+    calls: Map[u64, command.Call],
+    tasks: Map[u64, Task[()]],
+    waiting: List[Job],
+    streams: List[Stream],
+    events: List[List[u8]],
+    listening: bool,
+    asked: Option[u64],
+}
+
+/// `notes` and `credits` are shared with the app's events. `wake` is called after a task has sent a note.
+pub fn new(api: command.Api, secret: List[u8], notes: Chan[Note], credits: Chan[bool], wake: fn()) -> Session {
+    Session(api, secret, notes, credits, wake, 0, Map.new(), Map.new(), List.new(), List.new(), List.new(), false, None)
+}
+
+pub fn credits() -> Chan[bool] {
+    let out: Chan[bool] = Chan.new()
+    for i in 0..CREDITS { out.send(true) }
+    out
+}
+
+/// `<id>\n<name>\n<rest>`
+fn parts(text: List[u8]) -> Option[(u64, List[u8], List[u8])] {
+    let a = bytes.find_byte(text, 10, 0)?
+    let b = bytes.find_byte(text, 10, a + 1)?
+    let id = bytes.parse_u64(bytes.slice(text, 0, a))?
+    Some((id, bytes.slice(text, a + 1, b), bytes.slice(text, b + 1, text.len())))
+}
+
+fn joined(items: List[List[u8]]) -> List[u8] {
+    let mut out: List[u8] = List.new()
+    out.push(91)
+    for i in 0..items.len() {
+        if i > 0 { out.push(44) }
+        out.extend(items[i])
+    }
+    out.push(93)
+    out
+}
+
+impl Session {
+    fn key(self, id: u64) -> u64 { self.page * 4294967296 + id % 4294967296 }
+
+    /// A message from the page.
+    fn message[E: engine.Engine](inout self, ui: E, reply: u64, text: List[u8]) uses threads, ffi {
+        let ok: Result[List[u8], List[u8]] = Ok("null".bytes())
+        if !bytes.starts_with(text, self.secret) || text.len() == self.secret.len() {
+            ui.answer(reply, Err("alloy: not from the app's page".bytes()))
+            return
+        }
+        let kind = text[self.secret.len()]
+        let rest = bytes.slice(text, self.secret.len() + 1, text.len())
+        if kind == 104 { // h
+            self.leave(ui)
+            ui.answer(reply, ok)
+        } else if kind == 101 { // e
+            self.listening = true
+            if let Some(old) = self.asked { ui.answer(old, Ok("[]".bytes())) }
+            self.asked = Some(reply)
+            self.tell(ui)
+        } else if kind == 113 { // q
+            self.quiet()
+            ui.answer(reply, ok)
+        } else if kind == 120 { // x
+            if let Some(id) = bytes.parse_u64(rest) { self.cancel(ui, self.key(id)) }
+            ui.answer(reply, ok)
+        } else if kind == 110 { // n
+            let key = self.key(bytes.parse_u64(rest).unwrap_or(0))
+            match self.at(key) {
+                Some(i) => {
+                    self.streams[i].asked = Some(reply)
+                    self.flow(ui, i)
+                }
+                None => { ui.answer(reply, Ok("{{\"items\":[],\"done\":true}}".bytes())) }
+            }
+        } else {
+            match parts(rest) {
+                Some((id, name, input)) => {
+                    let key = self.key(id)
+                    if kind == 99 { // c
+                        let job = Job(key, name, input, reply, command.call())
+                        if self.tasks.len() < RUNNING {
+                            self.start(job)
+                        } else if self.waiting.len() < WAITING {
+                            self.calls.insert(key, job.call)
+                            self.waiting.push(job)
+                        } else {
+                            ui.answer(reply, Err(command.busy()))
+                        }
+                    } else if kind == 115 && self.streams.len() < STREAMS { // s
+                        self.open(key, name, input)
+                        ui.answer(reply, ok)
+                    } else {
+                        ui.answer(reply, Err(command.busy()))
+                    }
+                }
+                None => { ui.answer(reply, Err("alloy: a message without a command".bytes())) }
+            }
+        }
+    }
+
+    fn start(inout self, job: Job) uses threads {
+        let api = self.api
+        let notes = self.notes
+        let wake = self.wake
+        self.calls.insert(job.key, job.call)
+        self.tasks.insert(job.key, spawn(|| -> () {
+            let none = |b: List[u8]| -> bool { false }
+            notes.send(Answered(job.key, job.to, api.answer(job.name, command.Once, job.input, job.call, none)))
+            wake()
+        }))
+    }
+
+    /// A stream's handler gets a task of its own at once: it lives long, so it must not hold up calls.
+    fn open(inout self, key: u64, name: List[u8], input: List[u8]) uses threads {
+        let api = self.api
+        let notes = self.notes
+        let wake = self.wake
+        let call = command.call()
+        let left = credits()
+        self.streams.push(Stream(key, call, left, List.new(), false, None, None))
+        self.tasks.insert(key, spawn(|| -> () {
+            let push = |b: List[u8]| -> bool {
+                match left.recv() {
+                    Some(one) => {
+                        notes.send(Item(key, b))
+                        wake()
+                        !call.cancelled()
+                    }
+                    None => false
+                }
+            }
+            match api.answer(name, command.Many, input, call, push) {
+                Ok(b) => { notes.send(Ended(key, None)) }
+                Err(why) => { notes.send(Ended(key, Some(why))) }
+            }
+            wake()
+        }))
+    }
+
+    /// A binary call: `path` is what follows `/.alloy/`, and `body` gives its data.
+    fn post[E: engine.Engine](inout self, ui: E, request: u64, path: List[u8], body: u64) uses threads, ffi {
+        let words = bytes.split(path, 47)
+        if words.len() != 3 || words[0] != self.secret {
+            ui.serve(request, 403, "text/plain", List.new(), List.new())
+            return
+        }
+        let key = self.key(bytes.parse_u64(words[1]).unwrap_or(0))
+        let name = assets.decode(words[2])
+        if self.tasks.len() >= RUNNING + STREAMS {
+            self.posted(ui, request, Err(command.busy()))
+            return
+        }
+        let api = self.api
+        let notes = self.notes
+        let wake = self.wake
+        let call = command.call()
+        self.calls.insert(key, call)
+        self.tasks.insert(key, spawn(|| -> () {
+            let none = |b: List[u8]| -> bool { false }
+            notes.send(Posted(key, request, api.answer(name, command.Raw, ui.read(body), call, none)))
+            wake()
+        }))
+    }
+
+    fn posted[E: engine.Engine](self, ui: E, request: u64, answer: Result[List[u8], List[u8]]) uses ffi {
+        // A development page comes from another origin. Who does not have the secret does not get here.
+        let open = List[("Access-Control-Allow-Origin", "*".bytes())]
+        match answer {
+            Ok(b) => { ui.serve(request, 200, "application/octet-stream", open, b) }
+            Err(why) => { ui.serve(request, 500, "application/json", open, why) }
+        }
+    }
+
+    fn cancel[E: engine.Engine](inout self, ui: E, key: u64) uses ffi {
+        if let Some(c) = self.calls.get(key) { c.cancel() }
+        if let Some(i) = self.at(key) {
+            let s = self.streams.remove(i)
+            s.call.cancel()
+            s.credits.close()
+            if let Some(reply) = s.asked { ui.answer(reply, Ok("{{\"items\":[],\"done\":true}}".bytes())) }
+        }
+    }
+
+    /// The page is gone: nobody waits for its calls, streams and events.
+    fn leave[E: engine.Engine](inout self, ui: E) uses ffi {
+        for job in self.waiting { ui.answer(job.to, Err(command.busy())) }
+        self.waiting = List.new()
+        for (key, c) in self.calls { c.cancel() }
+        self.calls = Map.new()
+        while self.streams.len() > 0 { self.cancel(ui, self.streams[0].key) }
+        if let Some(reply) = self.asked { ui.answer(reply, Ok("[]".bytes())) }
+        self.asked = None
+        self.quiet()
+        self.page = self.page + 1
+    }
+
+    fn quiet(inout self) {
+        self.listening = false
+        for e in self.events { self.credits.send(true) }
+        self.events = List.new()
+    }
+
+    /// Gives the page the events it has asked for, if there are any.
+    fn tell[E: engine.Engine](inout self, ui: E) uses ffi {
+        if self.events.len() == 0 { return }
+        if let Some(reply) = self.asked {
+            self.asked = None
+            ui.answer(reply, Ok(joined(self.events)))
+            for e in self.events { self.credits.send(true) }
+            self.events = List.new()
+        }
+    }
+
+    /// Gives the page the values of a stream it has asked for, if there are any or it has ended.
+    fn flow[E: engine.Engine](inout self, ui: E, i: usize) uses ffi {
+        if self.streams[i].items.len() == 0 && !self.streams[i].ended { return }
+        if let Some(reply) = self.streams[i].asked {
+            let mut out = "{{\"items\":".bytes()
+            out.extend(joined(self.streams[i].items))
+            let ended = self.streams[i].ended
+            out.extend(if ended { ",\"done\":true".bytes() } else { ",\"done\":false".bytes() })
+            if let Some(why) = self.streams[i].why {
+                out.extend(",\"error\":".bytes())
+                out.extend(why)
+            }
+            out.push(125)
+            ui.answer(reply, Ok(out))
+            for one in self.streams[i].items { self.streams[i].credits.send(true) }
+            self.streams[i].asked = None
+            self.streams[i].items = List.new()
+            if ended { self.streams.remove(i) }
+        }
+    }
+
+    /// Where the stream `key` is.
+    fn at(self, key: u64) -> Option[usize] {
+        for i in 0..self.streams.len() {
+            if self.streams[i].key == key { return Some(i) }
+        }
+        None
+    }
+
+    /// Something from a task.
+    fn note[E: engine.Engine](inout self, ui: E, n: Note) uses threads, ffi {
+        match n {
+            Answered(key, reply, answer) => {
+                ui.answer(reply, answer)
+                self.done(key)
+            }
+            Posted(key, request, answer) => {
+                self.posted(ui, request, answer)
+                self.done(key)
+            }
+            Item(key, value) => {
+                if let Some(i) = self.at(key) { self.streams[i].items.push(value) }
+            }
+            Ended(key, why) => {
+                self.tasks.remove(key)
+                if let Some(i) = self.at(key) {
+                    self.streams[i].ended = true
+                    self.streams[i].why = why
+                }
+            }
+            Emitted(text) => {
+                if self.listening { self.events.push(text) } else { self.credits.send(true) }
+            }
+            Found(request, f, header) => { ui.serve(request, f.status, f.kind, List[("Content-Security-Policy", header)], f.body) }
+        }
+    }
+
+    fn done(inout self, key: u64) uses threads {
+        self.tasks.remove(key)
+        self.calls.remove(key)
+        // Those that were cancelled while they waited still get their answer: the handler sees that it is cancelled.
+        if self.waiting.len() > 0 && self.tasks.len() < RUNNING { self.start(self.waiting.remove(0)) }
+    }
+
+    /// Takes all that tasks have sent, then gives the page what it has asked for, in one piece.
+    fn notes_in[E: engine.Engine](inout self, ui: E) uses threads, ffi {
+        while let Some(n) = self.notes.try_recv() { self.note(ui, n) }
+        self.tell(ui)
+        // from the end: one that is finished is taken out
+        let mut i = self.streams.len()
+        while i > 0 {
+            i = i - 1
+            self.flow(ui, i)
+        }
+    }
+
+    /// The window has closed: cancels everything, and waits a while for the handlers. False when some still run.
+    fn end[E: engine.Engine](inout self, ui: E) -> bool uses ffi {
+        self.leave(ui)
+        self.credits.close()
+        let from = ui.now()
+        while self.tasks.len() > 0 {
+            let left = GRACE - (ui.now() - from)
+            if left <= 0 { return false }
+            match self.notes.recv_timeout(left / 1000 + 1) {
+                Some(Answered(key, _, _)) => { self.tasks.remove(key) }
+                Some(Posted(key, _, _)) => { self.tasks.remove(key) }
+                Some(Ended(key, _)) => { self.tasks.remove(key) }
+                _ => {}
+            }
+        }
+        true
+    }
+}

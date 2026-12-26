@@ -3,26 +3,29 @@
 //! An app can run on several engines. When it starts it takes the first that the system has (alloy.linux),
 //! and uses only that one. alloy.ei knows no toolkit; an engine knows nothing of commands and files.
 
-/// What the page wants, or that it is gone. The number is the engine's own, and goes back to it in the answer.
+/// What the page wants, or that it is gone. The first number is the engine's own, and goes back to it in the answer.
 pub type Event =
-    | Call(u64, List[u8])      // a message of alloy.invoke
-    | File(u64, List[u8])      // the file at this path of alloy://app/, percent-encoded
+    | Message(u64, List[u8])       // a text that the bridge posted
+    | Request(u64, List[u8], u64)  // this path of alloy://app/, percent-encoded, and a body for `read`, or 0
     | Closed
 
-/// All of it is called on the main thread, except `wake` and `quit`.
+/// All of it is called on the main thread, except `read` and `now`.
 pub trait Engine {
-    /// A window on `url`. It stays on the origin of that page, and only there is the bridge.
-    fn open(self, title: str, width: i32, height: i32)
-    /// Runs the UI until something has happened, or until `wake`.
+    /// A window on `url`. It stays on the origin of that page. `bridge` is a script that runs before the page's own,
+    /// in the top page and in no frame.
+    fn open(self, title: str, width: i32, height: i32, url: List[u8], bridge: List[u8])
+    /// Runs the UI until something has happened, or something woke it.
     fn turn(self)
     /// What the page has asked since; empty when nothing is left.
     fn event(self) -> Option[Event]
-    /// Settles a call, once.
-    fn answer(self, call: u64, answer: Result[List[u8], String])
-    /// Sends a file, once, with its Content-Type and Content-Security-Policy. The engine must enforce both.
-    fn serve(self, file: u64, status: i32, kind: str, policy: List[u8], body: List[u8])
-    /// Makes `turn` return. From any thread.
-    fn wake(self)
+    /// Settles a message, once: a text, or why not.
+    fn answer(self, message: u64, answer: Result[List[u8], List[u8]])
+    /// Answers a request, once. The engine must enforce the Content-Type and the headers.
+    fn serve(self, request: u64, status: i32, kind: str, headers: List[(str, List[u8])], body: List[u8])
+    /// The body of a request, once, from any thread.
+    fn read(self, body: u64) -> List[u8]
+    /// Microseconds on a clock that only goes forward.
+    fn now(self) -> i64
 }
 
 /// `http://localhost:5173/` of `http://localhost:5173/a/b`: scheme and host, with a slash at the end.

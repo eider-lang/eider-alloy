@@ -14,17 +14,17 @@ const WEB: List[u8] = comptime embed_dir("web")
 
 export fn app_main() uses threads {
     let mut app = alloy.app("Hello", WEB)
-    app.command("shout", |text: List[u8]| -> Result[List[u8], String] {
-        let mut out = text.copy()
-        out.push(33)
-        Ok(out)
+    app.command("greet", |name: String| -> Result[String, String] {
+        if name.len() == 0 { return Err(String.from("Type a name first.")) }
+        Ok("Hello, {name}.")
     })
     app.run()
 }
 ```
 
-```js
-await alloy.invoke('shout', 'hello') // "hello!"
+```ts
+await alloy.invoke('greet', 'Ada') // "Hello, Ada."
+await alloy.invoke('greet', 42)    // does not compile: the types come from the Eider code
 ```
 
 ## What works
@@ -35,7 +35,9 @@ await alloy.invoke('shout', 'hello') // "hello!"
   from a Vite dev server: [docs/web.md](docs/web.md). Static exports of Next, Nuxt, SvelteKit, SolidStart and Astro too.
 - Templates to start from, and a helper for each framework that shows a command's data, error and pending state.
 - A strict Content-Security-Policy without any setting: a page runs only the app's own scripts, and reaches only what the app allows.
-- `alloy.invoke(command, text)`: a promise of the handler's answer, or a rejection with its error.
+- Typed commands: arguments, answers and errors are Eider types, checked when a call arrives, and the build writes them as
+  TypeScript, so that a page that disagrees with its backend does not compile. Also streams, events, cancelling with an
+  `AbortSignal`, and binary data without JSON: [docs/commands.md](docs/commands.md).
 - Handlers run beside each other and never on the UI thread, so a slow one freezes nothing.
 - A handler that crashes rejects its call, and the app goes on.
 - The page can call only registered commands, and cannot navigate away from the app.
@@ -46,7 +48,6 @@ Planned, not built; the reasons and sources are in [docs/research.md](docs/resea
 
 - **The backend has limits too.** Eider's compiler knows which package can reach files, the network or C. A build
   reports it for the whole app, and a release in which it grew is stopped. Tauri and Electron leave the backend unrestricted.
-- **One set of types.** TypeScript for the page is generated from the Eider types of the commands.
 - **Small, signed updates that undo themselves** when the new version does not start, on all three systems.
 - **Linux as a first-class system:** GTK 4, and known graphics faults detected and worked around by Alloy.
 - **A pinned engine as an option** that renders the same everywhere, behind the interface that the system's engines use already.

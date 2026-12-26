@@ -1,0 +1,4 @@
+ok 7
+{"kind":"crash","message":"index out of bounds (tests/command.ei:7)"}
+{"kind":"argument","message":"unexpected end of input in an array (expected `,` or `]`) at line 1, column 3 (byte 2)"}
+{"kind":"argument","message":"expected a list, found a map"}

@@ -3,7 +3,7 @@
 ```text
  page (webview's own process)      main thread                     tasks (Eider's threads)
  alloy.invoke('greet', 'Ada')  ->  App.run: turn, event        ->  a task per call
-                                                                   router: which command, or refuse
+                                  session: who asks, what waits   command: check, run, encode
  promise settles               <-  answer                      <-  the handler's answer, over a channel
 ```
 
@@ -12,7 +12,9 @@ All of it is Eider, except the few lines of JavaScript that the page sees. There
 | File | What it does |
 |---|---|
 | `alloy.ei` | What apps use: `app`, `command`, `run`, `quit` |
-| `router.ei` | From a message to the handler's answer; pure |
+| `command.ei` | From a command's JSON to its handler and back, and the TypeScript for all of them; pure |
+| `types.ei` | An Eider type as TypeScript; pure |
+| `session.ei` | The conversation with the page: calls, streams, events, cancelling. Knows no engine, so `tests/session.ei` tests it without a window |
 | `assets.ei` | Which file answers an address; pure |
 | `policy.ei`, `sha256.ei` | The Content-Security-Policy that goes with a file; pure |
 | `engine.ei` | The interface that every rendering engine implements |
@@ -22,8 +24,8 @@ All of it is Eider, except the few lines of JavaScript that the page sees. There
 ## Engines
 
 The page runs in the system's webview (decided on 2026-12-26, [#2](https://github.com/klxdev/eider-alloy/issues/2)), behind an
-interface, the trait `Engine` of `engine.ei`: open a window, take a turn of the UI, give the next event, answer a call, serve a file,
-wake up. `alloy.ei` knows no toolkit, an engine knows nothing of commands, and an app does not see which engine it got.
+interface, the trait `Engine` of `engine.ei`: open a window, take a turn of the UI, give the next event, answer a message, answer a
+request. `alloy.ei` knows no toolkit, an engine knows nothing of commands, and an app does not see which engine it got.
 
 One program works with several. It takes one when it starts, by what is installed:
 
@@ -64,7 +66,13 @@ from the app's own page, and new windows are refused. A handler that traps rejec
 
 - Dropping the last handle of an Eider `Task` waits for it. `App.run` therefore keeps each handler's task until it has
   finished; without that, messages are answered one at a time.
-- At the end the app waits for handlers that still run. One that never returns keeps the process alive.
+- At the end handlers that still run are cancelled and have two seconds. Then the process ends without them.
+- **The page always asks first.** Values of a stream and events wait in the app until the page asks for them, so nothing is evaluated
+  as script in the page. A page that reads slowly makes the sender wait: 1,024 values may be on their way for each stream, and
+  1,024 events.
+- Every message carries a secret that is random for each run, and that only the bridge in the top page knows. A frame can reach
+  WebKit's message handler too, and is refused. `session.ei` describes the messages.
+- The build runs the app's program once, up to `app.run()`, to get its TypeScript.
 - The compiler cannot check the `extern "c"` declarations of `webkitgtk.ei` against GTK's headers. A wrong one shows only when it is
   called, so everything in that file has to be used by `scripts/smoke.sh`.
 - `embed_dir` packs the page into the program, so the example is one file, which needs WebKitGTK from the system.

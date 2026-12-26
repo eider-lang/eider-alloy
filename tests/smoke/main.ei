@@ -1,29 +1,79 @@
-// In a real window: the page checks the bridge and reports with `done` (scripts/smoke.sh).
+// In a real window: the page checks everything and reports with `done` (scripts/smoke.sh).
 import alloy
-import core.sys
+import alloy.command
+import alloy.types
+import std.serialization
 
 const WEB: List[u8] = comptime embed_dir("web")
+
+@[derive(Serialize, Deserialize, Typed), types.ts(name = "Item")]
+type Item = { id: u32, title: String, note: Option[String] }
+
+@[derive(Serialize, Deserialize, Typed), serialization(tag = "kind"), types.ts(name = "Problem")]
+type Problem = | TooMany(limit: u32) | Closed
 
 export fn app_main() uses io, threads {
     let mut app = alloy.app("Smoke", WEB)
     app.allow("connect-src", "http://127.0.0.1:59999")
-    app.command("echo", |b: List[u8]| -> Result[List[u8], String] { Ok(b) })
-    app.command("fail", |b: List[u8]| -> Result[List[u8], String] { Err(String.from("refused")) })
-    app.command("trap", |b: List[u8]| -> Result[List[u8], String] { Ok(List[b[99]]) })
+    app.command("echo", |s: String| -> Result[String, String] { Ok(s) })
+    app.command("nothing", |_: types.Empty| -> Result[types.Empty, String] { Ok(types.Nothing) })
+    app.command("item", |i: Item| -> Result[List[Item], Problem] {
+        if i.id > 100 { return Err(TooMany(100)) }
+        Ok(List[i, i])
+    })
+    app.command("huge", |_: types.Empty| -> Result[u64, String] { Ok(9007199254740993) })
+    app.command("fail", |_: types.Empty| -> Result[String, String] { Err(String.from("refused")) })
+    app.command("trap", |s: String| -> Result[i64, String] {
+        let empty: List[i64] = List.new()
+        Ok(empty[s.len()])
+    })
     // Handlers run beside each other: `slow` ends only after `release` has been called.
     let gate: Chan[i32] = Chan.new()
-    app.command("slow", |b: List[u8]| -> Result[List[u8], String] {
+    app.command("slow", |_: types.Empty| -> Result[String, String] {
         let v = gate.recv()
-        Ok("released".bytes())
+        Ok(String.from("released"))
     })
-    app.command("release", |b: List[u8]| -> Result[List[u8], String] {
+    app.command("release", |_: types.Empty| -> Result[types.Empty, String] {
         gate.send(1)
-        Ok(b)
+        Ok(types.Nothing)
     })
-    app.command("done", |report: List[u8]| -> Result[List[u8], String] {
-        print(sys.to_string(report))
+    // Runs until it is cancelled, and says so over `ended`.
+    let ended: Chan[i32] = Chan.new()
+    app.command_with("forever", |_: types.Empty, call: command.Call| -> Result[types.Empty, String] {
+        while !call.cancelled() {
+            let pause: Chan[i32] = Chan.new()
+            let v = pause.recv_timeout(5)
+        }
+        ended.send(1)
+        Ok(types.Nothing)
+    })
+    app.command("ended", |_: types.Empty| -> Result[bool, String] { Ok(ended.recv_timeout(2000).is_some()) })
+    app.stream("count", |to: u32, out: command.Sink[u32]| -> Result[(), String] {
+        for i in 0..to {
+            if !out.send(i) {
+                ended.send(1)
+                return Ok(())
+            }
+        }
+        if to == 3 { return Err(String.from("three")) }
+        Ok(())
+    })
+    let tick: alloy.Event[Item] = app.event("tick")
+    app.command("ticks", |n: u32| -> Result[types.Empty, String] {
+        for i in 0..n { let told = tick.emit(Item(i, String.from("t"), None)) }
+        Ok(types.Nothing)
+    })
+    app.binary("reverse", |b: List[u8]| -> Result[List[u8], String] {
+        if b.len() == 3 { return Err(String.from("three")) }
+        let mut out: List[u8] = List.new()
+        for i in 0..b.len() { out.push(b[b.len() - 1 - i]) }
+        Ok(out)
+    })
+    app.binary("same", |b: List[u8]| -> Result[List[u8], String] { Ok(b) })
+    app.command("done", |report: String| -> Result[types.Empty, String] {
+        print(report)
         alloy.quit()
-        Ok(report)
+        Ok(types.Nothing)
     })
     app.run()
     print("ended")

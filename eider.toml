@@ -4,6 +4,11 @@ version = "0.10.0"
 eider = "0.10"
 description = "Desktop apps for Linux, macOS and Windows with a web UI in the system's webview and a native Eider core (early: Linux prototype)"
 
+# the format of what crosses between Eider and the page
+[deps.json]
+git = "https://github.com/klxdev/eider-json.git"
+version = "0.10.0"
+
 # All C that Alloy calls, from webkitgtk.ei: Alloy has no C code of its own. `alloy_app_main` is the app.
 [ffi]
 symbols = [
@@ -16,6 +21,9 @@ symbols = [
     "getenv",
     "write",
     "exit",
+    "_exit",
+    "fflush",
+    "getrandom",
     "g_strndup",
     "g_free",
     "g_str_has_prefix",
@@ -33,6 +41,10 @@ symbols = [
     "g_signal_connect_data",
     "g_bytes_new",
     "g_bytes_unref",
+    "g_bytes_get_data",
+    "g_bytes_get_size",
+    "g_get_monotonic_time",
+    "g_input_stream_read_bytes",
     "g_memory_input_stream_new_from_bytes",
     "gtk_init_check",
     "gtk_window_new",
@@ -61,6 +73,7 @@ symbols = [
     "webkit_script_message_reply_return_value",
     "webkit_script_message_reply_return_error_message",
     "webkit_uri_scheme_request_get_path",
+    "webkit_uri_scheme_request_get_http_body",
     "webkit_uri_scheme_request_finish_with_response",
     "webkit_uri_scheme_response_new",
     "webkit_uri_scheme_response_set_status",

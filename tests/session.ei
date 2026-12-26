@@ -1,0 +1,98 @@
+// The conversation between a page and the app, with an engine that only writes down what it is told.
+import core.sys
+import alloy.command
+import alloy.engine
+import alloy.session
+import alloy.types
+
+type Fake = { said: Chan[String] }
+
+impl engine.Engine for Fake {
+    fn open(self, title: str, width: i32, height: i32, url: List[u8], bridge: List[u8]) {}
+    fn turn(self) {}
+    fn event(self) -> Option[engine.Event] { None }
+    fn answer(self, message: u64, answer: Result[List[u8], List[u8]]) {
+        match answer {
+            Ok(b) => { self.said.send("{message} {sys.to_string(b)}") }
+            Err(b) => { self.said.send("{message} refused: {sys.to_string(b)}") }
+        }
+    }
+    fn serve(self, request: u64, status: i32, kind: str, headers: List[(str, List[u8])], body: List[u8]) {
+        self.said.send("{request} {status} {sys.to_string(body)}")
+    }
+    fn read(self, body: u64) -> List[u8] { "body".bytes() }
+    fn now(self) -> i64 { 0 }
+}
+
+/// What the page has got since the last time.
+fn show(said: Chan[String], what: str) uses io {
+    print("-- {what}")
+    while let Some(s) = said.try_recv() { print(s) }
+}
+
+fn main() uses io, threads, ffi {
+    let said: Chan[String] = Chan.new()
+    let ui = Fake(said)
+    let gate: Chan[bool] = Chan.new()
+    let entered: Chan[bool] = Chan.new()
+    let mut api = command.new()
+    api.once("add", |a: List[i32], call: command.Call| -> Result[i32, String] { Ok(a[0] + a[1]) })
+    api.once("hold", |a: types.Empty, call: command.Call| -> Result[bool, String] {
+        entered.send(true)
+        gate.recv()
+        Ok(call.cancelled())
+    })
+    api.once("big", |a: types.Empty, call: command.Call| -> Result[i64, String] { Ok(9007199254740993) })
+    api.many("three", |a: types.Empty, out: command.Sink[i32]| -> Result[(), String] {
+        for i in 0..3 { out.send(i) }
+        Err(String.from("enough"))
+    })
+    api.raw("same", |b: List[u8], call: command.Call| -> Result[List[u8], String] { Ok(b) })
+    let notes: Chan[session.Note] = Chan.new()
+    let mut page = session.new(api, "KEY".bytes(), notes, session.credits(), || -> () {})
+
+    page.message(ui, 1, "WRONGc1\nadd\n[1,2]".bytes())
+    page.message(ui, 2, "KEY".bytes())
+    page.message(ui, 3, "KEYc1".bytes())
+    page.message(ui, 4, "KEYc1\nadd\n[1,2]".bytes())
+    page.note(ui, notes.recv().unwrap())
+    page.message(ui, 5, "KEYc2\nadd\n[1,\"x\"]".bytes())
+    page.note(ui, notes.recv().unwrap())
+    page.message(ui, 7, "KEYc4\nthree\nnull".bytes())
+    page.note(ui, notes.recv().unwrap())
+    page.message(ui, 8, "KEYc5\nbig\nnull".bytes())
+    page.note(ui, notes.recv().unwrap())
+    show(said, "calls")
+
+    page.message(ui, 10, "KEYs9\nthree\nnull".bytes())
+    for i in 0..4 { page.note(ui, notes.recv().unwrap()) }
+    page.message(ui, 11, "KEYn9".bytes())
+    page.message(ui, 12, "KEYn9".bytes())
+    show(said, "a stream, and after its end")
+
+    page.post(ui, 20, "KEY/1/same".bytes(), 1)
+    page.note(ui, notes.recv().unwrap())
+    page.post(ui, 21, "KEX/1/same".bytes(), 1)
+    page.post(ui, 22, "KEY/1/add".bytes(), 1)
+    page.note(ui, notes.recv().unwrap())
+    show(said, "binary")
+
+    page.note(ui, session.Emitted("[\"lost\",0]".bytes()))
+    page.message(ui, 30, "KEYe".bytes())
+    page.note(ui, session.Emitted("[\"kept\",1]".bytes()))
+    page.notes_in(ui)
+    show(said, "events, from when somebody listens")
+
+    page.message(ui, 40, "KEYc6\nhold\nnull".bytes())
+    page.message(ui, 41, "KEYc7\nhold\nnull".bytes())
+    entered.recv()
+    entered.recv()
+    page.message(ui, 42, "KEYx6".bytes())
+    page.message(ui, 43, "KEYh".bytes())
+    page.message(ui, 44, "KEYc6\nadd\n[2,2]".bytes())
+    page.note(ui, notes.recv().unwrap())
+    show(said, "a new page may use the numbers of the old one")
+    gate.send(true)
+    gate.send(true)
+    print(page.end(ui))
+}

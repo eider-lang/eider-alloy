@@ -1,0 +1,197 @@
+//! alloy.command: what a page can call, and the way of a value between Eider and the page. Pure.
+//!
+//! Values cross as JSON. An argument is checked against its Eider type before the handler runs, and what a page
+//! gets when a call fails says which of these it was: `{"kind": .., "message": .., "data": ..}`.
+//!
+//! | kind | |
+//! |---|---|
+//! | `error` | the handler returned Err; `data` is that value |
+//! | `argument` | the argument does not fit the type; `message` names the field |
+//! | `crash` | the handler trapped; the app goes on |
+//! | `unknown` | there is no such command |
+//! | `busy` | too many calls wait already |
+
+import core.sys
+import json
+import std.atomic
+import std.serialization
+import std.task
+import alloy.types
+
+/// One call from the page.
+pub type Call = { gone: atomic.Atomic }
+
+pub fn call() -> Call { Call(atomic.new(0)) }
+
+impl Call {
+    /// Whether nobody waits for the answer any more: the page cancelled the call, was left, or the app is ending.
+    /// A handler that takes long should look, and return.
+    fn cancelled(self) -> bool { self.gone.load(atomic.SeqCst) != 0 }
+    fn cancel(self) { self.gone.store(1, atomic.SeqCst) }
+}
+
+/// Where a stream's handler sends its values.
+pub type Sink[T] = { push: fn(List[u8]) -> bool, of: Call }
+
+impl[T: serialization.Serialize + types.Typed] Sink[T] {
+    /// Sends one value. Waits when the page reads slowly. False when nobody reads any more: then return.
+    fn send(self, value: T) -> bool {
+        match encode(value) {
+            Ok(b) => {
+                let push = self.push
+                push(b)
+            }
+            Err(why) => { panic(sys.to_string(why)) }
+        }
+    }
+    fn cancelled(self) -> bool { self.of.cancelled() }
+}
+
+/// A handler without its types: JSON in, JSON or a failure out. `push` takes the values of a stream.
+pub type Run = fn(List[u8], Call, fn(List[u8]) -> bool) -> Result[List[u8], List[u8]]
+
+pub type Kind = | Once | Many | Raw
+
+type Command = { name: List[u8], kind: Kind, run: Run }
+
+pub type Api = { commands: List[Command], defs: types.Defs, once: List[String], many: List[String], raw: List[String], events: List[String] }
+
+pub fn new() -> Api { Api(List.new(), types.defs(), List.new(), List.new(), List.new(), List.new()) }
+
+/// What a page may send at once. Larger data goes through `binary`.
+const LIMIT: u64 = 67108864
+
+fn failure(kind: str, message: List[u8]) -> List[u8] {
+    let mut out = "{{\"kind\":\"".bytes()
+    out.extend(kind.bytes())
+    out.extend("\",\"message\":".bytes())
+    out.extend(json.quote(message))
+    out.push(125)
+    out
+}
+
+/// `value` as JSON, or the failure when JavaScript could not hold it.
+pub fn encode[T: serialization.Serialize + types.Typed](value: T) -> Result[List[u8], List[u8]] {
+    if !value.fits() { return Err(failure("crash", "an integer is beyond 2^53, which JavaScript cannot hold: send it as a String".bytes())) }
+    match json.to_bytes(value) {
+        Ok(b) => Ok(b)
+        Err(e) => Err(failure("crash", serialization.error_text(e)))
+    }
+}
+
+fn decode[A: serialization.Deserialize](input: List[u8]) -> Result[A, List[u8]] {
+    let r: Result[A, serialization.Error] = json.from_bytes_with(input, json.Limits(LIMIT, 64, LIMIT, 10000000, false))
+    match r {
+        Ok(a) => Ok(a)
+        Err(e) => Err(failure("argument", serialization.error_text(e)))
+    }
+}
+
+fn refused[E: serialization.Serialize + types.Typed](e: E) -> List[u8] {
+    match encode(e) {
+        Ok(b) => {
+            let mut out = "{{\"kind\":\"error\",\"data\":".bytes()
+            out.extend(b)
+            out.push(125)
+            out
+        }
+        Err(why) => why
+    }
+}
+
+impl Api {
+    fn add(inout self, name: str, kind: Kind, run: Run) {
+        let n = name.bytes()
+        for c in self.commands {
+            if c.name == n { panic("alloy: two commands are called {name}") }
+        }
+        for c in n {
+            if c < 32 { panic("alloy: a command's name has a control character") }
+        }
+        self.commands.push(Command(n, kind, run))
+    }
+
+    fn once[A: serialization.Deserialize + types.Typed, R: serialization.Serialize + types.Typed, E: serialization.Serialize + types.Typed](inout self, name: str, run: fn(A, Call) -> Result[R, E]) {
+        let mut line = "'{name}': {{ argument: "
+        line.append(types.of[A](inout self.defs))
+        line.push_str("; result: ")
+        line.append(types.of[R](inout self.defs))
+        line.push_str("; error: ")
+        line.append(types.of[E](inout self.defs))
+        line.push_str(" }}")
+        self.once.push(line)
+        self.add(name, Once, |input: List[u8], call: Call, push: fn(List[u8]) -> bool| -> Result[List[u8], List[u8]] {
+            let a: A = decode(input)?
+            match run(a, call) {
+                Ok(r) => encode(r)
+                Err(e) => Err(refused(e))
+            }
+        })
+    }
+
+    fn many[A: serialization.Deserialize + types.Typed, T: serialization.Serialize + types.Typed, E: serialization.Serialize + types.Typed](inout self, name: str, run: fn(A, Sink[T]) -> Result[(), E]) {
+        let mut line = "'{name}': {{ argument: "
+        line.append(types.of[A](inout self.defs))
+        line.push_str("; value: ")
+        line.append(types.of[T](inout self.defs))
+        line.push_str("; error: ")
+        line.append(types.of[E](inout self.defs))
+        line.push_str(" }}")
+        self.many.push(line)
+        self.add(name, Many, |input: List[u8], call: Call, push: fn(List[u8]) -> bool| -> Result[List[u8], List[u8]] {
+            let a: A = decode(input)?
+            let sink: Sink[T] = Sink(push, call)
+            match run(a, sink) {
+                Ok(done) => Ok("null".bytes())
+                Err(e) => Err(refused(e))
+            }
+        })
+    }
+
+    fn raw(inout self, name: str, run: fn(List[u8], Call) -> Result[List[u8], String]) {
+        self.raw.push("'{name}': true")
+        self.add(name, Raw, |input: List[u8], call: Call, push: fn(List[u8]) -> bool| -> Result[List[u8], List[u8]] {
+            match run(input, call) {
+                Ok(b) => Ok(b)
+                Err(why) => Err(refused(why))
+            }
+        })
+    }
+
+    fn event[T: serialization.Serialize + types.Typed](inout self, name: str, proto: Option[T]) {
+        let mut line = "'{name}': "
+        line.append(types.of[T](inout self.defs))
+        self.events.push(line)
+    }
+
+    /// Runs `name`, which must be of `kind`. A handler that traps gives a failure like one that returns it.
+    fn answer(self, name: List[u8], kind: Kind, input: List[u8], call: Call, push: fn(List[u8]) -> bool) -> Result[List[u8], List[u8]] {
+        for c in self.commands {
+            if c.name == name && c.kind == kind {
+                let run = c.run
+                return match task.catch(|| -> Result[List[u8], List[u8]] { run(input, call, push) }) {
+                    Ok(r) => r
+                    Err(why) => Err(failure("crash", why.bytes()))
+                }
+            }
+        }
+        Err(failure("unknown", "alloy: no such command".bytes()))
+    }
+
+    /// The declarations for the page, which js/alloy.d.ts builds on.
+    fn typescript(self) -> String {
+        let mut out = String.from("// Written by Alloy from the commands of the app. Do not edit.\n")
+        for i in 0..self.defs.names.len() {
+            let b = self.defs.bodies[i]
+            out.append("type {self.defs.names[i]} = {b}\n")
+        }
+        for (name, lines) in List[("AlloyCommands", self.once), ("AlloyStreams", self.many), ("AlloyBinary", self.raw), ("AlloyEvents", self.events)] {
+            out.append("interface {name} {{\n")
+            for l in lines { out.append("  {l}\n") }
+            out.push_str("}}\n")
+        }
+        out
+    }
+}
+
+pub fn busy() -> List[u8] { failure("busy", "alloy: too many calls at once".bytes()) }

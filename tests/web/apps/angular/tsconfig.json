@@ -4,5 +4,5 @@
     "allowJs": true, "checkJs": false, "skipLibCheck": true, "isolatedModules": true
   },
   "angularCompilerOptions": { "strictTemplates": true },
-  "files": ["src/main.ts", "../../../../js/alloy.d.ts"]
+  "files": ["src/main.ts", "../../../../js/alloy.d.ts", "../../commands.d.ts"]
 }

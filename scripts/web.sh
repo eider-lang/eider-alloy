@@ -54,6 +54,7 @@ build() {
     (cd "$web" && APP=$1 OUT=$p/web npx vite build) > "$T/$1.log" 2>&1 || { cat "$T/$1.log"; echo "FAIL $1: vite build"; return 1; }
   fi
   program "$1" > "$T/$1.log" 2>&1 || { cat "$T/$1.log"; echo "FAIL $1: build"; return 1; }
+  [ "$1" != angular ] || [ "$(program angular --types)" = "$(cat "$web/commands.d.ts")" ] || { echo "FAIL $1: tests/web/commands.d.ts is not what app.sh --types prints"; return 1; }
 }
 use() { # app, engine
   in_window "$1-$2" "$here/target/web-$1" "$2" "$2"

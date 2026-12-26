@@ -4,18 +4,89 @@
 <button id="b" onclick="window.clicked = &quot;a&amp;b&quot;">b</button>
 <script>
   const lines = []
-  const check = (name, ok) => lines.push(`${ok ? 'ok  ' : 'FAIL'} ${name}`)
-  const refusal = (command) => alloy.invoke(command, 'x').then(() => 'answered', (error) => error.message)
-  addEventListener('load', async () => {
+  const check = (name, ok) => { lines.push(`${ok ? 'ok  ' : 'FAIL'} ${name}`) }
+  const refusal = (command, argument) => alloy.invoke(command, argument).then((v) => ({ kind: 'answered', message: v }), (error) => error)
+  const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+  const run = async () => {
+    if (sessionStorage.getItem('lines')) { // after the reload at the end
+      lines.push(...JSON.parse(sessionStorage.getItem('lines')))
+      check('a reload cancels a call', await alloy.invoke('ended'))
+      check('a reload ends a stream', await alloy.invoke('ended'))
+      check('calls work after a reload', (await alloy.invoke('echo', 'again')) === 'again')
+      const got = []
+      alloy.on('tick', (item) => got.push(item.id))
+      await alloy.invoke('ticks', 2)
+      await pause(100)
+      check('events work after a reload', same(got, [0, 1]))
+      alloy.invoke('forever').catch(() => {}) // the app has to end all the same
+      return alloy.invoke('done', lines.join('\n'))
+    }
     check('text comes back', (await alloy.invoke('echo', 'a\nb é 🦆')) === 'a\nb é 🦆')
-    check('no payload is an empty one', (await alloy.invoke('echo')) === '')
+    check('a command without argument and answer', (await alloy.invoke('nothing')) === null)
     const big = 'x'.repeat(5_000_000)
     check('5 MB come back', (await alloy.invoke('echo', big)) === big)
     const many = await Promise.all(Array.from({ length: 500 }, (_, i) => alloy.invoke('echo', `${i}`)))
     check('500 at once get their own answers', many.every((answer, i) => answer === `${i}`))
-    check('an error rejects', (await refusal('fail')).includes('refused'))
-    check('a trap rejects', (await refusal('trap')).includes('index out of bounds'))
-    check('an unknown command is refused', (await refusal('nope')).includes('no such command'))
+    check('an error rejects', (await refusal('fail')).message === 'refused')
+    check('a trap rejects', ((e) => e.kind === 'crash' && e.message.includes('index out of bounds'))(await refusal('trap', '')))
+    check('an unknown command is refused', (await refusal('nope')).kind === 'unknown')
+    check('a record comes back', same(await alloy.invoke('item', { id: 1, title: 'a' }), [{ id: 1, title: 'a', note: null }, { id: 1, title: 'a', note: null }]))
+    const wrong = await refusal('item', { id: 1, title: 7 })
+    check('a wrong argument is refused by the name of its field', wrong.kind === 'argument' && wrong.message.includes('title'))
+    check('a field that is not known is refused', (await refusal('item', { id: 1, title: 'a', extra: 1 })).kind === 'argument')
+    const many2 = await refusal('item', { id: 101, title: 'a' })
+    check('an error is a value', many2.kind === 'error' && same(many2.data, { kind: 'TooMany', limit: 100 }))
+    check('an integer is refused, not rounded', (await refusal('huge')).kind === 'crash')
+    check('text with a NUL is refused, not cut', (await refusal('echo', 'a\0b')).kind === 'argument')
+
+    let sum = 0, next = 0, inOrder = true
+    for await (const n of alloy.stream('count', 1_000_000)) { inOrder &&= n === next++; sum += n }
+    check('a million values of a stream, in order', inOrder && sum === 499999500000)
+    const few = []
+    try { for await (const n of alloy.stream('count', 3)) few.push(n) } catch (e) { few.push(e.message) }
+    check('a stream that fails gives its values first', same(few, [0, 1, 2, 'three']))
+    for await (const n of alloy.stream('count', 1e9)) if (n > 5000) break
+    check('leaving a stream ends its handler', await alloy.invoke('ended'))
+
+    const stop = new AbortController()
+    const forever = alloy.invoke('forever', undefined, { signal: stop.signal }).catch((e) => e.name)
+    setTimeout(() => stop.abort(), 20)
+    check('a cancelled call rejects', (await forever) === 'AbortError')
+    check('and its handler learns of it', await alloy.invoke('ended'))
+    const stop2 = new AbortController()
+    setTimeout(() => stop2.abort(), 20)
+    const left = await (async () => { for await (const n of alloy.stream('count', 1e9, { signal: stop2.signal })); })().catch((e) => e.name)
+    check('a cancelled stream too', left === 'AbortError' && (await alloy.invoke('ended')))
+
+    const got = []
+    const off = alloy.on('tick', (item) => got.push(item.id))
+    await alloy.invoke('ticks', 5000)
+    for (let i = 0; i < 100 && got.length < 5000; i++) await pause(10)
+    check('5000 events, in order', got.length === 5000 && got.every((id, i) => id === i))
+    off()
+    await alloy.invoke('ticks', 5000)
+    check('events that nobody listens to hold up nothing', got.length === 5000)
+
+    const all = Uint8Array.from({ length: 1000 }, (_, i) => i)
+    const back = await alloy.binary('reverse', all)
+    check('every byte value crosses', back.length === 1000 && back.every((b, i) => b === all[999 - i]))
+    check('no bytes', (await alloy.binary('same')).length === 0)
+    check('a binary error rejects', (await alloy.binary('reverse', new Uint8Array(3)).catch((e) => e.message)) === 'three')
+    const large = new Uint8Array(100_000_000)
+    large[99_999_999] = 7
+    const larger = await alloy.binary('same', large)
+    check('100 MB each way', larger.length === large.length && larger[99_999_999] === 7)
+
+    const frame = document.createElement('iframe')
+    frame.sandbox = 'allow-scripts'
+    frame.src = '/frame.html'
+    const told = new Promise((resolve) => addEventListener('message', (e) => resolve(e.data), { once: true }))
+    document.body.append(frame)
+    const hostile = await told
+    check('a frame cannot reach the app', hostile.bridge === 'undefined' && hostile.all.every((x) => x === 'refused'))
+    check('nor by an address', (await fetch('alloy://app/.alloy/guess/1/same', { method: 'POST', body: 'x' })).status === 403)
+
     const slow = alloy.invoke('slow')
     await alloy.invoke('release')
     check('a waiting handler holds up no other', (await slow) === 'released')
@@ -50,6 +121,13 @@
     location.href = 'https://example.com/'
     await new Promise((resolve) => setTimeout(resolve, 300))
     check('the page cannot leave the app', location.href === 'alloy://app/')
-    alloy.invoke('done', lines.join('\n'))
-  })
+    sessionStorage.setItem('lines', JSON.stringify(lines))
+    alloy.invoke('forever').catch(() => {})
+    ;(async () => { for await (const n of alloy.stream('count', 1e9)); })().catch(() => {})
+    await pause(50)
+    location.reload()
+  }
+  // So that a check that never ends is seen: what came before it is reported.
+  setTimeout(() => { check(`in time, after "${lines.at(-1)}"`, false); alloy.invoke('done', lines.join('\n')) }, 20000)
+  addEventListener('load', () => run().catch((e) => { check(`the checks end: ${e}`, false); alloy.invoke('done', lines.join('\n')) }))
 </script>

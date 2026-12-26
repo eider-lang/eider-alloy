@@ -11,6 +11,7 @@
 //! the kind and two pointers.
 
 import core.sys
+import std.bytes
 import alloy.engine
 
 extern "c" fn dlopen(name: str, flags: i32) -> u64
@@ -21,6 +22,9 @@ extern "c" fn bcopy(from: u64, inout to: List[u8])
 extern "c" fn getenv(name: str) -> u64
 extern "c" fn write(to: i32, text: List[u8]) -> i64
 extern "c" fn exit(code: i32)
+extern "c" fn _exit(code: i32)
+extern "c" fn fflush(stream: u64) -> i32
+extern "c" fn getrandom(inout into: List[u8], flags: u32) -> i64
 
 extern "c" fn g_strndup(text: List[u8]) -> u64
 extern "c" fn g_free(memory: u64)
@@ -39,6 +43,10 @@ extern "c" fn g_object_unref(object: u64)
 extern "c" fn g_signal_connect_data(object: u64, signal: str, call: u64, data: u64, free: u64, flags: i32) -> u64
 extern "c" fn g_bytes_new(bytes: List[u8]) -> u64
 extern "c" fn g_bytes_unref(bytes: u64)
+extern "c" fn g_bytes_get_data(bytes: u64, size: u64) -> u64
+extern "c" fn g_bytes_get_size(bytes: u64) -> usize
+extern "c" fn g_get_monotonic_time() -> i64
+extern "c" fn g_input_stream_read_bytes(stream: u64, most: usize, stop: u64, error: u64) -> u64
 extern "c" fn g_memory_input_stream_new_from_bytes(bytes: u64) -> u64
 
 extern "c" fn gtk_init_check(argc: u64, argv: u64) -> i32
@@ -69,6 +77,7 @@ extern "c" fn webkit_script_message_reply_unref(reply: u64)
 extern "c" fn webkit_script_message_reply_return_value(reply: u64, value: u64)
 extern "c" fn webkit_script_message_reply_return_error_message(reply: u64, text: u64)
 extern "c" fn webkit_uri_scheme_request_get_path(request: u64) -> u64
+extern "c" fn webkit_uri_scheme_request_get_http_body(request: u64) -> u64
 extern "c" fn webkit_uri_scheme_request_finish_with_response(request: u64, response: u64)
 extern "c" fn webkit_uri_scheme_response_new(stream: u64, size: i64) -> u64
 extern "c" fn webkit_uri_scheme_response_set_status(response: u64, status: i32, reason: u64)
@@ -84,20 +93,21 @@ extern "c" fn jsc_value_to_string(value: u64) -> u64
 extern "c" fn jsc_context_new() -> u64
 extern "c" fn jsc_value_new_string(context: u64, text: u64) -> u64
 
-const BRIDGE: List[u8] = comptime embed("js/bridge.js")
-
-const CALL: u64 = 1
+const MESSAGE: u64 = 1
 const FILE: u64 = 2
 const CLOSED: u64 = 3
 
-/// The text at `from`, which C ends with a NUL.
-fn text(from: u64) -> List[u8] uses ffi {
+fn copied(from: u64, size: usize) -> List[u8] uses ffi {
     let mut out: List[u8] = List.new()
-    if from == 0 { return out }
-    let size = unsafe { strlen(from) }
     for i in 0..size { out.push(0) }
     unsafe { bcopy(from, inout out) }
     out
+}
+
+/// The text at `from`, which C ends with a NUL.
+fn text(from: u64) -> List[u8] uses ffi {
+    if from == 0 { return List.new() }
+    copied(from, unsafe { strlen(from) })
 }
 
 fn env(name: str) -> List[u8] uses ffi { text(unsafe { getenv(name) }) }
@@ -121,12 +131,14 @@ fn put(queue: u64, kind: u64, first: u64, second: u64) uses ffi {
 
 export fn on_message(manager: u64, value: u64, reply: u64, queue: u64) -> i32 uses ffi {
     let kept = unsafe { webkit_script_message_reply_ref(reply) }
-    put(queue, CALL, kept, unsafe { jsc_value_to_string(value) })
+    put(queue, MESSAGE, kept, unsafe { jsc_value_to_string(value) })
     1
 }
 
 export fn on_request(request: u64, queue: u64) uses ffi {
-    put(queue, FILE, unsafe { g_object_ref(request) }, 0)
+    // Only a POST has a body. It is looked for here, because the request belongs to this thread.
+    let kept = unsafe { g_object_ref(request) }
+    put(queue, FILE, kept, unsafe { webkit_uri_scheme_request_get_http_body(request) })
 }
 
 export fn on_destroy(window: u64, queue: u64) uses ffi { put(queue, CLOSED, 0, 0) }
@@ -212,15 +224,37 @@ fn start(l: Library) -> WebKitGtk uses ffi {
     WebKitGtk(l.gtk4, queue)
 }
 
-/// Where the window begins: the app's own files, or in a development build the dev server that ALLOY_DEV_URL
-/// names. Only `scripts/app.sh --dev` puts the mark `alloy_dev` into a program.
-fn first_page() -> List[u8] uses ffi {
-    if address("alloy_dev") != 0 {
-        let dev = env("ALLOY_DEV_URL")
-        if dev.len() > 0 { return dev }
-    }
-    "alloy://app/".bytes()
+/// Whether the build has put a mark into the program: scripts/app.sh does so for a development build, which may
+/// do what a release must not.
+pub fn marked(name: str) -> bool uses ffi { address(name) != 0 }
+
+/// A variable of the environment, empty without one.
+pub fn variable(name: str) -> List[u8] uses ffi { env(name) }
+
+/// Text that nobody can guess.
+pub fn secret() -> List[u8] uses ffi {
+    let mut raw: List[u8] = List.new()
+    for i in 0..16 { raw.push(0) }
+    let got = unsafe { getrandom(inout raw, 0) }
+    if got != 16 { fail("alloy: the system gives no random numbers".bytes()) }
+    bytes.hex(raw)
 }
+
+/// Prints `text` after what the app has printed so far, and ends the process.
+pub fn print_last(text: List[u8]) uses ffi {
+    let flushed = unsafe { fflush(0) }
+    let written = unsafe { write(1, text) }
+    unsafe { _exit(0) }
+}
+
+/// Ends the process now, without waiting for threads.
+pub fn leave() uses ffi {
+    let flushed = unsafe { fflush(0) }
+    unsafe { _exit(0) }
+}
+
+/// Makes `turn` return, from any thread, once the engine is loaded.
+pub fn wake() uses ffi { unsafe { g_main_context_wakeup(0) } }
 
 fn connect(object: u64, signal: str, name: str, data: u64) uses ffi {
     let call = address(name)
@@ -229,16 +263,15 @@ fn connect(object: u64, signal: str, name: str, data: u64) uses ffi {
 }
 
 impl engine.Engine for WebKitGtk {
-    fn open(self, title: str, width: i32, height: i32) uses ffi {
-        let url = first_page()
+    fn open(self, title: str, width: i32, height: i32, url: List[u8], bridge: List[u8]) uses ffi {
         let view = unsafe { webkit_web_view_new() }
         let manager = unsafe { webkit_web_view_get_user_content_manager(view) }
         connect(manager, "script-message-with-reply-received::alloy", "eider_webkitgtk__on_message", self.queue)
         let registered = unsafe { webkit_user_content_manager_register_script_message_handler_with_reply(manager, "alloy", 0) }
-        let script = unsafe { g_strndup(BRIDGE) }
-        let bridge = unsafe { webkit_user_script_new(script, 1, 0, 0, 0) } // in the top frame, before the page's scripts
-        unsafe { webkit_user_content_manager_add_script(manager, bridge) }
-        unsafe { webkit_user_script_unref(bridge) }
+        let script = unsafe { g_strndup(bridge) }
+        let early = unsafe { webkit_user_script_new(script, 1, 0, 0, 0) } // in the top frame, before the page's scripts
+        unsafe { webkit_user_content_manager_add_script(manager, early) }
+        unsafe { webkit_user_script_unref(early) }
         unsafe { g_free(script) }
         // The origin is never freed: the window asks for it until the program ends.
         connect(view, "decide-policy", "eider_webkitgtk__on_policy", unsafe { g_strndup(engine.origin(url)) })
@@ -273,16 +306,19 @@ impl engine.Engine for WebKitGtk {
         if kind == 0 { return None }
         let first = unsafe { g_queue_pop_head(self.queue) }
         let second = unsafe { g_queue_pop_head(self.queue) }
-        if kind == CALL {
+        if kind == MESSAGE {
             let message = text(second)
             unsafe { g_free(second) }
-            return Some(engine.Call(first, message))
+            return Some(engine.Message(first, message))
         }
-        if kind == FILE { return Some(engine.File(first, text(unsafe { webkit_uri_scheme_request_get_path(first) }))) }
+        if kind == FILE {
+            let path = text(unsafe { webkit_uri_scheme_request_get_path(first) })
+            return Some(engine.Request(first, path, second))
+        }
         Some(engine.Closed)
     }
 
-    fn answer(self, call: u64, answer: Result[List[u8], String]) uses ffi {
+    fn answer(self, call: u64, answer: Result[List[u8], List[u8]]) uses ffi {
         match answer {
             Ok(b) => {
                 let copy = unsafe { g_strndup(b) }
@@ -294,7 +330,7 @@ impl engine.Engine for WebKitGtk {
                 unsafe { g_free(copy) }
             }
             Err(why) => {
-                let copy = unsafe { g_strndup(why.bytes()) }
+                let copy = unsafe { g_strndup(why) }
                 unsafe { webkit_script_message_reply_return_error_message(call, copy) }
                 unsafe { g_free(copy) }
             }
@@ -302,25 +338,42 @@ impl engine.Engine for WebKitGtk {
         unsafe { webkit_script_message_reply_unref(call) }
     }
 
-    fn serve(self, file: u64, status: i32, kind: str, policy: List[u8], body: List[u8]) uses ffi {
-        let bytes = unsafe { g_bytes_new(body) }
-        let stream = unsafe { g_memory_input_stream_new_from_bytes(bytes) }
+    fn serve(self, file: u64, status: i32, kind: str, headers: List[(str, List[u8])], body: List[u8]) uses ffi {
+        let data = unsafe { g_bytes_new(body) }
+        let stream = unsafe { g_memory_input_stream_new_from_bytes(data) }
         let response = unsafe { webkit_uri_scheme_response_new(stream, body.len() as i64) }
         unsafe { webkit_uri_scheme_response_set_status(response, status, 0) }
         unsafe { webkit_uri_scheme_response_set_content_type(response, kind) }
-        let headers = unsafe { soup_message_headers_new(1) } // of a response, which takes them over
-        let value = unsafe { g_strndup(policy) }
-        unsafe { soup_message_headers_append(headers, "Content-Security-Policy", value) }
-        unsafe { g_free(value) }
-        unsafe { webkit_uri_scheme_response_set_http_headers(response, headers) }
+        let all = unsafe { soup_message_headers_new(1) } // of a response, which takes them over
+        for (name, value) in headers {
+            let copy = unsafe { g_strndup(value) }
+            unsafe { soup_message_headers_append(all, name, copy) }
+            unsafe { g_free(copy) }
+        }
+        unsafe { webkit_uri_scheme_response_set_http_headers(response, all) }
         unsafe { webkit_uri_scheme_request_finish_with_response(file, response) }
         unsafe { g_object_unref(response) }
         unsafe { g_object_unref(stream) }
-        unsafe { g_bytes_unref(bytes) }
+        unsafe { g_bytes_unref(data) }
         unsafe { g_object_unref(file) }
     }
 
-    fn wake(self) uses ffi { unsafe { g_main_context_wakeup(0) } }
+    fn read(self, body: u64) -> List[u8] uses ffi {
+        let mut out: List[u8] = List.new()
+        if body == 0 { return out }
+        while true {
+            let data = unsafe { g_input_stream_read_bytes(body, 16777216, 0, 0) }
+            let mut size: usize = 0
+            if data != 0 { size = unsafe { g_bytes_get_size(data) } }
+            if size > 0 { out.extend(copied(unsafe { g_bytes_get_data(data, 0) }, size)) }
+            if data != 0 { unsafe { g_bytes_unref(data) } }
+            if size == 0 { break }
+        }
+        unsafe { g_object_unref(body) }
+        out
+    }
+
+    fn now(self) -> i64 uses ffi { unsafe { g_get_monotonic_time() } }
 }
 
 /// Ends the app, from any thread. Eider has no globals, so the mark is kept beside GLib's own.

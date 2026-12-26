@@ -39,7 +39,7 @@ fn hex(c: u8) -> Option[u8] {
 }
 
 /// `%20` as a space; a `%` that begins no byte stays as it is.
-fn decode(s: List[u8]) -> List[u8] {
+pub fn decode(s: List[u8]) -> List[u8] {
     let mut out: List[u8] = List.new()
     let mut i: usize = 0
     while i < s.len() {

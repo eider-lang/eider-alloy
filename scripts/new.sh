@@ -25,7 +25,7 @@ else
   web=dist
   cp "$here/templates/base/style.css" "$app/src/"
   mkdir "$app/src/alloy"
-  cp "$here/js/alloy.d.ts" "$here/js/helpers/command.ts" "$here/js/helpers/$kind".* "$app/src/alloy/"
+  cp "$here/js/alloy.d.ts" "$here/js/helpers/command.ts" "$here/js/helpers/$kind".* "$here/templates/base/commands.d.ts" "$app/src/alloy/"
   printf 'dist/\nnode_modules/\ntarget/\n' > "$app/.gitignore"
 fi
 package=$(printf '%s' "$name" | tr - _) # Eider allows no - in it

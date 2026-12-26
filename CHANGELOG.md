@@ -13,7 +13,10 @@
   a command's data, error and pending state (`js/helpers`).
 - `scripts/dev.sh` runs an app with its dev server. `scripts/app.sh` runs `npm run build` when the app has a package.json.
 - Development builds (`scripts/app.sh --dev`) that show a dev server, with hot reload.
-- Types for TypeScript: `js/alloy.d.ts`.
+- Typed commands: a handler takes and returns Eider values. The build writes their types as TypeScript (`src/alloy/commands.d.ts`, or
+  `scripts/app.sh --types`). An error is a value too, and `AlloyError.kind` says what went wrong.
+- `app.stream`, `app.event`, `app.binary` and `app.command_with`; `alloy.stream`, `alloy.on`, `alloy.binary` and `signal` in the page.
+- Messages carry a secret, so that a frame cannot call commands. At the end, handlers have two seconds and no longer hold up the app.
 - Rendering engines behind one interface (`engine.ei`). A Linux app runs on WebKitGTK 6.0 (GTK 4) or 4.1 (GTK 3) and
   takes the first that is installed.
 - No C code: the window, the engines and the program's `main` are Eider. Building an app no longer needs GTK's development packages.

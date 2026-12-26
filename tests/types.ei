@@ -1,0 +1,31 @@
+// Eider types as TypeScript.
+import std.serialization
+import alloy.types
+
+@[derive(Serialize, Deserialize, Typed), types.ts(name = "Hit"), serialization(rename_all = "camelCase")]
+type Hit = { title: String, file_size: u64, changed: Option[i64], tags: List[String] }
+
+@[derive(Serialize, Deserialize, Typed)]
+type Query = { text: String, @[serialization(default)] limit: u32, @[serialization(skip)] secret: i64, by: Map[String, bool] }
+
+@[derive(Serialize, Deserialize, Typed), serialization(tag = "kind")]
+type Problem = | NotFound(path: String) | TooMany(count: u32, limit: u32)
+
+@[derive(Serialize, Deserialize, Typed)]
+type Shape = | Dot | Circle(f64)
+
+@[derive(Serialize, Deserialize, Typed), types.ts(name = "Tree")]
+type Tree = { value: i64, children: List[Tree] }
+
+fn main() uses io {
+    let mut d = types.defs()
+    print(types.of[List[Hit]](inout d))
+    print(types.of[Query](inout d))
+    print(types.of[Problem](inout d))
+    print(types.of[Shape](inout d))
+    print(types.of[Option[Tree]](inout d))
+    print(types.of[types.Empty](inout d))
+    for i in 0..d.names.len() { print("{d.names[i]} = {d.bodies[i]}") }
+    print(Tree(9007199254740991, List.new()).fits())
+    print(Tree(1, List[Tree(9007199254740992, List.new())]).fits())
+}
