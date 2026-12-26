@@ -11,6 +11,7 @@ import alloy_tool.dev
 import alloy_tool.doctor
 import alloy_tool.manifest
 import alloy_tool.new
+import alloy_tool.package
 import alloy_tool.run
 
 fn help() -> String {
@@ -22,6 +23,7 @@ fn help() -> String {
         "  alloy dev [directory]               runs it, with hot reload; changes of the Eider code build and start it again",
         "  alloy build [directory]             writes target/<name>; with --dev one that shows ALLOY_DEV_URL",
         "  alloy run [directory]               builds it and runs it",
+        "  alloy package <deb|rpm> [directory] a package for the system, beside the program",
         "  alloy types [directory]             prints its commands as TypeScript",
         "  alloy caps [directory]              which package can reach files, the network, C ..",
         "                 --check                  fails when that is more than alloy.caps says",
@@ -76,6 +78,7 @@ fn main() uses io, fs, net, clock {
     if home.len() == 0 { home = utf8.lossy(fs.dirname(fs.dirname(fs.canonical("/proc/self/exe".bytes()).unwrap_or(List.new())))) }
     let version = strings.trim(fs.read_text("{home}/VERSION".bytes()).unwrap_or(String.from("?")))
     let what = if flags.contains(String.from("--version")) { String.from("version") } else if args.len() == 0 || flags.contains(String.from("--help")) { String.from("help") } else { args[0] }
+    let kind = if what == String.from("package") && args.len() > 1 { args.remove(1) } else { String.from("") }
     let dir = if args.len() > 1 { args[1] } else { String.from(".") }
 
     if what == String.from("help") {
@@ -96,7 +99,7 @@ fn main() uses io, fs, net, clock {
             Err(why) => { fail(json, why) }
         }
     } else {
-        if !List[String.from("types"), String.from("build"), String.from("run"), String.from("dev"), String.from("caps")].contains(what) { fail(json, "no such command: {what}. `alloy --help` has them all") }
+        if !List[String.from("types"), String.from("build"), String.from("run"), String.from("dev"), String.from("caps"), String.from("package")].contains(what) { fail(json, "no such command: {what}. `alloy --help` has them all") }
         let a = match build.find(dir) {
             Ok(a) => a
             Err(why) => {
@@ -104,7 +107,14 @@ fn main() uses io, fs, net, clock {
                 return
             }
         }
-        if what == String.from("types") {
+        if what == String.from("package") {
+            if kind != String.from("deb") && kind != String.from("rpm") { fail(json, String.from("alloy package deb, or alloy package rpm")) }
+            if fs.exists("{a.dir}/alloy.caps".bytes()) { stop_if_grown(a, json) }
+            match package.pack(a, kind) {
+                Ok(file) => { if json { io.outln("{{\"ok\":true,\"package\":{text(file)}}}".bytes()) } else { io.errln("built {file}".bytes()) } }
+                Err(why) => { fail(json, why) }
+            }
+        } else if what == String.from("types") {
             match build.build(a, build.Types) {
                 Ok(t) => { io.out(t.bytes()) }
                 Err(why) => { fail(json, why) }

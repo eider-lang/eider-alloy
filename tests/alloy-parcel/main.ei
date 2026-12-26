@@ -1,0 +1,16 @@
+// Says that its page has loaded, and ends.
+import alloy
+import alloy.types
+
+const WEB: List[u8] = comptime embed_dir("web")
+
+export fn app_main() uses io, threads {
+    let mut app = alloy.app("Parcel", WEB)
+    let version = app.system().version
+    app.command("here", |_: types.Empty| -> Result[types.Empty, String] {
+        print("parcel {version} runs")
+        alloy.quit()
+        Ok(types.Nothing)
+    })
+    app.run()
+}

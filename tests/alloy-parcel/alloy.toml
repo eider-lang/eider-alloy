@@ -1,0 +1,11 @@
+# scripts/package.sh installs this app on fresh systems.
+id = "org.example.alloy_parcel"
+name = "Alloy's parcel"
+description = "Installed, started and removed again"
+icon = "icon.svg"
+categories = "Utility"
+links = "alloy-parcel"
+files = "text/x-parcel"
+license = "Apache-2.0"
+publisher = "Alloy's tests <tests@example.org>"
+homepage = "https://github.com/klxdev/eider-alloy"

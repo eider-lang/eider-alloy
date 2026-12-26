@@ -63,3 +63,48 @@ jobs:
       - run: sh scripts/${{ matrix.run }}
         env:
           ALLOY_NO_WEBKIT_SANDBOX: 1
+  # Packages are made on the oldest system that they are for, because of its glibc, and tried on fresh ones.
+  package:
+    runs-on: ubuntu-24.04
+    container: ubuntu:24.04
+    env:
+      EIDER_VERSION: 0.10.8
+    steps:
+      - name: Install build tools
+        run: apt-get update -qq && apt-get install -y -qq --no-install-recommends git clang lld gcc curl ca-certificates minisign rpm
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Eider
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl -fsSL --retry 5 -o /tmp/install.sh "https://raw.githubusercontent.com/klxdev/eider-lang/v$EIDER_VERSION/install.sh"
+          sh /tmp/install.sh --version "$EIDER_VERSION" --toolchain-version "$EIDER_VERSION"
+          echo "$HOME/.eider/bin" >> "$GITHUB_PATH"
+      - run: sh scripts/package.sh build packages
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages
+          path: |
+            packages/*.deb
+            packages/*.rpm
+          if-no-files-found: error
+  try-package:
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { system: "ubuntu:24.04", kind: deb }
+          - { system: "debian:13", kind: deb }
+          - { system: "fedora:44", kind: rpm }
+    runs-on: ubuntu-24.04
+    container:
+      image: ${{ matrix.system }}
+      options: --init
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages
+          path: packages
+      - run: sh scripts/package.sh try packages/*.${{ matrix.kind }}

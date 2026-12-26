@@ -1,0 +1,195 @@
+//! `alloy package deb` and `rpm`: a package for the system's own package manager, with the entry in the menus, the icon, and the
+//! links and files that open the app. An .rpm needs rpmbuild; a .deb needs nothing of Debian.
+
+import std.bytes
+import std.fs
+import std.proc
+import std.strings
+import std.utf8
+import alloy_tool.build
+import alloy_tool.manifest
+import alloy_tool.run
+
+fn step(argv: List[List[u8]]) -> Result[bool, String] uses io, fs, net {
+    let o = proc.output(argv)?
+    if o.code == 0 { return Ok(true) }
+    let mut said = utf8.lossy(o.out)
+    said.append(utf8.lossy(o.err))
+    Err("{utf8.lossy(argv[0])}: {said}")
+}
+
+/// One line without anything that a control file, a spec or a desktop entry would read as more.
+fn plain(text: String) -> String {
+    let mut out: List[u8] = List.new()
+    for c in text.bytes() { out.push(if c < 32 || c == 92 || c == 37 { 32 } else { c }) }
+    strings.trim(utf8.lossy(out))
+}
+
+/// The name of the package: small letters, digits, + - and dots.
+fn package_name(name: String) -> Result[String, String] {
+    let mut out: List[u8] = List.new()
+    for c in name.bytes() {
+        let small = if c >= 65 && c <= 90 { c + 32 } else if c == 95 { 45 } else { c }
+        if !((small >= 97 && small <= 122) || (small >= 48 && small <= 57) || small == 45 || small == 43 || small == 46) { return Err("{name} cannot be the name of a package") }
+        out.push(small)
+    }
+    if out.len() < 2 || out[0] == 45 || out[0] == 43 || out[0] == 46 { return Err("{name} cannot be the name of a package") }
+    Ok(utf8.lossy(out))
+}
+
+/// The newest glibc that the program asks for: "2.34". It does not start with an older one.
+pub fn glibc(program: List[u8]) -> (u64, u64) {
+    let mut best: (u64, u64) = (2, 17)
+    let mark = "GLIBC_2.".bytes()
+    let mut i: usize = 0
+    while let Some(at) = bytes.find(program, mark, i) {
+        i = at + mark.len()
+        let mut n: u64 = 0
+        let mut digits = 0
+        while i < program.len() && program[i] >= 48 && program[i] <= 57 && digits < 4 {
+            n = n * 10 + (program[i] - 48) as u64
+            digits = digits + 1
+            i = i + 1
+        }
+        if n > best.1 { best = (2, n) }
+    }
+    best
+}
+
+/// A menu entry by freedesktop.org's rules.
+pub fn entry(about: manifest.Manifest, command: String) -> String {
+    let mut out = String.from("[Desktop Entry]\nType=Application\n")
+    out.append("Name={plain(about.name)}\n")
+    if about.description.len() > 0 { out.append("Comment={plain(about.description)}\n") }
+    let opens = about.links.len() > 0 || about.files.len() > 0
+    let rest = if opens { " %U" } else { "" }
+    out.append("Exec={command}{rest}\nIcon={about.id}\nTerminal=false\nStartupWMClass={about.id}\n")
+    let mut kinds = String.from("")
+    for f in strings.fields(about.files) { kinds.append("{f};") }
+    for l in strings.fields(about.links) { kinds.append("x-scheme-handler/{l};") }
+    if kinds.len() > 0 { out.append("MimeType={kinds}\n") }
+    let mut groups = String.from("")
+    for c in strings.fields(about.categories) { groups.append("{c};") }
+    if groups.len() > 0 { out.append("Categories={groups}\n") }
+    out
+}
+
+/// Where the icon goes: PNGs by their size, which stands at a fixed place in the file.
+fn icon_place(name: String, data: List[u8]) -> Result[String, String] {
+    if strings.ends_with(name, ".svg") { return Ok(String.from("scalable/apps/")) }
+    if data.len() < 24 || !bytes.starts_with(data, List[137 as u8, 80, 78, 71]) { return Err("{name} is neither a PNG nor an SVG") }
+    let w = data[18] as i32 * 256 + data[19] as i32
+    let h = data[22] as i32 * 256 + data[23] as i32
+    if w != h || w < 16 { return Err("{name} is {w}x{h}: an icon is square") }
+    Ok("{w}x{h}/apps/")
+}
+
+/// Everything that is installed, below `root`.
+fn stage(a: build.App, root: String) -> Result[bool, String] uses io, fs, net {
+    let gone = fs.remove_all(root.bytes())
+    for d in List["usr/bin", "usr/share/applications"] { let made = fs.mkdir_all("{root}/{d}".bytes())? }
+    let to = "{root}/usr/bin/{a.name}"
+    if run.has("strip") {
+        let stripped = step(List["strip".bytes(), "-o".bytes(), to.bytes(), a.program.bytes()])?
+    } else {
+        let copied = step(List["cp".bytes(), a.program.bytes(), to.bytes()])?
+    }
+    let mode = fs.chmod(to.bytes(), 493)?
+    let wrote = fs.write_text("{root}/usr/share/applications/{a.about.id}.desktop".bytes(), entry(a.about, "/usr/bin/{a.name}"))?
+    if a.about.icon.len() > 0 {
+        let data = fs.read("{a.dir}/{a.about.icon}".bytes())?
+        let place = icon_place(a.about.icon, data)?
+        let dir = "{root}/usr/share/icons/hicolor/{place}"
+        let made = fs.mkdir_all(dir.bytes())?
+        let end = if strings.ends_with(a.about.icon, ".svg") { "svg" } else { "png" }
+        let put = fs.write("{dir}{a.about.id}.{end}".bytes(), data)?
+    }
+    Ok(true)
+}
+
+fn padded(text: str, to: usize) -> String {
+    let mut out = String.from(text)
+    while out.len() < to { out.push_str(" ") }
+    out
+}
+
+/// One file of an `ar` archive.
+fn member(inout out: List[u8], name: str, data: List[u8]) {
+    let mut head = padded(name, 16)
+    head.push_str("0           0     0     100644  ")
+    let size = "{data.len()}"
+    head.append(size)
+    for i in size.len()..10 { head.push_str(" ") }
+    out.extend(head.bytes())
+    out.extend(List[96 as u8, 10])
+    out.extend(data)
+    if data.len() % 2 == 1 { out.push(10) }
+}
+
+fn packed(dir: String, to: String) -> Result[List[u8], String] uses io, fs, net {
+    let done = step(List["tar".bytes(), "--owner=0".bytes(), "--group=0".bytes(), "--sort=name".bytes(), "--mode=u=rwX,go=rX".bytes(), "-C".bytes(), dir.bytes(), "-czf".bytes(), to.bytes(), ".".bytes()])?
+    fs.read(to.bytes())
+}
+
+fn machine() -> String uses io, fs, net { strings.trim(run.said(run.words(List["uname", "-m"])).unwrap_or(String.from("x86_64"))) }
+
+fn deb(a: build.App, name: String) -> Result[String, String] uses io, fs, net {
+    let about = a.about
+    if about.publisher.len() == 0 { return Err(String.from("a .deb names who made it: publisher = \"Ada Lovelace <ada@example.org>\" in alloy.toml")) }
+    let root = "{a.out}/package"
+    let ready = stage(a, root)?
+    let m = machine()
+    let arch = if m == String.from("aarch64") { "arm64" } else { "amd64" }
+    let (major, minor) = glibc(fs.read(a.program.bytes())?)
+    let size = (fs.stat("{root}/usr/bin/{a.name}".bytes())?.size + 1023) / 1024
+    let control = "{a.out}/control"
+    let gone = fs.remove_all(control.bytes())
+    let made = fs.mkdir_all(control.bytes())?
+    let mut text = "Package: {name}\nVersion: {about.version}\nArchitecture: {arch}\nMaintainer: {plain(about.publisher)}\nInstalled-Size: {size}\nSection: misc\nPriority: optional\n"
+    text.append("Depends: libc6 (>= {major}.{minor}), libwebkitgtk-6.0-4 | libwebkit2gtk-4.1-0\n")
+    if about.homepage.len() > 0 { text.append("Homepage: {plain(about.homepage)}\n") }
+    let line = if about.description.len() > 0 { plain(about.description) } else { plain(about.name) }
+    text.append("Description: {line}\n")
+    let wrote = fs.write_text("{control}/control".bytes(), text)?
+    let mut out = "!<arch>\n".bytes()
+    member(inout out, "debian-binary", "2.0\n".bytes())
+    member(inout out, "control.tar.gz", packed(control, "{a.out}/control.tar.gz")?)
+    member(inout out, "data.tar.gz", packed(root, "{a.out}/data.tar.gz")?)
+    let to = "{fs_dir(a.program)}/{name}_{about.version}_{arch}.deb"
+    let put = fs.write(to.bytes(), out)?
+    Ok(to)
+}
+
+fn fs_dir(path: String) -> String { utf8.lossy(fs.dirname(path.bytes())) }
+
+fn rpm(a: build.App, name: String) -> Result[String, String] uses io, fs, net {
+    if !run.has("rpmbuild") { return Err(String.from("an .rpm needs rpmbuild: dnf install rpm-build")) }
+    let about = a.about
+    if about.license.len() == 0 { return Err(String.from("an .rpm names its license: license = \"Apache-2.0\" in alloy.toml")) }
+    let root = "{a.out}/package"
+    let ready = stage(a, root)?
+    let m = machine()
+    let version = strings.replace(about.version, "-", "~") // an early version is older than the final one
+    let line = if about.description.len() > 0 { plain(about.description) } else { plain(about.name) }
+    let mut text = "Name: {name}\nVersion: {version}\nRelease: 1\nSummary: {line}\nLicense: {plain(about.license)}\n"
+    if about.homepage.len() > 0 { text.append("URL: {plain(about.homepage)}\n") }
+    if about.publisher.len() > 0 { text.append("Packager: {plain(about.publisher)}\n") }
+    text.push_str("Requires: (webkitgtk6.0 or webkit2gtk4.1)\n%global _build_id_links none\n%global debug_package %{{nil}}\n%global __os_install_post %{{nil}}\n")
+    text.append("%description\n{line}\n%install\ncp -a \"{root}/.\" \"%{{buildroot}}/\"\n%files\n%defattr(-,root,root)\n/usr/bin/{a.name}\n/usr/share/applications/{about.id}.desktop\n")
+    if about.icon.len() > 0 { text.append("/usr/share/icons/hicolor/*/apps/{about.id}.*\n") }
+    let spec = "{a.out}/{name}.spec"
+    let wrote = fs.write_text(spec.bytes(), text)?
+    let to = fs_dir(a.program)
+    let file = "{name}-{about.version}.{m}.rpm"
+    let built = step(List["rpmbuild".bytes(), "-bb".bytes(), "--quiet".bytes(), "--define".bytes(), "_topdir {a.out}/rpm".bytes(), "--define".bytes(), "_rpmdir {to}".bytes(), "--define".bytes(), "_rpmfilename {file}".bytes(), spec.bytes()])?
+    Ok("{to}/{file}")
+}
+
+/// Builds the app and packs it; the file that came of it.
+pub fn pack(a: build.App, kind: String) -> Result[String, String] uses io, fs, net {
+    if a.about.id.len() == 0 { return Err(String.from("a package needs the app's id in alloy.toml: id = \"org.example.notes\"")) }
+    let name = package_name(a.name)?
+    let built = build.build(a, build.Release)?
+    if kind == String.from("deb") { return deb(a, name) }
+    rpm(a, name)
+}
