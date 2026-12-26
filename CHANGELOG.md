@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.10.0 (2026-12-26)
+
+The first release, for Linux: typed commands, windows, and pages from any web framework.
 
 - A prototype for Linux: one window, commands that the page calls with `alloy.invoke`, handlers off
   the UI thread, and an example that is a single file.
