@@ -50,6 +50,7 @@ pub type Note =
     | Overdue(key: u64)
     | Reported(kind: str, place: String, text: String)   // alloy.report
     | Done(key: u64)
+    | Traced(trace: Trace)
     | Open(options: engine.Options)
     | Do(window: String, change: engine.Change)
     | Close(window: String)
@@ -77,7 +78,10 @@ impl Heard {
 
 pub fn heard(text: List[u8], windows: usize, credits: Chan[bool]) -> Heard { Heard(text, atomic.new(windows as i64), credits) }
 
-type Job = { key: u64, name: List[u8], input: List[u8], to: u64, call: command.Call }
+/// What became of a call. Times in microseconds: `waited` for a task, `ran` in the handler.
+pub type Trace = { window: String, kind: str, name: List[u8], waited: i64, ran: i64, took: usize, gave: usize, ok: bool }
+
+type Job = { key: u64, name: List[u8], input: List[u8], to: u64, call: command.Call, came: i64 }
 
 type Stream = { key: u64, call: command.Call, credits: Chan[bool], items: List[List[u8]], ended: bool, why: Option[List[u8]], asked: Option[u64] }
 
@@ -107,13 +111,14 @@ pub type Session = {
     events: List[Heard],
     listening: bool,
     asked: Option[u64],
+    clock: Option[fn() -> i64],   // with one, each call is traced
 }
 
 /// The page of a window that is yet to open. `number` is no other session's, below 65536. `wake` is called after a task
 /// has sent a note.
 pub fn new(api: command.Api, name: String, number: u64, secret: List[u8], notes: Chan[Note], wake: fn()) -> Session {
     let first = number * 65536
-    Session(0, name, true, false, false, false, false, 0, List.new(), 0, Chan.new(), first, api, secret, notes, wake, first, Map.new(), Map.new(), List.new(), List.new(), List.new(), false, None)
+    Session(0, name, true, false, false, false, false, 0, List.new(), 0, Chan.new(), first, api, secret, notes, wake, first, Map.new(), Map.new(), List.new(), List.new(), List.new(), false, None, None)
 }
 
 /// Which session a note is for: its `number`.
@@ -131,6 +136,20 @@ fn parts(text: List[u8]) -> Option[(u64, List[u8], List[u8])] {
     let b = bytes.find_byte(text, 10, a + 1)?
     let id = bytes.parse_u64(bytes.slice(text, 0, a))?
     Some((id, bytes.slice(text, a + 1, b), bytes.slice(text, b + 1, text.len())))
+}
+
+fn now(clock: Option[fn() -> i64]) -> i64 {
+    match clock {
+        Some(read) => read()
+        None => 0
+    }
+}
+
+fn traced(window: String, kind: str, name: List[u8], waited: i64, ran: i64, took: usize, answer: Result[List[u8], List[u8]]) -> Trace {
+    match answer {
+        Ok(b) => Trace(window, kind, name, waited, ran, took, b.len(), true)
+        Err(b) => Trace(window, kind, name, waited, ran, took, b.len(), false)
+    }
 }
 
 fn joined(items: List[List[u8]]) -> List[u8] {
@@ -187,7 +206,7 @@ impl Session {
                 Some((id, name, input)) => {
                     let key = self.key(id)
                     if kind == 99 { // c
-                        let job = Job(key, name, input, reply, command.call(self.name))
+                        let job = Job(key, name, input, reply, command.call(self.name), now(self.clock))
                         if self.tasks.len() < RUNNING {
                             self.start(job)
                         } else if self.waiting.len() < WAITING {
@@ -212,10 +231,15 @@ impl Session {
         let api = self.api
         let notes = self.notes
         let wake = self.wake
+        let clock = self.clock
+        let window = self.name
         self.calls.insert(job.key, job.call)
         self.tasks.insert(job.key, spawn(|| -> () {
             let none = |b: List[u8]| -> bool { false }
-            notes.send(Answered(job.key, job.to, api.answer(job.name, command.Once, job.input, job.call, none)))
+            let began = now(clock)
+            let answer = api.answer(job.name, command.Once, job.input, job.call, none)
+            if clock.is_some() { notes.send(Traced(traced(window, "call", job.name, began - job.came, now(clock) - began, job.input.len(), answer))) }
+            notes.send(Answered(job.key, job.to, answer))
             wake()
         }))
     }
@@ -227,6 +251,9 @@ impl Session {
         let wake = self.wake
         let call = command.call(self.name)
         let left = credits()
+        let clock = self.clock
+        let window = self.name
+        let came = now(clock)
         self.streams.push(Stream(key, call, left, List.new(), false, None, None))
         self.tasks.insert(key, spawn(|| -> () {
             let push = |b: List[u8]| -> bool {
@@ -239,7 +266,10 @@ impl Session {
                     None => false
                 }
             }
-            match api.answer(name, command.Many, input, call, push) {
+            let began = now(clock)
+            let answer = api.answer(name, command.Many, input, call, push)
+            if clock.is_some() { notes.send(Traced(traced(window, "stream", name, began - came, now(clock) - began, input.len(), answer))) }
+            match answer {
                 Ok(b) => { notes.send(Ended(key, None)) }
                 Err(why) => { notes.send(Ended(key, Some(why))) }
             }
@@ -264,10 +294,18 @@ impl Session {
         let notes = self.notes
         let wake = self.wake
         let call = command.call(self.name)
+        let clock = self.clock
+        let window = self.name
+        let came = now(clock)
         self.calls.insert(key, call)
         self.tasks.insert(key, spawn(|| -> () {
             let none = |b: List[u8]| -> bool { false }
-            notes.send(Posted(key, request, api.answer(name, command.Raw, ui.read(body), call, none)))
+            let input = ui.read(body)
+            let size = input.len()
+            let began = now(clock)
+            let answer = api.answer(name, command.Raw, input, call, none)
+            if clock.is_some() { notes.send(Traced(traced(window, "binary", name, began - came, now(clock) - began, size, answer))) }
+            notes.send(Posted(key, request, answer))
             wake()
         }))
     }

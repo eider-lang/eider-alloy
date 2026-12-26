@@ -27,6 +27,9 @@ await alloy.invoke('greet', 'Ada') // "Hello, Ada."
 await alloy.invoke('greet', 42)    // does not compile: the types come from the Eider code
 ```
 
+New here? [docs/guide.md](docs/guide.md) goes from nothing to an app that updates itself. Coming from Tauri or Electron, or not sure:
+[docs/compare.md](docs/compare.md), which also says when to choose something else.
+
 ## What works
 
 - A window with a page that is packed into the program. Alloy is written in Eider, without C code of its own. The stripped example is 229 KB and uses the system's WebKitGTK:
@@ -43,6 +46,8 @@ await alloy.invoke('greet', 42)    // does not compile: the types come from the 
 - Notices, the tray, links, one running app, settings, secrets, the theme and more: [docs/system.md](docs/system.md).
 - Packages, signed updates that undo themselves, and reports of crashes: [docs/shipping.md](docs/shipping.md).
 - The `alloy` command: templates, a development mode that follows the Eider code too, and a report of what each package can reach: [docs/tools.md](docs/tools.md).
+- Tests in the real app, `alloy test`, and `ALLOY_TRACE=1`, which shows where a call spends its time: [docs/tools.md](docs/tools.md#tests).
+- Extensions are ordinary Eider packages: [docs/extensions.md](docs/extensions.md).
 - Handlers run beside each other and never on the UI thread, so a slow one freezes nothing.
 - A handler that crashes rejects its call, and the app goes on.
 - The page can call only registered commands, and cannot navigate away from the app. Other windows than the first can call only what they were granted.
@@ -57,7 +62,6 @@ Planned, not built; the reasons and sources are in [docs/research.md](docs/resea
   Still to come: limits while the app runs. Tauri and Electron leave the backend unrestricted.
 - **A pinned engine as an option** that renders the same everywhere, behind the interface that the system's engines use already.
 - **TypeScript backends** on [eider-bao](https://github.com/klxdev/eider-bao), for apps that come from Electron.
-- **Tests of the real app** with one tool on all three systems.
 
 ## Trying it
 

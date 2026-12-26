@@ -1,0 +1,8 @@
+:root { color-scheme: light dark; font: 16px/1.5 system-ui }
+body { margin: 0 auto; max-width: 40rem; padding: 1rem }
+form { display: flex; gap: .5rem }
+input { box-sizing: border-box; font: inherit; padding: .4rem .6rem; width: 100% }
+#search { margin-top: .5rem }
+button { font: inherit }
+ul { list-style: none; padding: 0 }
+li { align-items: center; border-bottom: 1px solid color-mix(in srgb, currentColor 20%, transparent); display: flex; justify-content: space-between; padding: .5rem 0 }

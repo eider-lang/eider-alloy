@@ -1,0 +1,88 @@
+// Notes: the app that docs/guide.md builds. sh scripts/alloy.sh run examples/notes
+import std.serialization
+import std.strings
+import std.sync
+import alloy
+import alloy.dialog
+import alloy.command
+import alloy.scope
+import alloy.types
+import json
+import store
+
+const WEB: List[u8] = comptime embed_dir("web")
+const FILE: str = "notes.json"
+
+@[derive(Serialize, Deserialize, Typed), types.ts(name = "Note")]
+type Note = { id: u32, text: String }
+
+/// The notes in the app's directory, one handler at a time.
+type Notes = { place: scope.Scope, lock: sync.Lock[bool] }
+
+impl Notes {
+    fn all(self) -> Result[List[Note], String] {
+        let there = self.place.list(String.from("")).unwrap_or(List.new())
+        if !there.contains(String.from(FILE)) { return Ok(List.new()) }
+        let r: Result[List[Note], serialization.Error] = json.from_bytes(self.place.read(String.from(FILE))?)
+        match r {
+            Ok(notes) => Ok(notes)
+            Err(why) => Err("{self.place.root}/{FILE} is damaged")
+        }
+    }
+
+    fn keep(self, notes: List[Note]) -> Result[(), String] {
+        self.place.create()?
+        match json.to_bytes(notes) {
+            Ok(b) => self.place.write(String.from(FILE), b)
+            Err(why) => Err(String.from("cannot write the notes"))
+        }
+    }
+
+    fn change(self, f: fn(List[Note]) -> List[Note]) -> Result[(), String] {
+        self.lock.modify(|inout held: bool| -> Result[(), String] { self.keep(f(self.all()?)) })
+    }
+}
+
+export fn app_main() uses threads {
+    let mut app = alloy.app("Notes", WEB)
+    app.id = String.from("org.example.alloy-notes")
+    store.add(inout app)
+
+    let notes = Notes(scope.dir(app.system().dirs().data), sync.lock(false))
+    let windows = app.windows()
+
+    app.command("list", |search: String| -> Result[List[Note], String] {
+        let mut out: List[Note] = List.new()
+        for n in notes.all()? { if strings.contains(n.text, search) { out.push(n) } }
+        Ok(out)
+    })
+    app.command("add", |text: String| -> Result[types.Empty, String] {
+        if text.len() == 0 { return Err(String.from("A note needs some text.")) }
+        notes.change(|old: List[Note]| -> List[Note] {
+            let mut all = old.copy()
+            let mut id: u32 = 1
+            for n in all { if n.id >= id { id = n.id + 1 } }
+            all.push(Note(id, text))
+            all
+        })?
+        Ok(types.Nothing)
+    })
+    app.command("remove", |id: u32| -> Result[types.Empty, String] {
+        notes.change(|old: List[Note]| -> List[Note] {
+            let mut left: List[Note] = List.new()
+            for n in old { if n.id != id { left.push(n) } }
+            left
+        })?
+        Ok(types.Nothing)
+    })
+    app.command_with("export", |none: types.Empty, call: command.Call| -> Result[Option[String], String] {
+        let paths = windows.named(call.window).choose(dialog.save("Export the notes", "notes.txt"))
+        if paths.len() == 0 { return Ok(None) }
+        let mut text = String.from("")
+        for n in notes.all()? { text.append("{n.text}\n") }
+        let (dir, name) = scope.of_file(paths[0])
+        dir.write(name, text.bytes())?
+        Ok(Some(paths[0]))
+    })
+    app.run()
+}

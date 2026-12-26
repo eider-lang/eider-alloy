@@ -1,0 +1,16 @@
+[package]
+name = "notes"
+version = "0.1.0"
+eider = "0.10"
+
+[deps.alloy]
+path = "../.."
+uses = ["ffi", "threads"]
+
+[deps.store]
+path = "../../extensions/store"
+uses = []
+
+[deps.json]
+git = "https://github.com/klxdev/eider-json.git"
+version = "0.10.0"

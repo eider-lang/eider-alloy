@@ -391,6 +391,9 @@ const HIDDEN: str = "/.alloy/"
 /// How long a window waits for its page before it is shown without one.
 const PATIENCE: i64 = 2000
 
+/// Microseconds that the window's own thread may be busy before ALLOY_TRACE says so.
+const BUSY: i64 = 50000
+
 fn drive(app: App, ui: webkitgtk.WebKitGtk) uses threads, ffi {
     let notes = app.link.notes
     let files: Chan[(u64, List[u8], List[u8])] = Chan.new()
@@ -407,13 +410,19 @@ fn drive(app: App, ui: webkitgtk.WebKitGtk) uses threads, ffi {
     })
     let state = app.system().dirs().state
     if report.begin(state) { notes.send(session.Reported("app", String.from(""), String.from("it did not close in order the last time"))) }
-    let mut run = Run(app, List[session.new(app.api, String.from(""), 0, List.new(), notes, webkitgtk.wake)], 0, 0, Map.new(), Map.new(), 0, 0, false)
+    let mut run = Run(app, List[session.new(app.api, String.from(""), 0, List.new(), notes, webkitgtk.wake)], 0, 0, Map.new(), Map.new(), 0, 0, false, false, List.new(), webkitgtk.variable("ALLOY_TRACE").len() > 0)
     run.pages[0].open = false // no window: it has the tasks that belong to none
     run.settle_in(ui)
     run.open(ui, app.window)
     let mut on = true
+    let mut began = webkitgtk.now()
     while on {
+        if run.tracing {
+            let busy = webkitgtk.now() - began
+            if busy > BUSY { clib.say("alloy: the window's own thread was busy for {ms(busy)} ms".bytes()) }
+        }
         ui.turn()
+        began = webkitgtk.now()
         while let Some(e) = ui.event() {
             match e {
                 engine.Message(window, id, text) => {
@@ -490,7 +499,7 @@ fn drive(app: App, ui: webkitgtk.WebKitGtk) uses threads, ffi {
 }
 
 /// The app while it runs, on the main thread.
-type Run = { app: App, pages: List[session.Session], opened: u64, tokens: u64, asked: Map[u64, Chan[dialog.Answer]], clips: Map[u64, Chan[List[u8]]], trays: u64, broke: i64, themed: bool }
+type Run = { app: App, pages: List[session.Session], opened: u64, tokens: u64, asked: Map[u64, Chan[dialog.Answer]], clips: Map[u64, Chan[List[u8]]], trays: u64, broke: i64, themed: bool, testing: bool, answers: List[dialog.Answer], tracing: bool }
 
 fn number(text: List[u8]) -> i32 {
     if text.len() > 0 && text[0] == 45 { return 0 - number(bytes.slice(text, 1, text.len())) }
@@ -543,6 +552,7 @@ impl Run {
         }
         self.opened = self.opened % 65535 + 1
         let mut page = session.new(self.app.for_window(options.name), options.name, self.opened, secret, self.app.link.notes, webkitgtk.wake)
+        if self.tracing { page.clock = Some(webkitgtk.now) }
         let mut wanted = options.copy()
         wanted.files = self.app.files.is_some()
         if options.remember || webkitgtk.marked("alloy_dev") {
@@ -609,6 +619,21 @@ impl Run {
         false
     }
 
+    /// What js/test.js has to say.
+    fn tested(inout self, what: List[u8], text: List[u8]) uses ffi {
+        if what == "line".bytes() { webkitgtk.print(text) }
+        if what == "answer".bytes() {
+            let lines = bytes.split(text, 10)
+            let mut paths: List[String] = List.new()
+            for i in 1..lines.len() { paths.push(utf8.lossy(lines[i])) }
+            self.answers.push(dialog.Answer(number(lines[0]), paths))
+        }
+        if what == "done".bytes() {
+            report.end(self.state())
+            webkitgtk.leave_with(if text == "0".bytes() { 0 } else { 1 })
+        }
+    }
+
     /// What the page wants of its own window.
     fn wanted(inout self, ui: webkitgtk.WebKitGtk, i: usize) uses threads, ffi {
         while self.pages[i].wants.len() > 0 {
@@ -618,8 +643,15 @@ impl Run {
             if what == "ready".bytes() {
                 if !self.pages[i].shown { self.show(ui, i) }
                 updater.up(self.app.desk.program)
+                if webkitgtk.marked("alloy_test") && !self.testing && self.pages[i].name == String.from("main") {
+                    self.testing = true
+                    let text = clib.file(utf8.lossy(webkitgtk.variable("ALLOY_TEST")))
+                    ui.evaluate(window, script_of(text, self.pages[i].secret))
+                }
             } else if what == "fault".bytes() && words.len() == 2 {
                 self.report(report.Report("page", self.pages[i].name, utf8.lossy(assets.decode(words[1]))))
+            } else if what == "test".bytes() && words.len() == 3 && webkitgtk.marked("alloy_test") {
+                self.tested(words[1], assets.decode(words[2]))
             } else if what == "minimize".bytes() {
                 ui.change(window, engine.Minimize)
             } else if what == "maximize".bytes() {
@@ -842,6 +874,7 @@ impl Run {
     /// Something from a task.
     fn note(inout self, ui: webkitgtk.WebKitGtk, n: session.Note) uses threads, ffi {
         match n {
+            session.Traced(t) => { clib.say(traced(t)) }
             session.Found(request, f, header, range) => {
                 let mut head = List[("Content-Security-Policy", header), ("Accept-Ranges", "bytes".bytes())]
                 let size = f.body.len()
@@ -895,6 +928,10 @@ impl Run {
                 let parent = match self.named(name) {
                     Some(i) => self.pages[i].window
                     None => 0
+                }
+                if self.testing { // nobody is there
+                    to.send(if self.answers.len() > 0 { self.answers.remove(0) } else { dialog.Answer(-1, List.new()) })
+                    return
                 }
                 self.tokens = self.tokens + 1
                 self.asked.insert(self.tokens, to)
@@ -964,6 +1001,35 @@ pub fn quit() uses ffi { webkitgtk.quit() }
 pub fn restart() uses ffi {
     webkitgtk.then()
     webkitgtk.quit()
+}
+
+/// Milliseconds, with one decimal.
+fn ms(us: i64) -> String {
+    let tenths = us / 100
+    "{tenths / 10}.{tenths % 10}"
+}
+
+fn traced(t: session.Trace) -> List[u8] {
+    let window = if t.window == String.from("main") { String.from("") } else { " from {t.window}" }
+    let end = if t.ok { "" } else { ", an error" }
+    let wait = if t.waited >= 1000 { " after {ms(t.waited)} ms of waiting" } else { String.from("") }
+    "alloy: {t.kind} {utf8.lossy(t.name)}{window}: {ms(t.ran)} ms{wait}, {t.took} bytes in, {t.gave} out{end}".bytes()
+}
+
+/// The script that runs a file of tests: `file` is its name, js/test.js up to its last line, which is a brace, and the tests.
+fn script_of(file: List[u8], secret: List[u8]) -> List[u8] {
+    let first = bytes.find_byte(file, 10, 0).unwrap_or(0)
+    let end = bytes.find(file, "\n}}\n".bytes(), first).unwrap_or(first) + 2
+    let mut out = "(".bytes()
+    out.extend(bytes.slice(file, first + 1, end))
+    out.extend(")('".bytes())
+    out.extend(secret)
+    out.extend("', ".bytes())
+    out.extend(command.encode(utf8.lossy(bytes.slice(file, 0, first))).unwrap_or("''".bytes()))
+    out.extend(", async (test) => {{".bytes())
+    out.extend(bytes.slice(file, end, file.len()))
+    out.extend("\n}}); 0".bytes())
+    out
 }
 
 /// `<width> <height> <1 if maximized> <name>`

@@ -7,6 +7,7 @@ import std.strings
 import std.utf8
 import alloy_tool.build
 import alloy_tool.caps
+import alloy_tool.check
 import alloy_tool.dev
 import alloy_tool.doctor
 import alloy_tool.manifest
@@ -24,6 +25,7 @@ fn help() -> String {
         "  alloy dev [directory]               runs it, with hot reload; changes of the Eider code build and start it again",
         "  alloy build [directory]             writes target/<name>; with --dev one that shows ALLOY_DEV_URL",
         "  alloy run [directory]               builds it and runs it",
+        "  alloy test [directory]              runs tests/*.test.js in the page of the app",
         "  alloy package <deb|rpm> [directory] a package for the system, beside the program",
         "  alloy key <file>                    makes a key that signs updates, and prints its public half for app.updates",
         "  alloy release <site> [directory]    writes the app's version into the files of a web server, for app.updates.",
@@ -109,7 +111,7 @@ fn main() uses io, fs, net, clock {
             Err(why) => { fail(json, why) }
         }
     } else {
-        if !List[String.from("types"), String.from("build"), String.from("run"), String.from("dev"), String.from("caps"), String.from("package"), String.from("release")].contains(what) { fail(json, "no such command: {what}. `alloy --help` has them all") }
+        if !List[String.from("types"), String.from("build"), String.from("run"), String.from("dev"), String.from("caps"), String.from("package"), String.from("release"), String.from("test")].contains(what) { fail(json, "no such command: {what}. `alloy --help` has them all") }
         let a = match build.find(dir) {
             Ok(a) => a
             Err(why) => {
@@ -117,7 +119,12 @@ fn main() uses io, fs, net, clock {
                 return
             }
         }
-        if what == String.from("release") {
+        if what == String.from("test") {
+            match check.run_all(a, home) {
+                Ok(good) => { if !good { env.exit(1) } }
+                Err(why) => { fail(json, why) }
+            }
+        } else if what == String.from("release") {
             if kind.len() == 0 { fail(json, String.from("alloy release <site> [directory]")) }
             if fs.exists("{a.dir}/alloy.caps".bytes()) { stop_if_grown(a, json) }
             let or = |a: String, b: str| -> String { if a.len() > 0 { a } else { String.from(b) } }

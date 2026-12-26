@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.10.6 (2026-12-26)
+
+Tests, tracing, extensions and a guide.
+
+- `alloy test` runs an app's own tests in its real window, and answers its dialogs. New apps have a first one. Other builds have no way to run them.
+- `ALLOY_TRACE=1` prints each call, how long it waited and ran, and says when the window's own thread was busy.
+- Extensions are ordinary packages (docs/extensions.md); `extensions/store` keeps texts for the page.
+- docs/guide.md, with the app it builds in `examples/notes`, and docs/compare.md for those who come from Tauri or Electron.
+- `scope.of_file`, for a file that the user has chosen, and `create` for a scope's directory.
+
 ## 0.10.5 (2026-12-26)
 
 Shipping an app, on Linux (docs/shipping.md).

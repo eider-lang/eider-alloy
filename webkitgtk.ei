@@ -298,6 +298,9 @@ pub fn about() -> List[String] uses ffi {
     out
 }
 
+/// Microseconds since some start.
+pub fn now() -> i64 uses ffi { unsafe { g_get_monotonic_time() } }
+
 /// A variable of the environment, empty without one.
 pub fn variable(name: str) -> List[u8] uses ffi { clib.env(name) }
 
@@ -315,6 +318,18 @@ pub fn print_last(text: List[u8]) uses ffi {
     let flushed = unsafe { fflush(0) }
     let written = unsafe { write(1, text) }
     unsafe { _exit(0) }
+}
+
+/// A line on the standard output, at once.
+pub fn print(line: List[u8]) uses ffi {
+    let mut out = line.copy()
+    out.push(10)
+    let written = unsafe { write(1, out) }
+}
+
+pub fn leave_with(code: i32) uses ffi {
+    let flushed = unsafe { fflush(0) }
+    unsafe { _exit(code) }
 }
 
 /// A line on the standard error.

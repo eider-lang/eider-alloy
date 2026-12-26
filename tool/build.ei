@@ -170,7 +170,7 @@ fn packages(a: App) -> Result[bool, String] uses io, fs, net {
     Ok(true)
 }
 
-pub type What = | Release | Dev | Types
+pub type What = | Release | Dev | Types | Test
 
 /// Builds the app; the text is that of its types when only they are wanted.
 pub fn build(a: App, what: What) -> Result[String, String] uses io, fs, net {
@@ -188,9 +188,13 @@ pub fn build(a: App, what: What) -> Result[String, String] uses io, fs, net {
         // Only when they are others, or the dev server loads the page again.
         if fs.read_text("{to}/commands.d.ts".bytes()).unwrap_or(String.from("")) != text { let wrote = fs.write_text("{to}/commands.d.ts".bytes(), text)? }
     }
-    if npm && what == Release {
+    if npm && (what == Release || what == Test) {
         let done = step(words(a.about.build), a.dir, "{a.out}/page.log")?
         let again = compile(a, what)?
+    }
+    if what == Test {
+        let linked = link(a, "{a.out}/test", "alloy_test")?
+        return Ok(String.from(""))
     }
     let linked = link(a, a.program, if what == Dev { "alloy_dev" } else { "" })?
     Ok(String.from(""))

@@ -1,0 +1,70 @@
+//! store: an extension of Alloy that keeps small texts for the page, by key, in a file of the app. `store.add(inout app)`, after `app.id`
+//! is set, gives the page:
+//!
+//! ```ts
+//! await alloy.invoke('store.set', { key: 'draft', value: 'Milk' }) // null removes it
+//! await alloy.invoke('store.get', 'draft')                         // 'Milk', or null
+//! alloy.listen('store.changed', ({ key, value }) => { .. })        // in every window that may
+//! ```
+//!
+//! Like all commands, those are for the window "main" until the app grants them to another.
+
+import std.serialization
+import std.sync
+import alloy
+import alloy.scope
+import alloy.types
+import json
+
+const FILE: str = "store.json"
+
+@[derive(Serialize, Deserialize, Typed), types.ts(name = "StoreEntry")]
+pub type Entry = { key: String, value: Option[String] }
+
+pub fn add(inout app: alloy.App) {
+    let system = app.system()
+    let changed: alloy.Event[Entry] = app.event("store.changed")
+    let all: sync.Lock[Option[Map[String, String]]] = sync.lock(None) // read from the file at the first call
+    app.command("store.get", |key: String| -> Result[Option[String], String] {
+        let place = scope.dir(system.dirs().config)
+        all.modify(|inout m: Option[Map[String, String]]| -> Result[Option[String], String] {
+            let now = known(m, place)?
+            let out = now.get(key)
+            m = Some(now)
+            Ok(out)
+        })
+    })
+    app.command("store.set", |e: Entry| -> Result[types.Empty, String] {
+        let place = scope.dir(system.dirs().config)
+        all.modify(|inout m: Option[Map[String, String]]| -> Result[(), String] {
+            let mut now = known(m, place)?
+            match e.value {
+                Some(v) => { now.insert(e.key, v) }
+                None => { now.remove(e.key) }
+            }
+            match json.to_bytes(now) {
+                Ok(b) => {
+                    place.create()?
+                    place.write(String.from(FILE), b)?
+                }
+                Err(why) => { return Err(String.from("cannot write the store")) }
+            }
+            m = Some(now)
+            Ok(())
+        })?
+        let heard = changed.emit(e)
+        Ok(types.Nothing)
+    })
+}
+
+/// What is stored: `m`, or what the file has. A file that cannot be read is an error, so that `set` does not write over it.
+fn known(m: Option[Map[String, String]], place: scope.Scope) -> Result[Map[String, String], String] {
+    if let Some(all) = m { return Ok(all) }
+    let there = place.list(String.from("")).unwrap_or(List.new())
+    if !there.contains(String.from(FILE)) { return Ok(Map.new()) }
+    let r: Result[Map[String, String], serialization.Error] = json.from_bytes(place.read(String.from(FILE))?)
+    match r {
+        Ok(all) => Ok(all)
+        Err(why) => Err("{place.root}/{FILE} is damaged")
+    }
+}

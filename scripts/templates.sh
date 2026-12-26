@@ -23,6 +23,7 @@ start() { "$@" & jobs="$jobs $!"; count=$((count + 1)); [ $count -lt "${ALLOY_JO
 make() { # an app from the template, with the checks added to its page and the command `done` to its core
   app=$T/new-$1
   sh "$here/scripts/alloy.sh" new "$1" "$app" || return 1
+  sh "$here/scripts/alloy.sh" test "$app" || return 1
   sed 's/uses threads/uses io, threads/; s/^    app.run()$/    app.command("done", |report: String| -> Result[String, String] {\n        print(report)\n        alloy.quit()\n        Ok(report)\n    })\n    app.run()\n    print("ended")/' "$app/main.ei" > "$T/$1.ei" && cat "$T/$1.ei" > "$app/main.ei"
   if [ "$1" = html ]; then page=$app/web; at=/check.js; cp "$here/tests/templates/check.js" "$page/"
   else page=$app; at=/src/check.js; cp "$here/tests/templates/check.js" "$app/src/"; fi

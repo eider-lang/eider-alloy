@@ -31,6 +31,8 @@ pub fn create(home: String, version: String, released: bool, kind: String, dir: 
     let base = "{home}/templates/base"
     let made = fs.mkdir_all(app.bytes())?
     let copied = fs.copy_all("{home}/templates/{kind}".bytes(), app.bytes(), List.new())?
+    let tests = fs.mkdir_all("{app}/tests".bytes())?
+    copy("{base}/tests/app.test.js", "{app}/tests/app.test.js")?
     for f in List["eider.toml", "main.ei", "alloy.toml"] { copy("{base}/{f}", "{app}/{f}")? }
     let plain = kind == String.from("html")
     if plain {

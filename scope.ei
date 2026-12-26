@@ -39,9 +39,26 @@ pub type Scope = { root: String }
 /// The files below `path`, which the app chooses and not a page.
 pub fn dir(path: String) -> Scope { Scope(path) }
 
+/// The directory of the file `path`, which the user has chosen in a dialog, and the file's name in it.
+pub fn of_file(path: String) -> (Scope, String) {
+    let b = path.bytes()
+    let mut cut: usize = 0
+    for i in 0..b.len() { if b[i] == 47 { cut = i } }
+    let above = if cut == 0 { String.from("/") } else { utf8.lossy(bytes.slice(b, 0, cut)) }
+    (Scope(above), utf8.lossy(bytes.slice(b, cut + 1, b.len())))
+}
+
 pub fn close_it(file: i32) uses ffi { let done = unsafe { close(file) } }
 
 impl Scope {
+    /// Makes the root and what is above it, for this user alone, if it is not there.
+    fn create(self) -> Result[(), String] uses ffi {
+        let at = unsafe { g_strndup(self.root.bytes()) }
+        let made = unsafe { g_mkdir_with_parents(at, 448) }
+        unsafe { g_free(at) }
+        if made == 0 { Ok(()) } else { Err("cannot make {self.root}") }
+    }
+
     /// Opens `name` below the root: 0 for reading.
     fn open(self, name: String, flags: i32) -> Result[i32, String] uses ffi {
         let refused: Result[i32, String] = Err("cannot open {name}")
