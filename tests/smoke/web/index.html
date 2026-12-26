@@ -150,6 +150,54 @@
     }
     await becomes('and closes', (s) => s === null)
 
+    await alloy.invoke('copy', 'é copied')
+    const text = (kind) => alloy.invoke('copied', kind).then((b) => b && new TextDecoder().decode(new Uint8Array(b)))
+    check('the clipboard gives text', (await text('text/plain')) === 'é copied')
+    check('and HTML', (await text('text/html')) === '<b>é copied</b>')
+    check('and an image', same(await alloy.invoke('copied', 'image/png'), [0, 255, 10, 0]))
+    check('and nothing of a kind it has not', (await text('application/x-nothing')) === null)
+    await alloy.invoke('menu', 'off')
+    await alloy.invoke('menu', 'on')
+    if (desktop) {
+      const act = (what) => alloy.invoke('do', what).then((did) => did.trim())
+      const field = document.body.appendChild(document.createElement('input'))
+      field.value = 'typed'
+      await act('open')
+      check('a shortcut of the menu', (await alloy.invoke('heard')) === 'menu open in main')
+      const from = await act('place')
+      const chosen = alloy.invoke('choose', from)
+      await act('pick')
+      check(`a file is chosen: ${JSON.stringify(await chosen)}`, same(await chosen, [`${from}/one.txt`]))
+      const none = alloy.invoke('choose', from)
+      await act('escape')
+      check('or none', same(await none, []))
+      const saved = alloy.invoke('save', from)
+      await act('enter')
+      check(`a name to save under: ${JSON.stringify(await saved)}`, same(await saved, [`${from}/new.txt`]))
+      const answer = alloy.invoke('ask')
+      await act('enter2')
+      check('a question: Enter is the last button', (await answer) === 1)
+      const away = alloy.invoke('ask')
+      await act('escape2')
+      check('or it is closed', (await away) === -1)
+      field.focus()
+      await act('paste')
+      check(`the shortcut pastes: ${field.value}`, field.value.includes('é copied'))
+      field.remove()
+      check('another program gets the text', (await act('paste-elsewhere')) === 'é copied')
+      await act('copy-elsewhere')
+      check('and gives it', (await text('text/plain')) === 'from elsewhere')
+      await act('drop')
+      const dropped = await alloy.invoke('heard')
+      check(`a dropped file comes with its path: ${dropped}`, dropped === `file ${from}/one.txt`)
+      await act('point')
+      await alloy.invoke('menu', 'popup')
+      await act('first')
+      check('a menu at the pointer', (await alloy.invoke('heard')) === 'menu here in main')
+    } else {
+      await alloy.invoke('menu', 'popup')
+    }
+
     const slow = alloy.invoke('slow')
     await alloy.invoke('release')
     check('a waiting handler holds up no other', (await slow) === 'released')
@@ -191,6 +239,6 @@
     location.reload()
   }
   // So that a check that never ends is seen: what came before it is reported.
-  setTimeout(() => { check(`in time, after "${lines.at(-1)}"`, false); alloy.invoke('done', lines.join('\n')) }, 20000)
+  setTimeout(() => { check(`in time, after "${lines.at(-1)}"`, false); alloy.invoke('done', lines.join('\n')) }, 60000)
   addEventListener('load', () => run().catch((e) => { check(`the checks end: ${e}`, false); alloy.invoke('done', lines.join('\n')) }))
 </script>

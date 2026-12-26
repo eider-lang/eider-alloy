@@ -27,6 +27,21 @@ user() {
         xdotool mousemove $((x0 + 200)) $((y0 + 20)) sleep 0.2 mousedown 1 sleep 0.2 mousemove_relative 30 20 sleep 0.2 mousemove_relative 30 20 sleep 0.2 mouseup 1 sleep 0.3
         set -- "$1" $(place)
         [ "$2 $3" = "$((x0 + 60)) $((y0 + 40))" ] && did="moved" || did="from $x0 $y0 to $2 $3" ;;
+      place) mkdir "$1/files"; echo one > "$1/files/one.txt"; echo two > "$1/files/two.dat"; did=$1/files ;;
+      open) xdotool key shift sleep 0.5 key ctrl+o ;;
+      pick) xdotool sleep 2 key Down sleep 0.3 key Return ;;
+      enter*) xdotool sleep 1.5 key Return ;;
+      escape*) xdotool sleep 1.5 key Escape ;;
+      paste) xdotool sleep 0.3 key ctrl+a sleep 0.1 key ctrl+v sleep 0.3 ;;
+      paste-elsewhere) did=$(timeout 3 xclip -selection clipboard -o -t UTF8_STRING) ;;
+      copy-elsewhere) printf 'from elsewhere' | xclip -selection clipboard -i ;;
+      drop)
+        python3 "$here/tests/smoke/drag.py" "$1/files/one.txt" & sleep 1.5
+        xdotool mousemove 980 720 sleep 0.2 mousedown 1 sleep 0.2
+        for i in 1 2 3 4 5 6 7 8 9 10; do xdotool mousemove $((980 - i * 60)) $((720 - i * 32)) sleep 0.08; done
+        xdotool sleep 0.4 mouseup 1 sleep 0.3 ;;
+      point) xdotool mousemove 300 300 sleep 0.2 mousemove_relative 5 5 sleep 0.2 ;;
+      first) xdotool sleep 0.7 mousemove_relative 30 20 sleep 0.3 click 1 ;;
       # The first key makes the window manager look at the keyboard anew, and is lost to it.
       close*) xdotool key shift sleep 0.5 windowactivate "$w" sleep 0.5 key alt+F4 sleep 0.2 ;;
     esac
@@ -50,7 +65,7 @@ in_window() {
       export ALLOY_TEST_DESKTOP="$d/did"
     fi
     HOME=$d/home ALLOY_CONSOLE=1 ALLOY_ENGINE=$3 ALLOY_ENGINE_LOG=1 DISPLAY=:$(cat "$d/display") GDK_BACKEND=x11 XDG_RUNTIME_DIR=$d \
-      timeout 40 dbus-run-session -- sh -c '[ -z "$ALLOY_WM" ] || { $ALLOY_WM > "$XDG_RUNTIME_DIR/wm.log" 2>&1 & sleep 2; }; "$0"; code=$?; kill $! 2>/dev/null; exit $code' "$2" > "$d/out" 2> "$d/err"
+      timeout 80 dbus-run-session -- sh -c '[ -z "$ALLOY_WM" ] || { $ALLOY_WM > "$XDG_RUNTIME_DIR/wm.log" 2>&1 & sleep 2; }; "$0"; code=$?; kill $! 2>/dev/null; exit $code' "$2" > "$d/out" 2> "$d/err"
     code=$?
   else
     cp "$d/xvfb.log" "$d/err"; : > "$d/out"; code=2

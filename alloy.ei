@@ -17,9 +17,12 @@
 import std.atomic
 import std.bytes
 import std.serialization
+import std.utf8
 import alloy.assets
 import alloy.command
+import alloy.dialog
 import alloy.engine
+import alloy.menu
 import alloy.policy
 import alloy.session
 import alloy.types
@@ -31,16 +34,16 @@ const BRIDGE: List[u8] = comptime embed("js/bridge.js")
 type Link = { notes: Chan[session.Note], credits: Chan[bool], ready: atomic.Atomic }
 
 /// `window` is the first window, called "main": `app.window.width = 1200` before `run`.
-pub type App = { window: engine.Options, web: List[u8], api: command.Api, policy: policy.Policy, link: Link, closing: Option[fn(Window) -> bool], stay: bool }
+pub type App = { window: engine.Options, web: List[u8], api: command.Api, policy: policy.Policy, link: Link, closing: Option[fn(Window) -> bool], stay: bool, menu: List[menu.Item], chosen: Option[fn(String, Window)], files: Option[fn(List[String], Window)] }
 
 /// An app whose first window shows `index.html` of `web`: a directory packed with `comptime embed_dir(..)`.
 pub fn app(title: str, web: List[u8]) -> App {
-    App(window("main", title), web, command.new(), policy.standard(), Link(Chan.new(), session.credits(), atomic.new(0)), None, false)
+    App(window("main", title), web, command.new(), policy.standard(), Link(Chan.new(), session.credits(), atomic.new(0)), None, false, List.new(), None, None)
 }
 
 /// What a window is to be like, for `Windows.open`. Its page is the app's first one, or that of `path`.
 pub fn window(name: str, title: str) -> engine.Options {
-    engine.Options(String.from(name), String.from(title), String.from("/"), 900, 600, 0, 0, true, true, false, false, false, String.from(""), false)
+    engine.Options(String.from(name), String.from(title), String.from("/"), 900, 600, 0, 0, true, true, false, false, false, String.from(""), true, false, false)
 }
 
 /// The app's windows, from any thread: `let windows = app.windows()`, for the handlers to use.
@@ -70,6 +73,21 @@ impl Window {
     fn hide(self) uses ffi { self.make(engine.Visible(false)) }
     fn focus(self) uses ffi { self.make(engine.Focus) }
     fn make(self, change: engine.Change) uses ffi { self.link.tell(session.Do(self.name, change)) }
+    /// Opens a menu at the pointer, usually from a command that the page calls on `contextmenu`. What is chosen goes to `on_menu`.
+    fn popup(self, items: List[menu.Item]) uses ffi { self.link.tell(session.Popup(self.name, items)) }
+
+    /// Asks for files or a folder (alloy.dialog), and waits for the answer: no path when the user cancelled.
+    fn choose(self, what: dialog.Files) -> List[String] uses ffi { self.ask(dialog.Choose(what)).paths }
+
+    /// Shows a message, and waits. The number of the button from 0, or -1 when the dialog was closed.
+    fn message(self, what: dialog.Message) -> i32 uses ffi { self.ask(dialog.Show(what)).button }
+
+    fn ask(self, what: dialog.Request) -> dialog.Answer uses ffi {
+        let to: Chan[dialog.Answer] = Chan.new()
+        self.link.tell(session.Dialog(self.name, what, to))
+        to.recv().unwrap_or(dialog.Answer(0 - 1, List.new()))
+    }
+
     /// Closes it without asking `on_closing`: the app has decided.
     fn close(self) uses ffi { self.link.tell(session.Close(self.name)) }
     /// How it is now; None when it is not open. Not in `on_closing` of an app that is ending.
@@ -78,6 +96,36 @@ impl Window {
         self.link.tell(session.Ask(self.name, to))
         to.recv()
     }
+}
+
+/// The menu bar, while the app runs, from any thread.
+pub type Menus = { link: Link }
+
+impl Menus {
+    fn set(self, items: List[menu.Item]) uses ffi { self.link.tell(session.SetMenu(items)) }
+    fn enable(self, id: str, on: bool) uses ffi { self.link.tell(session.Mark(String.from(id), Some(on), None)) }
+    fn check(self, id: str, on: bool) uses ffi { self.link.tell(session.Mark(String.from(id), None, Some(on))) }
+}
+
+/// The system's clipboard, from any thread. Kinds are media types: "text/plain", "text/html", "image/png", "text/uri-list".
+pub type Clipboard = { link: Link }
+
+impl Clipboard {
+    /// What is on it as `kind`; None when it has nothing of that kind.
+    fn read(self, kind: str) -> Option[List[u8]] uses ffi {
+        let to: Chan[List[u8]] = Chan.new()
+        self.link.tell(session.ReadClip(String.from(kind), to))
+        to.recv()
+    }
+    fn text(self) -> Option[String] uses ffi {
+        match self.read("text/plain") {
+            Some(b) => Some(utf8.lossy(b))
+            None => None
+        }
+    }
+    /// Puts one thing on it, in every kind given, for the other program to choose from.
+    fn write(self, parts: List[(String, List[u8])]) uses ffi { self.link.tell(session.WriteClip(parts)) }
+    fn set_text(self, text: String) uses ffi { self.write(List[(String.from("text/plain"), text.bytes())]) }
 }
 
 /// Something that the app tells its pages, from any thread.
@@ -147,6 +195,17 @@ impl App {
     /// `app.allow("connect-src", "https://api.example.com")`. `directive` is one of Content-Security-Policy's.
     fn allow(inout self, directive: str, source: str) { self.policy.allow(directive, source) }
 
+    /// The menu of the app's windows (alloy.menu).
+    fn menu(inout self, items: List[menu.Item]) { self.menu = items }
+
+    /// Called with the id of an entry, and the window it was chosen in.
+    fn on_menu(inout self, run: fn(String, Window)) { self.chosen = Some(run) }
+
+    /// Called with the paths of files that the user drops on a window. The page does not see such a drop.
+    fn on_files(inout self, run: fn(List[String], Window)) { self.files = Some(run) }
+
+    fn menus(self) -> Menus { Menus(self.link) }
+    fn clipboard(self) -> Clipboard { Clipboard(self.link) }
     fn windows(self) -> Windows { Windows(self.link) }
 
     /// Called when the user wants to close a window, and `false` keeps it open. In a task, so it may take its time.
@@ -196,7 +255,7 @@ fn drive(app: App, ui: webkitgtk.WebKitGtk) uses threads, ffi {
             webkitgtk.wake()
         }
     })
-    let mut run = Run(app, List.new(), 0)
+    let mut run = Run(app, List.new(), 0, 0, Map.new(), Map.new())
     run.open(ui, app.window)
     let mut on = true
     while on {
@@ -224,6 +283,28 @@ fn drive(app: App, ui: webkitgtk.WebKitGtk) uses threads, ffi {
                 engine.Closing(window) => {
                     if let Some(i) = run.at(window) { run.closing(ui, i) }
                 }
+                engine.Menu(window, id) => {
+                    if let Some(i) = run.at(window) { run.chosen(ui, i, id) }
+                }
+                engine.Answered(token, answer) => {
+                    if let Some(to) = run.asked.get(token) { to.send(answer) }
+                    run.asked.remove(token)
+                }
+                engine.Clip(token, data) => {
+                    if let Some(to) = run.clips.get(token) {
+                        if let Some(b) = data { to.send(b) }
+                        to.close()
+                    }
+                    run.clips.remove(token)
+                }
+                engine.Dropped(window, paths) => {
+                    if let Some(i) = run.at(window) {
+                        if let Some(take) = app.files {
+                            let w = Window(run.pages[i].name, app.link)
+                            run.pages[i].work(|| -> () { take(paths, w) })
+                        }
+                    }
+                }
                 engine.Quit => {
                     on = false
                     break
@@ -237,11 +318,13 @@ fn drive(app: App, ui: webkitgtk.WebKitGtk) uses threads, ffi {
         if !app.stay && !run.any() { on = false }
     }
     files.close()
+    for (token, to) in run.asked { to.close() }
+    for (token, to) in run.clips { to.close() }
     if !session.end(inout run.pages, ui, notes, app.link.credits) { webkitgtk.leave() }
 }
 
 /// The app while it runs, on the main thread.
-type Run = { app: App, pages: List[session.Session], opened: u64 }
+type Run = { app: App, pages: List[session.Session], opened: u64, tokens: u64, asked: Map[u64, Chan[dialog.Answer]], clips: Map[u64, Chan[List[u8]]] }
 
 fn number(text: List[u8]) -> i32 {
     if text.len() > 0 && text[0] == 45 { return 0 - number(bytes.slice(text, 1, text.len())) }
@@ -294,7 +377,11 @@ impl Run {
         }
         self.opened = self.opened % 65535 + 1
         let mut page = session.new(self.app.api, options.name, self.opened, secret, self.app.link.notes, webkitgtk.wake)
-        page.window = ui.open(options, parent, url, bridge)
+        let mut wanted = options.copy()
+        wanted.files = self.app.files.is_some()
+        page.window = ui.open(wanted, parent, url, bridge)
+        page.menu = options.menu && options.frame
+        if page.menu && self.app.menu.len() > 0 { ui.set_menu(page.window, self.app.menu) }
         page.shown = options.hidden
         if !options.hidden { page.later(PATIENCE) }
         self.pages.push(page)
@@ -323,6 +410,31 @@ impl Run {
             } else if what == "close".bytes() {
                 self.closing(ui, i)
                 return
+            }
+        }
+    }
+
+    /// An entry of a menu: Alloy does the standard ones.
+    fn chosen(inout self, ui: webkitgtk.WebKitGtk, i: usize, id: String) uses threads, ffi {
+        let text = id.bytes()
+        if !bytes.starts_with(text, "alloy:".bytes()) {
+            if let Some(run) = self.app.chosen {
+                let w = Window(self.pages[i].name, self.app.link)
+                self.pages[i].work(|| -> () { run(id, w) })
+            }
+            return
+        }
+        let what = bytes.slice(text, 6, text.len())
+        if what == "quit".bytes() {
+            webkitgtk.quit()
+        } else if what == "close".bytes() {
+            self.closing(ui, i)
+        } else {
+            for one in List["undo", "redo", "cut", "copy", "paste", "select_all"] {
+                if one.bytes() == what {
+                    let (label, key, does) = menu.standard(one)
+                    ui.change(self.pages[i].window, engine.Edit(does))
+                }
             }
         }
     }
@@ -366,6 +478,34 @@ impl Run {
                 if let Some(i) = self.named(name) { to.send(ui.state(self.pages[i].window)) }
                 to.close()
             }
+            session.SetMenu(items) => {
+                self.app.menu = items
+                for i in 0..self.pages.len() {
+                    if self.pages[i].open && self.pages[i].menu { ui.set_menu(self.pages[i].window, items) }
+                }
+            }
+            session.Mark(id, enabled, checked) => {
+                for i in 0..self.pages.len() {
+                    if self.pages[i].open { ui.mark(self.pages[i].window, id, enabled, checked) }
+                }
+            }
+            session.Popup(name, items) => { if let Some(i) = self.named(name) { ui.popup(self.pages[i].window, items) } }
+            session.Dialog(name, what, to) => {
+                let parent = match self.named(name) {
+                    Some(i) => self.pages[i].window
+                    None => 0
+                }
+                self.tokens = self.tokens + 1
+                self.asked.insert(self.tokens, to)
+                ui.ask(parent, self.tokens, what)
+            }
+            session.ReadClip(kind, to) => {
+                self.tokens = self.tokens + 1
+                self.clips.insert(self.tokens, to)
+                ui.read_clip(self.tokens, kind)
+            }
+            session.WriteClip(parts) => { ui.write_clip(parts) }
+            session.Done(key) => { self.pass(ui, key, n) }
             session.Answered(key, _, _) => { self.pass(ui, key, n) }
             session.Posted(key, _, _) => { self.pass(ui, key, n) }
             session.Item(key, _) => { self.pass(ui, key, n) }

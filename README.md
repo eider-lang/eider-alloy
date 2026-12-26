@@ -39,6 +39,7 @@ await alloy.invoke('greet', 42)    // does not compile: the types come from the 
   TypeScript, so that a page that disagrees with its backend does not compile. Also streams, events, cancelling with an
   `AbortSignal`, and binary data without JSON: [docs/commands.md](docs/commands.md).
 - Several windows, with a title bar of your own if you like, and a word in whether one may close: [docs/windows.md](docs/windows.md).
+- Menus, dialogs, the clipboard and dropped files: [docs/desktop.md](docs/desktop.md).
 - Handlers run beside each other and never on the UI thread, so a slow one freezes nothing.
 - A handler that crashes rejects its call, and the app goes on.
 - The page can call only registered commands, and cannot navigate away from the app.

@@ -1,0 +1,12 @@
+// Shortcuts as GTK writes them.
+import core.sys
+import alloy.menu
+
+fn main() uses io {
+    for k in List["CmdOrCtrl+O", "Ctrl+Shift+S", "Alt+F4", "F25", "Super+Enter", "Ctrl+Plus", "Ctrl+-", "Hyper+A", "Ctrl+", "", "é"] {
+        match menu.gtk_key(k.bytes()) {
+            Some(g) => { print("{k} {sys.to_string(g)}") }
+            None => { print("{k} refused") }
+        }
+    }
+}

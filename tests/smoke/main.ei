@@ -1,6 +1,8 @@
 // In a real window: the page checks everything and reports with `done` (scripts/smoke.sh).
 import alloy
 import alloy.command
+import alloy.dialog
+import alloy.menu
 import core.sys
 import std.atomic
 import std.env
@@ -140,6 +142,55 @@ export fn app_main() uses io, fs, threads {
     app.on_closing(|w: alloy.Window| -> bool {
         heard.send("closing {w.name}")
         asked.add(1, atomic.SeqCst) > 0
+    })
+    // Menus, dialogs, the clipboard and dropped files.
+    app.menu(List[
+        menu.sub("File", List[
+            menu.item("open", "Open…", "CmdOrCtrl+O"),
+            menu.check("wrap", "Wrap", "", false),
+            menu.line(),
+            menu.close(),
+            menu.quit(),
+        ]),
+        menu.edit(),
+    ])
+    app.on_menu(|id: String, w: alloy.Window| -> () { heard.send("menu {id} in {w.name}") })
+    app.on_files(|paths: List[String], w: alloy.Window| -> () { for p in paths { heard.send("file {p}") } })
+    let menus = app.menus()
+    app.command("menu", |what: String| -> Result[types.Empty, String] {
+        if what == String.from("popup") {
+            windows.named(String.from("main")).popup(List[menu.item("here", "Here", ""), menu.sub("More", List[menu.item("there", "There", "")])])
+        } else {
+            menus.enable("open", what == String.from("on"))
+            menus.check("wrap", what == String.from("on"))
+        }
+        Ok(types.Nothing)
+    })
+    app.command("choose", |where: String| -> Result[List[String], String] {
+        let mut f = dialog.open("Choose a file")
+        f.folder = where
+        f.many = true
+        f.filters = List[(String.from("Text"), List[String.from("*.txt")])]
+        Ok(windows.named(String.from("main")).choose(f))
+    })
+    app.command("save", |where: String| -> Result[List[String], String] {
+        let mut f = dialog.save("Save a file", "new.txt")
+        f.folder = where
+        Ok(windows.named(String.from("main")).choose(f))
+    })
+    app.command("ask", |_: types.Empty| -> Result[i32, String] {
+        Ok(windows.named(String.from("main")).message(dialog.question("Throw it away?", "It is not saved.", List[String.from("Discard"), String.from("Keep")])))
+    })
+    let clipboard = app.clipboard()
+    app.command("copy", |text: String| -> Result[types.Empty, String] {
+        clipboard.write(List[(String.from("text/plain"), text.bytes()), (String.from("text/html"), "<b>{text}</b>".bytes()), (String.from("image/png"), List[0 as u8, 255, 10, 0])])
+        Ok(types.Nothing)
+    })
+    app.command("copied", |kind: String| -> Result[Option[List[u8]], String] {
+        if kind == String.from("text/html") { return Ok(clipboard.read("text/html")) }
+        if kind == String.from("image/png") { return Ok(clipboard.read("image/png")) }
+        if kind == String.from("text/plain") { return Ok(clipboard.read("text/plain")) }
+        Ok(clipboard.read("application/x-nothing"))
     })
     app.binary("reverse", |b: List[u8]| -> Result[List[u8], String] {
         if b.len() == 3 { return Err(String.from("three")) }

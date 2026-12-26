@@ -1,0 +1,614 @@
+//! alloy.gtk: menus, dialogs, the clipboard and dropped files, on GTK 4 and GTK 3. For alloy.webkitgtk, which owns the
+//! windows; the callbacks work as described there and in alloy.clib.
+
+import std.bytes
+import std.utf8
+import alloy.clib
+import alloy.dialog
+import alloy.menu
+
+extern "c" fn g_dgettext(domain: str, text: str) -> u64
+extern "c" fn memcpy(to: u64, from: List[u8]) -> u64 // from takes two of its three parameters
+extern "c" fn g_queue_free(queue: u64)
+extern "c" fn g_queue_peek_nth(queue: u64, at: u32) -> u64
+extern "c" fn g_queue_free_full(queue: u64, free: u64)
+extern "c" fn g_ptr_array_new() -> u64
+extern "c" fn g_ptr_array_add(array: u64, entry: u64)
+extern "c" fn g_ptr_array_free(array: u64, all: i32) -> u64
+extern "c" fn g_slist_nth_data(list: u64, at: u32) -> u64
+extern "c" fn g_slist_length(list: u64) -> u32
+extern "c" fn g_slist_free(list: u64)
+extern "c" fn g_strfreev(texts: u64)
+extern "c" fn g_strv_length(texts: u64) -> u32
+extern "c" fn g_object_set_property(object: u64, name: str, value: u64)
+extern "c" fn g_value_init(value: u64, kind: usize) -> u64
+extern "c" fn g_value_set_string(value: u64, text: u64)
+extern "c" fn g_value_get_boxed(value: u64) -> u64
+extern "c" fn g_value_unset(value: u64)
+extern "c" fn g_cclosure_new(call: u64, data: u64, free: u64) -> u64
+
+extern "c" fn g_menu_new() -> u64
+extern "c" fn g_menu_append_section(menu: u64, label: u64, section: u64)
+extern "c" fn g_menu_append_submenu(menu: u64, label: u64, sub: u64)
+extern "c" fn g_menu_append_item(menu: u64, item: u64)
+extern "c" fn g_menu_item_new(label: u64, action: u64) -> u64
+extern "c" fn g_menu_item_set_attribute_value(item: u64, name: str, value: u64)
+extern "c" fn g_variant_new_string(text: u64) -> u64
+extern "c" fn g_variant_new_boolean(on: i32) -> u64
+extern "c" fn g_simple_action_group_new() -> u64
+extern "c" fn g_simple_action_new(name: u64, parameter: u64) -> u64
+extern "c" fn g_simple_action_new_stateful(name: u64, parameter: u64, state: u64) -> u64
+extern "c" fn g_simple_action_set_enabled(action: u64, on: i32)
+extern "c" fn g_simple_action_set_state(action: u64, state: u64)
+extern "c" fn g_action_map_add_action(map: u64, action: u64)
+extern "c" fn g_action_map_lookup_action(map: u64, name: u64) -> u64
+extern "c" fn g_action_get_name(action: u64) -> u64
+extern "c" fn g_action_activate(action: u64, parameter: u64)
+extern "c" fn g_file_new_for_path(path: u64) -> u64
+extern "c" fn g_file_get_path(file: u64) -> u64
+extern "c" fn g_filename_from_uri(uri: u64, host: u64, error: u64) -> u64
+extern "c" fn g_list_model_get_n_items(list: u64) -> u32
+extern "c" fn g_list_model_get_item(list: u64, at: u32) -> u64
+extern "c" fn g_memory_output_stream_new_resizable() -> u64
+extern "c" fn g_memory_output_stream_steal_as_bytes(stream: u64) -> u64
+extern "c" fn g_output_stream_splice_async(to: u64, from: u64, flags: i32, priority: i32, stop: u64, call: u64, data: u64)
+extern "c" fn g_output_stream_splice_finish(to: u64, result: u64, error: u64) -> i64
+
+extern "c" fn gtk_widget_insert_action_group(widget: u64, name: str, group: u64)
+extern "c" fn gtk_widget_show_all(widget: u64) // GTK 3
+extern "c" fn gtk_popover_menu_bar_new_from_model(menu: u64) -> u64 // GTK 4
+extern "c" fn gtk_menu_bar_new_from_model(menu: u64) -> u64 // GTK 3
+extern "c" fn gtk_box_prepend(box: u64, child: u64) // GTK 4
+extern "c" fn gtk_box_remove(box: u64, child: u64) // GTK 4
+extern "c" fn gtk_box_pack_start(box: u64, child: u64, expand: i32, fill: i32, padding: u32) // GTK 3
+extern "c" fn gtk_box_reorder_child(box: u64, child: u64, at: i32) // GTK 3
+extern "c" fn gtk_popover_menu_new_from_model(menu: u64) -> u64 // GTK 4
+extern "c" fn gtk_popover_set_pointing_to(popover: u64, rectangle: u64) // GTK 4
+extern "c" fn gtk_popover_set_has_arrow(popover: u64, on: i32) // GTK 4
+extern "c" fn gtk_popover_popup(popover: u64) // GTK 4
+extern "c" fn gtk_widget_set_parent(widget: u64, parent: u64) // GTK 4
+extern "c" fn gtk_widget_set_halign(widget: u64, how: i32)
+extern "c" fn gtk_widget_unparent(widget: u64) // GTK 4
+extern "c" fn gtk_menu_new_from_model(menu: u64) -> u64 // GTK 3
+extern "c" fn gtk_menu_attach_to_widget(menu: u64, widget: u64, detach: u64) // GTK 3
+extern "c" fn gtk_menu_popup(menu: u64, shell: u64, item: u64, place: u64, data: u64, button: u32, time: u32) // GTK 3
+extern "c" fn gtk_shortcut_controller_new() -> u64 // GTK 4
+extern "c" fn gtk_shortcut_controller_add_shortcut(controller: u64, shortcut: u64) // GTK 4
+extern "c" fn gtk_shortcut_trigger_parse_string(text: u64) -> u64 // GTK 4
+extern "c" fn gtk_named_action_new(name: u64) -> u64 // GTK 4
+extern "c" fn gtk_shortcut_new(trigger: u64, action: u64) -> u64 // GTK 4
+extern "c" fn gtk_event_controller_set_propagation_phase(controller: u64, phase: i32) // GTK 4
+extern "c" fn gtk_event_controller_get_widget(controller: u64) -> u64 // GTK 4
+extern "c" fn gtk_event_controller_motion_new() -> u64 // GTK 4
+extern "c" fn gtk_widget_add_controller(widget: u64, controller: u64) // GTK 4
+extern "c" fn gtk_widget_remove_controller(widget: u64, controller: u64) // GTK 4
+extern "c" fn gtk_accel_group_new() -> u64 // GTK 3
+extern "c" fn gtk_accel_group_connect(group: u64, key: u32, keys: i32, flags: i32, closure: u64) // GTK 3
+extern "c" fn gtk_accelerator_parse(text: u64, key: u64, keys: u64) // GTK 3
+extern "c" fn gtk_window_add_accel_group(window: u64, group: u64) // GTK 3
+extern "c" fn gtk_window_remove_accel_group(window: u64, group: u64) // GTK 3
+
+extern "c" fn gtk_file_chooser_native_new(title: u64, parent: u64, action: i32, accept: u64, cancel: u64) -> u64
+extern "c" fn gtk_native_dialog_set_modal(dialog: u64, on: i32)
+extern "c" fn gtk_native_dialog_show(dialog: u64)
+extern "c" fn gtk_native_dialog_destroy(dialog: u64)
+extern "c" fn gtk_file_chooser_set_select_multiple(chooser: u64, on: i32)
+extern "c" fn gtk_file_chooser_set_current_name(chooser: u64, name: u64)
+extern "c" fn gtk_file_chooser_set_current_folder(chooser: u64, folder: u64, error: u64) -> i32 // a GFile in GTK 4, a path in GTK 3
+extern "c" fn gtk_file_chooser_set_do_overwrite_confirmation(chooser: u64, on: i32) // GTK 3
+extern "c" fn gtk_file_chooser_get_files(chooser: u64) -> u64 // a GListModel in GTK 4, a GSList in GTK 3
+extern "c" fn gtk_file_chooser_add_filter(chooser: u64, filter: u64)
+extern "c" fn gtk_file_filter_new() -> u64
+extern "c" fn gtk_file_filter_set_name(filter: u64, name: u64)
+extern "c" fn gtk_file_filter_add_pattern(filter: u64, pattern: u64)
+extern "c" fn gtk_message_dialog_new(parent: u64, flags: i32, kind: i32, buttons: i32, format: u64) -> u64
+extern "c" fn gtk_dialog_add_button(dialog: u64, label: u64, answer: i32) -> u64
+extern "c" fn gtk_dialog_set_default_response(dialog: u64, answer: i32)
+
+extern "c" fn gdk_display_get_clipboard(display: u64) -> u64 // GTK 4
+extern "c" fn gdk_clipboard_set_content(clipboard: u64, provider: u64) -> i32 // GTK 4
+extern "c" fn gdk_content_provider_new_for_bytes(kind: u64, bytes: u64) -> u64 // GTK 4
+extern "c" fn gdk_content_provider_new_union(providers: u64, count: usize) -> u64 // GTK 4
+extern "c" fn gdk_clipboard_read_async(clipboard: u64, kinds: u64, priority: i32, stop: u64, call: u64, data: u64) // GTK 4
+extern "c" fn gdk_clipboard_read_finish(clipboard: u64, result: u64, kind: u64, error: u64) -> u64 // GTK 4
+extern "c" fn gdk_atom_intern(name: u64, only: i32) -> u64 // GTK 3
+extern "c" fn gtk_clipboard_get(which: u64) -> u64 // GTK 3
+extern "c" fn gtk_clipboard_request_contents(clipboard: u64, kind: u64, call: u64, data: u64) // GTK 3
+extern "c" fn gtk_clipboard_set_with_data(clipboard: u64, kinds: u64, count: u32, give: u64, clear: u64, data: u64) -> i32 // GTK 3
+extern "c" fn gtk_target_list_new(kinds: u64, count: u32) -> u64 // GTK 3
+extern "c" fn gtk_target_list_add(list: u64, kind: u64, flags: u32, info: u32) // GTK 3
+extern "c" fn gtk_target_table_new_from_list(list: u64, count: u64) -> u64 // GTK 3
+extern "c" fn gtk_target_table_free(table: u64, count: i32) // GTK 3
+extern "c" fn gtk_target_list_unref(list: u64) // GTK 3
+extern "c" fn gtk_selection_data_get_data(data: u64) -> u64 // GTK 3
+extern "c" fn gtk_selection_data_get_length(data: u64) -> i32 // GTK 3
+extern "c" fn gtk_selection_data_get_target(data: u64) -> u64 // GTK 3
+extern "c" fn gtk_selection_data_set(data: u64, kind: u64, format: i32, bytes: u64, size: i32) // GTK 3
+extern "c" fn gtk_selection_data_get_uris(data: u64) -> u64 // GTK 3
+extern "c" fn gtk_drag_finish(context: u64, ok: i32, delete: i32, time: u32) // GTK 3
+extern "c" fn gdk_file_list_get_type() -> usize // GTK 4
+extern "c" fn gdk_file_list_get_files(list: u64) -> u64 // GTK 4
+extern "c" fn gtk_drop_target_new(kind: usize, actions: i32) -> u64 // GTK 4
+
+/// A copy that lives until the program ends, for what GTK keeps.
+fn c(b: List[u8]) -> u64 uses ffi { unsafe { g_strndup(b) } }
+
+// ---- menus
+
+/// An entry's name as an action: letters and digits only, whatever its id has.
+fn action_name(id: List[u8]) -> List[u8] {
+    let mut out = "x".bytes()
+    out.extend(bytes.hex(id))
+    out
+}
+
+fn from_hex(b: List[u8]) -> List[u8] {
+    let digit = |c: u8| -> u8 { if c >= 97 { c - 87 } else { c - 48 } }
+    let mut out: List[u8] = List.new()
+    let mut i: usize = 1
+    while i + 1 < b.len() {
+        out.push(digit(b[i]) * 16 + digit(b[i + 1]))
+        i = i + 2
+    }
+    out
+}
+
+export fn on_menu(action: u64, parameter: u64, queue: u64) uses ffi {
+    clib.put(queue, clib.MENU, clib.window_of(action), c(from_hex(clib.text(unsafe { g_action_get_name(action) }))), 0)
+}
+
+/// GTK 3's shortcuts: the action is the data of the closure.
+export fn on_key(group: u64, window: u64, key: u32, keys: i32, action: u64) -> i32 uses ffi {
+    unsafe { g_action_activate(action, 0) }
+    1
+}
+
+type Building = { gtk4: bool, window: u64, queue: u64, group: u64, prefix: str, keys: u64 }
+
+impl Building {
+    fn menu(self, items: List[menu.Item]) -> u64 uses ffi {
+        let out = unsafe { g_menu_new() }
+        let mut section = unsafe { g_menu_new() }
+        for i in items {
+            match i {
+                menu.Line => {
+                    unsafe { g_menu_append_section(out, 0, section) }
+                    section = unsafe { g_menu_new() }
+                }
+                menu.Sub(label, inner) => { unsafe { g_menu_append_submenu(section, c(label.bytes()), self.menu(inner)) } }
+                menu.Entry(id, label, key, enabled, checked) => { self.entry(section, id.bytes(), c(label.bytes()), key.bytes(), enabled, checked, true) }
+                menu.Standard(what) => {
+                    let (label, key, does) = menu.standard(what)
+                    let named = unsafe { g_dgettext(if self.gtk4 { "gtk40" } else { "gtk30" }, label) }
+                    // The page has the shortcuts for editing by itself; here they are only shown.
+                    self.entry(section, "alloy:{what}".bytes(), named, key.bytes(), true, None, does.len() == 0)
+                }
+            }
+        }
+        unsafe { g_menu_append_section(out, 0, section) }
+        out
+    }
+
+    fn entry(self, section: u64, id: List[u8], label: u64, key: List[u8], enabled: bool, checked: Option[bool], active: bool) uses ffi {
+        let name = action_name(id)
+        let action = match checked {
+            Some(on) => unsafe { g_simple_action_new_stateful(c(name), 0, g_variant_new_boolean(if on { 1 } else { 0 })) }
+            None => unsafe { g_simple_action_new(c(name), 0) }
+        }
+        if !enabled { unsafe { g_simple_action_set_enabled(action, 0) } }
+        unsafe { g_object_set_data(action, "alloy-window", self.window) }
+        clib.connect(action, "activate", "eider_gtk__on_menu", self.queue)
+        unsafe { g_action_map_add_action(self.group, action) }
+        let mut full = self.prefix.bytes()
+        full.push(46)
+        full.extend(name)
+        let item = unsafe { g_menu_item_new(label, c(full)) }
+        if key.len() > 0 {
+            match menu.gtk_key(key) {
+                Some(k) => {
+                    let text = c(k)
+                    unsafe { g_menu_item_set_attribute_value(item, "accel", g_variant_new_string(text)) }
+                    if active && self.keys != 0 { self.shortcut(text, c(full), action) }
+                }
+                None => {
+                    let mut why = "alloy: this menu shortcut is not one: ".bytes()
+                    why.extend(key)
+                    clib.say(why)
+                }
+            }
+        }
+        unsafe { g_menu_append_item(section, item) }
+    }
+
+    fn shortcut(self, key: u64, name: u64, action: u64) uses ffi {
+        if self.gtk4 {
+            unsafe { gtk_shortcut_controller_add_shortcut(self.keys, gtk_shortcut_new(gtk_shortcut_trigger_parse_string(key), gtk_named_action_new(name))) }
+            return
+        }
+        let parsed = unsafe { g_malloc0(8) } // two C ints
+        unsafe { gtk_accelerator_parse(key, parsed, parsed + 4) }
+        let value = clib.int(parsed)
+        let keys = clib.int(parsed + 4)
+        unsafe { gtk_accel_group_connect(self.keys, value as u32, keys, 0, g_cclosure_new(clib.callback("eider_gtk__on_key"), action, 0)) }
+        unsafe { g_free(parsed) }
+    }
+}
+
+/// Puts a bar on top of `box`, which the window has, in place of the one before.
+pub fn set_menu(gtk4: bool, window: u64, box: u64, queue: u64, items: List[menu.Item]) uses ffi {
+    let old = unsafe { g_object_get_data(window, "alloy-bar") }
+    let old_keys = unsafe { g_object_get_data(window, "alloy-keys") }
+    if old != 0 {
+        if gtk4 { unsafe { gtk_box_remove(box, old) } } else { unsafe { gtk_widget_destroy(old) } }
+        if gtk4 { unsafe { gtk_widget_remove_controller(window, old_keys) } } else { unsafe { gtk_window_remove_accel_group(window, old_keys) } }
+        unsafe { g_object_set_data(window, "alloy-bar", 0) }
+    }
+    if items.len() == 0 { return }
+    let group = unsafe { g_simple_action_group_new() }
+    let keys = if gtk4 { unsafe { gtk_shortcut_controller_new() } } else { unsafe { gtk_accel_group_new() } }
+    let model = Building(gtk4, window, queue, group, "menu", keys).menu(items)
+    unsafe { gtk_widget_insert_action_group(window, "menu", group) }
+    unsafe { g_object_set_data(window, "alloy-group", group) }
+    unsafe { g_object_set_data(window, "alloy-keys", keys) }
+    let bar = if gtk4 { unsafe { gtk_popover_menu_bar_new_from_model(model) } } else { unsafe { gtk_menu_bar_new_from_model(model) } }
+    unsafe { g_object_set_data(window, "alloy-bar", bar) }
+    if gtk4 {
+        unsafe { gtk_event_controller_set_propagation_phase(keys, 1) } // before the page
+        unsafe { gtk_widget_add_controller(window, keys) }
+        unsafe { gtk_box_prepend(box, bar) }
+    } else {
+        unsafe { gtk_window_add_accel_group(window, keys) }
+        unsafe { gtk_box_pack_start(box, bar, 0, 1, 0) }
+        unsafe { gtk_box_reorder_child(box, bar, 0) }
+        unsafe { gtk_widget_show_all(bar) }
+    }
+}
+
+/// Changes an entry of the bar: whether it can be chosen, and whether it has its mark.
+pub fn mark(window: u64, id: List[u8], enabled: Option[bool], checked: Option[bool]) uses ffi {
+    let group = unsafe { g_object_get_data(window, "alloy-group") }
+    if group == 0 { return }
+    let name = c(action_name(id))
+    let action = unsafe { g_action_map_lookup_action(group, name) }
+    unsafe { g_free(name) }
+    if action == 0 { return }
+    if let Some(on) = enabled { unsafe { g_simple_action_set_enabled(action, if on { 1 } else { 0 }) } }
+    if let Some(on) = checked { unsafe { g_simple_action_set_state(action, g_variant_new_boolean(if on { 1 } else { 0 })) } }
+}
+
+/// GTK 4: notes on `box` where the pointer is, for `popup`.
+export fn on_motion(motion: u64, x: f64, y: f64, box: u64) uses ffi {
+    unsafe { g_object_set_data(box, "alloy-x", if x > 0.0 { x as u64 } else { 0 }) }
+    unsafe { g_object_set_data(box, "alloy-y", if y > 0.0 { y as u64 } else { 0 }) }
+}
+
+pub fn follow_pointer(box: u64) uses ffi {
+    let motion = unsafe { gtk_event_controller_motion_new() }
+    unsafe { gtk_event_controller_set_propagation_phase(motion, 1) }
+    clib.connect(motion, "motion", "eider_gtk__on_motion", box)
+    clib.connect(motion, "enter", "eider_gtk__on_motion", box)
+    unsafe { gtk_widget_add_controller(box, motion) }
+}
+
+/// Opens a menu where the pointer is.
+pub fn popup(gtk4: bool, window: u64, box: u64, queue: u64, items: List[menu.Item]) uses ffi {
+    let group = unsafe { g_simple_action_group_new() }
+    let model = Building(gtk4, window, queue, group, "popup", 0).menu(items)
+    unsafe { gtk_widget_insert_action_group(window, "popup", group) }
+    if !gtk4 {
+        let shown = unsafe { gtk_menu_new_from_model(model) }
+        unsafe { gtk_menu_attach_to_widget(shown, window, 0) }
+        unsafe { gtk_menu_popup(shown, 0, 0, 0, 0, 0, 0) }
+        return
+    }
+    let before = unsafe { g_object_get_data(window, "alloy-popup") }
+    if before != 0 { unsafe { gtk_widget_unparent(before) } }
+    let shown = unsafe { gtk_popover_menu_new_from_model(model) }
+    unsafe { gtk_widget_set_parent(shown, box) }
+    unsafe { g_object_set_data(window, "alloy-popup", shown) }
+    unsafe { gtk_popover_set_has_arrow(shown, 0) }
+    unsafe { gtk_widget_set_halign(shown, 1) } // beside the pointer, not centred on it
+    let mut place: List[u8] = List.new()
+    for n in List[unsafe { g_object_get_data(box, "alloy-x") }, unsafe { g_object_get_data(box, "alloy-y") }, 1, 1] {
+        for part in List[n % 256, n / 256 % 256, 0, 0] { place.push(part as u8) }
+    }
+    let rectangle = unsafe { g_malloc0(16) }
+    let same = unsafe { memcpy(rectangle, place) }
+    unsafe { gtk_popover_set_pointing_to(shown, rectangle) }
+    unsafe { g_free(rectangle) }
+    unsafe { gtk_popover_popup(shown) }
+}
+
+/// Before a window goes: what hangs on it from outside its tree.
+pub fn unhang(gtk4: bool, window: u64) uses ffi {
+    let shown = unsafe { g_object_get_data(window, "alloy-popup") }
+    if gtk4 && shown != 0 { unsafe { gtk_widget_unparent(shown) } }
+}
+
+// ---- dialogs
+
+export fn on_answer(dialog: u64, answer: i32, queue: u64) uses ffi {
+    let before = unsafe { g_object_get_data(dialog, "alloy-done") } // GTK 3 may answer again while it closes
+    if before != 0 { return }
+    unsafe { g_object_set_data(dialog, "alloy-done", 1) }
+    let button = if answer == 0 - 3 { 1000 } else if answer >= 0 { answer } else { 0 - 1 } // -3: a file was accepted
+    clib.put(queue, clib.CHOSE, unsafe { g_object_get_data(dialog, "alloy-token") }, dialog, (button + 1) as u64)
+}
+
+pub fn ask(gtk4: bool, parent: u64, token: u64, queue: u64, what: dialog.Request) uses ffi {
+    match what {
+        dialog.Choose(f) => {
+            let kind = if f.action == dialog.Open { 0 } else if f.action == dialog.Save { 1 } else { 2 }
+            let d = unsafe { gtk_file_chooser_native_new(c(f.title.bytes()), parent, kind, 0, 0) }
+            unsafe { gtk_native_dialog_set_modal(d, 1) }
+            if f.many { unsafe { gtk_file_chooser_set_select_multiple(d, 1) } }
+            if f.name.len() > 0 { unsafe { gtk_file_chooser_set_current_name(d, c(f.name.bytes())) } }
+            if !gtk4 { unsafe { gtk_file_chooser_set_do_overwrite_confirmation(d, 1) } }
+            if f.folder.len() > 0 {
+                let path = c(f.folder.bytes())
+                let set = unsafe { gtk_file_chooser_set_current_folder(d, if gtk4 { g_file_new_for_path(path) } else { path }, 0) }
+            }
+            for (name, patterns) in f.filters {
+                let filter = unsafe { gtk_file_filter_new() }
+                unsafe { gtk_file_filter_set_name(filter, c(name.bytes())) }
+                for p in patterns { unsafe { gtk_file_filter_add_pattern(filter, c(p.bytes())) } }
+                unsafe { gtk_file_chooser_add_filter(d, filter) }
+            }
+            unsafe { g_object_set_data(d, "alloy-token", token) }
+            clib.connect(d, "response", "eider_gtk__on_answer", queue)
+            unsafe { gtk_native_dialog_show(d) }
+        }
+        dialog.Show(m) => {
+            let d = unsafe { gtk_message_dialog_new(parent, 1, 4, 0, 0) } // modal, of no kind, without buttons and text
+            property(d, "text", m.text.bytes())
+            if m.detail.len() > 0 { property(d, "secondary-text", m.detail.bytes()) }
+            for i in 0..m.buttons.len() {
+                let b = unsafe { gtk_dialog_add_button(d, c(m.buttons[i].bytes()), i as i32) }
+            }
+            if m.buttons.len() > 0 { unsafe { gtk_dialog_set_default_response(d, m.buttons.len() as i32 - 1) } }
+            unsafe { g_object_set_data(d, "alloy-token", token) }
+            unsafe { g_object_set_data(d, "alloy-message", 1) }
+            clib.connect(d, "response", "eider_gtk__on_answer", queue)
+            unsafe { gtk_window_present(d) }
+        }
+    }
+}
+
+fn property(object: u64, name: str, text: List[u8]) uses ffi {
+    let value = unsafe { g_malloc0(24) } // a GValue
+    let same = unsafe { g_value_init(value, 64) } // G_TYPE_STRING
+    let copy = c(text)
+    unsafe { g_value_set_string(value, copy) }
+    unsafe { g_object_set_property(object, name, value) }
+    unsafe { g_value_unset(value) }
+    unsafe { g_free(value) }
+    unsafe { g_free(copy) }
+}
+
+/// The path of a GFile that is ours to free. None for one that is not on this computer.
+fn path_of(file: u64) -> Option[String] uses ffi {
+    let path = clib.taken(unsafe { g_file_get_path(file) })
+    unsafe { g_object_unref(file) }
+    if path.len() == 0 { None } else { Some(str_of(path)) }
+}
+
+fn str_of(b: List[u8]) -> String { utf8.lossy(b) }
+
+/// What the user answered, and the end of the dialog. `code` is what `on_answer` put.
+pub fn answered(gtk4: bool, d: u64, code: u64) -> dialog.Answer uses ffi {
+    let button = code as i32 - 1
+    let message = unsafe { g_object_get_data(d, "alloy-message") }
+    if message != 0 {
+        if gtk4 { unsafe { gtk_window_destroy(d) } } else { unsafe { gtk_widget_destroy(d) } }
+        return dialog.Answer(button, List.new())
+    }
+    let mut paths: List[String] = List.new()
+    if button == 1000 {
+        let files = unsafe { gtk_file_chooser_get_files(d) }
+        let count = if gtk4 { unsafe { g_list_model_get_n_items(files) } } else { unsafe { g_slist_length(files) } }
+        for i in 0..count {
+            let file = if gtk4 { unsafe { g_list_model_get_item(files, i) } } else { unsafe { g_slist_nth_data(files, i) } }
+            if let Some(p) = path_of(file) { paths.push(p) }
+        }
+        if gtk4 { unsafe { g_object_unref(files) } } else { unsafe { g_slist_free(files) } }
+    }
+    unsafe { gtk_native_dialog_destroy(d) }
+    unsafe { g_object_unref(d) }
+    dialog.Answer(if paths.len() > 0 { 0 } else { 0 - 1 }, paths)
+}
+
+// ---- the clipboard
+
+/// The kinds of text, by the names that programs use.
+fn texts() -> List[str] { List["text/plain;charset=utf-8", "UTF8_STRING", "text/plain"] }
+
+fn expanded(kind: String) -> List[List[u8]] {
+    let mut out: List[List[u8]] = List.new()
+    if kind == String.from("text/plain") { for t in texts() { out.push(t.bytes()) } } else { out.push(kind.bytes()) }
+    out
+}
+
+/// What belongs to one request: the queue and the token.
+fn box_of(queue: u64, token: u64) -> u64 uses ffi {
+    let out = unsafe { g_queue_new() }
+    unsafe { g_queue_push_tail(out, queue) }
+    unsafe { g_queue_push_tail(out, token) }
+    out
+}
+
+/// Puts the contents, a GBytes or 0, and ends the request.
+fn clip(box: u64, found: u64) uses ffi {
+    let queue = unsafe { g_queue_pop_head(box) }
+    clib.put(queue, clib.CLIP, unsafe { g_queue_pop_head(box) }, found, 0)
+    unsafe { g_queue_free(box) }
+}
+
+export fn on_clip_open(clipboard: u64, result: u64, box: u64) uses ffi {
+    let from = unsafe { gdk_clipboard_read_finish(clipboard, result, 0, 0) }
+    if from == 0 {
+        clip(box, 0)
+        return
+    }
+    let to = unsafe { g_memory_output_stream_new_resizable() }
+    unsafe { g_output_stream_splice_async(to, from, 3, 0, 0, clib.callback("eider_gtk__on_clip_read"), box) } // and closes both
+    unsafe { g_object_unref(from) }
+}
+
+export fn on_clip_read(to: u64, result: u64, box: u64) uses ffi {
+    let size = unsafe { g_output_stream_splice_finish(to, result, 0) }
+    clip(box, if size < 0 { 0 } else { unsafe { g_memory_output_stream_steal_as_bytes(to) } })
+    unsafe { g_object_unref(to) }
+}
+
+/// GTK 3.
+export fn on_clip_data(clipboard: u64, data: u64, box: u64) uses ffi {
+    let size = unsafe { gtk_selection_data_get_length(data) }
+    if size < 0 {
+        clip(box, 0)
+        return
+    }
+    let got = if size == 0 { List.new() } else { clib.copied(unsafe { gtk_selection_data_get_data(data) }, size as usize) }
+    clip(box, unsafe { g_bytes_new(got) })
+}
+
+/// Reads the clipboard as `kind`, a media type.
+pub fn read_clip(gtk4: bool, queue: u64, token: u64, kind: String) uses ffi {
+    let box = box_of(queue, token)
+    if gtk4 {
+        let kinds = unsafe { g_ptr_array_new() }
+        for k in expanded(kind) { unsafe { g_ptr_array_add(kinds, c(k)) } }
+        unsafe { g_ptr_array_add(kinds, 0) }
+        let list = unsafe { g_ptr_array_free(kinds, 0) }
+        unsafe { gdk_clipboard_read_async(gdk_display_get_clipboard(gdk_display_get_default()), list, 0, 0, clib.callback("eider_gtk__on_clip_open"), box) }
+        unsafe { g_strfreev(list) }
+    } else {
+        let name = if kind == String.from("text/plain") { "UTF8_STRING".bytes() } else { kind.bytes() }
+        unsafe { gtk_clipboard_request_contents(clipboard3(), atom(name), clib.callback("eider_gtk__on_clip_data"), box) }
+    }
+}
+
+fn atom(name: List[u8]) -> u64 uses ffi {
+    let copy = c(name)
+    let out = unsafe { gdk_atom_intern(copy, 0) }
+    unsafe { g_free(copy) }
+    out
+}
+
+fn clipboard3() -> u64 uses ffi { unsafe { gtk_clipboard_get(atom("CLIPBOARD".bytes())) } }
+
+/// GTK 3: another program wants entry `info` of `held`, a queue of GBytes.
+export fn on_clip_give(clipboard: u64, data: u64, info: u32, held: u64) uses ffi {
+    let one = unsafe { g_queue_peek_nth(held, info) }
+    unsafe { gtk_selection_data_set(data, gtk_selection_data_get_target(data), 8, g_bytes_get_data(one, 0), g_bytes_get_size(one) as i32) }
+}
+
+export fn on_clip_clear(clipboard: u64, held: u64) uses ffi {
+    unsafe { g_queue_free_full(held, clib.address("g_bytes_unref")) }
+}
+
+/// Puts one thing on the clipboard, in several kinds.
+pub fn write_clip(gtk4: bool, parts: List[(String, List[u8])]) uses ffi {
+    if gtk4 {
+        let all = unsafe { g_ptr_array_new() }
+        let mut count: usize = 0
+        for (kind, data) in parts {
+            for k in expanded(kind) {
+                let name = c(k)
+                let b = unsafe { g_bytes_new(data) }
+                unsafe { g_ptr_array_add(all, gdk_content_provider_new_for_bytes(name, b)) }
+                let gone = clib.unpacked(b)
+                unsafe { g_free(name) }
+                count = count + 1
+            }
+        }
+        let list = unsafe { g_ptr_array_free(all, 0) }
+        let provider = unsafe { gdk_content_provider_new_union(list, count) }
+        let set = unsafe { gdk_clipboard_set_content(gdk_display_get_clipboard(gdk_display_get_default()), provider) }
+        unsafe { g_object_unref(provider) }
+        unsafe { g_free(list) }
+        return
+    }
+    let held = unsafe { g_queue_new() }
+    let kinds = unsafe { gtk_target_list_new(0, 0) }
+    let mut count: u32 = 0
+    for (kind, data) in parts {
+        for k in expanded(kind) {
+            unsafe { gtk_target_list_add(kinds, atom(k), 0, count) }
+            unsafe { g_queue_push_tail(held, g_bytes_new(data)) }
+            count = count + 1
+        }
+    }
+    let size = unsafe { g_malloc0(4) }
+    let table = unsafe { gtk_target_table_new_from_list(kinds, size) }
+    let set = unsafe { gtk_clipboard_set_with_data(clipboard3(), table, count, clib.callback("eider_gtk__on_clip_give"), clib.callback("eider_gtk__on_clip_clear"), held) }
+    unsafe { gtk_target_table_free(table, count as i32) }
+    unsafe { gtk_target_list_unref(kinds) }
+    unsafe { g_free(size) }
+}
+
+// ---- files dropped on the page
+
+/// GTK 4. Only a drop of files comes here; the page gets all others.
+export fn on_drop(target: u64, value: u64, x: f64, y: f64, queue: u64) -> i32 uses ffi {
+    let files = unsafe { gdk_file_list_get_files(g_value_get_boxed(value)) }
+    let paths = unsafe { g_queue_new() }
+    let count = unsafe { g_slist_length(files) }
+    for i in 0..count {
+        let path = unsafe { g_file_get_path(g_slist_nth_data(files, i)) }
+        if path != 0 { unsafe { g_queue_push_tail(paths, path) } }
+    }
+    unsafe { g_slist_free(files) }
+    clib.put(queue, clib.DROP, clib.window_of(unsafe { gtk_event_controller_get_widget(target) }), paths, 0)
+    1
+}
+
+/// GTK 3: WebKit asks for the data while files are over the page, so it is known before the drop.
+export fn on_drag_data(view: u64, context: u64, x: i32, y: i32, data: u64, info: u32, time: u32, queue: u64) uses ffi {
+    let uris = unsafe { gtk_selection_data_get_uris(data) }
+    if uris != 0 {
+        unsafe { g_strfreev(g_object_get_data(view, "alloy-drag")) }
+        unsafe { g_object_set_data(view, "alloy-drag", uris) }
+        unsafe { g_object_set_data(view, "alloy-drag-of", context) }
+    }
+}
+
+export fn on_drag_drop(view: u64, context: u64, x: i32, y: i32, time: u32, queue: u64) -> i32 uses ffi {
+    let uris = unsafe { g_object_get_data(view, "alloy-drag") }
+    let of = unsafe { g_object_get_data(view, "alloy-drag-of") }
+    if uris == 0 || of != context { return 0 }
+    let paths = unsafe { g_queue_new() }
+    let count = unsafe { g_strv_length(uris) }
+    for i in 0..count {
+        let path = unsafe { g_filename_from_uri(clib.pointer(uris, i as u64), 0, 0) }
+        if path != 0 { unsafe { g_queue_push_tail(paths, path) } }
+    }
+    unsafe { g_strfreev(uris) }
+    unsafe { g_object_set_data(view, "alloy-drag", 0) }
+    unsafe { gtk_drag_finish(context, 1, 0, time) }
+    clib.put(queue, clib.DROP, clib.window_of(view), paths, 0)
+    1
+}
+
+/// Files that are dropped on `view` come as an event with their paths.
+pub fn take_files(gtk4: bool, view: u64, queue: u64) uses ffi {
+    if gtk4 {
+        let target = unsafe { gtk_drop_target_new(gdk_file_list_get_type(), 1) }
+        unsafe { gtk_event_controller_set_propagation_phase(target, 1) }
+        clib.connect(target, "drop", "eider_gtk__on_drop", queue)
+        unsafe { gtk_widget_add_controller(view, target) }
+    } else {
+        clib.connect(view, "drag-data-received", "eider_gtk__on_drag_data", queue)
+        clib.connect(view, "drag-drop", "eider_gtk__on_drag_drop", queue)
+    }
+}
+
+pub fn dropped(paths: u64) -> List[String] uses ffi {
+    let mut out: List[String] = List.new()
+    while true {
+        let one = unsafe { g_queue_pop_head(paths) }
+        if one == 0 { break }
+        out.push(str_of(clib.taken(one)))
+    }
+    unsafe { g_queue_free(paths) }
+    out
+}

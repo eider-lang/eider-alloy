@@ -1,7 +1,9 @@
 // The conversation between a page and the app, with an engine that only writes down what it is told.
 import core.sys
 import alloy.command
+import alloy.dialog
 import alloy.engine
+import alloy.menu
 import alloy.session
 import alloy.types
 
@@ -12,6 +14,12 @@ impl engine.Engine for Fake {
     fn change(self, window: u64, change: engine.Change) {}
     fn state(self, window: u64) -> engine.State { engine.State(1, 1, false, false, true, true) }
     fn close(self, window: u64) {}
+    fn set_menu(self, window: u64, items: List[menu.Item]) {}
+    fn mark(self, window: u64, id: String, enabled: Option[bool], checked: Option[bool]) {}
+    fn popup(self, window: u64, items: List[menu.Item]) {}
+    fn ask(self, window: u64, token: u64, what: dialog.Request) {}
+    fn read_clip(self, token: u64, kind: String) {}
+    fn write_clip(self, parts: List[(String, List[u8])]) {}
     fn turn(self) {}
     fn event(self) -> Option[engine.Event] { None }
     fn answer(self, message: u64, answer: Result[List[u8], List[u8]]) {

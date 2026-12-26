@@ -12,27 +12,21 @@
 
 import core.sys
 import std.bytes
+import std.utf8
+import alloy.clib
+import alloy.dialog
 import alloy.engine
+import alloy.gtk
+import alloy.menu
 
 extern "c" fn dlopen(name: str, flags: i32) -> u64
-extern "c" fn dlsym(library: u64, name: str) -> u64
 extern "c" fn dlerror() -> u64
-extern "c" fn strlen(text: u64) -> usize
-extern "c" fn bcopy(from: u64, inout to: List[u8])
-extern "c" fn getenv(name: str) -> u64
-extern "c" fn write(to: i32, text: List[u8]) -> i64
 extern "c" fn exit(code: i32)
 extern "c" fn _exit(code: i32)
 extern "c" fn fflush(stream: u64) -> i32
 extern "c" fn getrandom(inout into: List[u8], flags: u32) -> i64
 
-extern "c" fn g_strndup(text: List[u8]) -> u64
-extern "c" fn g_malloc0(size: usize) -> u64
-extern "c" fn g_free(memory: u64)
 extern "c" fn g_str_has_prefix(text: u64, prefix: u64) -> i32
-extern "c" fn g_queue_new() -> u64
-extern "c" fn g_queue_push_tail(queue: u64, entry: u64)
-extern "c" fn g_queue_pop_head(queue: u64) -> u64
 extern "c" fn g_main_context_default() -> u64
 extern "c" fn g_main_context_iteration(context: u64, wait: i32) -> i32
 extern "c" fn g_main_context_wakeup(context: u64)
@@ -40,26 +34,22 @@ extern "c" fn g_quark_from_string(text: str) -> u32
 extern "c" fn g_dataset_id_set_data_full(at: u64, key: u32, value: u64, free: u64)
 extern "c" fn g_dataset_id_get_data(at: u64, key: u32) -> u64
 extern "c" fn g_object_ref(object: u64) -> u64
-extern "c" fn g_object_unref(object: u64)
-extern "c" fn g_signal_connect_data(object: u64, signal: str, call: u64, data: u64, free: u64, flags: i32) -> u64
-extern "c" fn g_bytes_new(bytes: List[u8]) -> u64
-extern "c" fn g_bytes_unref(bytes: u64)
-extern "c" fn g_bytes_get_data(bytes: u64, size: u64) -> u64
-extern "c" fn g_bytes_get_size(bytes: u64) -> usize
 extern "c" fn g_get_monotonic_time() -> i64
 extern "c" fn g_input_stream_read_bytes(stream: u64, most: usize, stop: u64, error: u64) -> u64
 extern "c" fn g_memory_input_stream_new_from_bytes(bytes: u64) -> u64
 
 extern "c" fn gtk_init_check(argc: u64, argv: u64) -> i32
+extern "c" fn gtk_box_new(direction: i32, space: i32) -> u64
+extern "c" fn gtk_box_append(box: u64, child: u64) // GTK 4
+extern "c" fn gtk_widget_set_vexpand(widget: u64, on: i32)
+extern "c" fn gtk_widget_set_hexpand(widget: u64, on: i32)
+extern "c" fn gtk_widget_grab_focus(widget: u64)
 extern "c" fn gtk_window_new(kind: i32) -> u64
 extern "c" fn gtk_window_set_child(window: u64, child: u64) // GTK 4
 extern "c" fn gtk_container_add(window: u64, child: u64) // GTK 3
 extern "c" fn gtk_widget_show(widget: u64)
 extern "c" fn gtk_window_set_title(window: u64, title: u64)
 extern "c" fn gtk_window_set_default_size(window: u64, width: i32, height: i32)
-extern "c" fn gtk_window_present(window: u64)
-extern "c" fn gtk_window_destroy(window: u64) // GTK 4
-extern "c" fn gtk_widget_destroy(widget: u64) // GTK 3
 extern "c" fn gtk_widget_set_visible(widget: u64, on: i32)
 extern "c" fn gtk_widget_get_width(widget: u64) -> i32 // GTK 4
 extern "c" fn gtk_widget_get_height(widget: u64) -> i32 // GTK 4
@@ -86,13 +76,10 @@ extern "c" fn gdk_window_get_state(window: u64) -> i32 // GTK 3
 extern "c" fn gtk_window_begin_move_drag(window: u64, button: i32, x: i32, y: i32, time: u32) // GTK 3
 extern "c" fn gtk_window_begin_resize_drag(window: u64, edge: i32, button: i32, x: i32, y: i32, time: u32) // GTK 3
 extern "c" fn gtk_native_get_surface(window: u64) -> u64 // GTK 4
-extern "c" fn gdk_display_get_default() -> u64
 extern "c" fn gdk_display_get_default_seat(display: u64) -> u64
 extern "c" fn gdk_seat_get_pointer(seat: u64) -> u64
 extern "c" fn gdk_toplevel_begin_move(surface: u64, device: u64, button: i32, x: f64, y: f64, time: u32) // GTK 4
 extern "c" fn gdk_toplevel_begin_resize(surface: u64, edge: i32, device: u64, button: i32, x: f64, y: f64, time: u32) // GTK 4
-extern "c" fn g_object_set_data(object: u64, key: str, value: u64)
-extern "c" fn g_object_get_data(object: u64, key: str) -> u64
 
 extern "c" fn webkit_web_context_get_default() -> u64
 extern "c" fn webkit_web_context_register_uri_scheme(context: u64, scheme: str, call: u64, data: u64, free: u64)
@@ -102,6 +89,7 @@ extern "c" fn webkit_security_manager_register_uri_scheme_as_cors_enabled(manage
 extern "c" fn webkit_web_view_new() -> u64
 extern "c" fn webkit_web_view_get_user_content_manager(view: u64) -> u64
 extern "c" fn webkit_web_view_get_settings(view: u64) -> u64
+extern "c" fn webkit_web_view_execute_editing_command(view: u64, what: str)
 extern "c" fn webkit_web_view_load_uri(view: u64, uri: u64)
 extern "c" fn webkit_settings_set_enable_write_console_messages_to_stdout(settings: u64, on: i32)
 extern "c" fn webkit_user_script_new(source: u64, frames: i32, time: i32, allow: u64, block: u64) -> u64
@@ -130,61 +118,23 @@ extern "c" fn jsc_value_to_string(value: u64) -> u64
 extern "c" fn jsc_context_new() -> u64
 extern "c" fn jsc_value_new_string(context: u64, text: u64) -> u64
 
-const MESSAGE: u64 = 1
-const FILE: u64 = 2
-const CLOSING: u64 = 3
-
-fn copied(from: u64, size: usize) -> List[u8] uses ffi {
-    let mut out: List[u8] = List.new()
-    for i in 0..size { out.push(0) }
-    unsafe { bcopy(from, inout out) }
-    out
-}
-
-/// The text at `from`, which C ends with a NUL.
-fn text(from: u64) -> List[u8] uses ffi {
-    if from == 0 { return List.new() }
-    copied(from, unsafe { strlen(from) })
-}
-
-fn env(name: str) -> List[u8] uses ffi { text(unsafe { getenv(name) }) }
-
-/// The address of a function or a mark of this program, or 0.
-fn address(name: str) -> u64 uses ffi { unsafe { dlsym(0, name) } }
-
-fn say(line: List[u8]) uses ffi {
-    let mut out = line.copy()
-    out.push(10)
-    let written = unsafe { write(2, out) }
-}
-
-/// The window that `open` has noted on an object of it.
-fn window_of(object: u64) -> u64 uses ffi { if object == 0 { 0 } else { unsafe { g_object_get_data(object, "alloy-window") } } }
-
-fn put(queue: u64, kind: u64, window: u64, first: u64, second: u64) uses ffi {
-    unsafe { g_queue_push_tail(queue, kind) }
-    unsafe { g_queue_push_tail(queue, window) }
-    unsafe { g_queue_push_tail(queue, first) }
-    unsafe { g_queue_push_tail(queue, second) }
-}
-
 // ---- called by GTK
 
 export fn on_message(manager: u64, value: u64, reply: u64, queue: u64) -> i32 uses ffi {
     let kept = unsafe { webkit_script_message_reply_ref(reply) }
-    put(queue, MESSAGE, window_of(manager), kept, unsafe { jsc_value_to_string(value) })
+    clib.put(queue, clib.MESSAGE, clib.window_of(manager), kept, unsafe { jsc_value_to_string(value) })
     1
 }
 
 export fn on_request(request: u64, queue: u64) uses ffi {
     // Only a POST has a body. It is looked for here, because the request belongs to this thread.
     let kept = unsafe { g_object_ref(request) }
-    put(queue, FILE, window_of(unsafe { webkit_uri_scheme_request_get_web_view(request) }), kept, unsafe { webkit_uri_scheme_request_get_http_body(request) })
+    clib.put(queue, clib.FILE, clib.window_of(unsafe { webkit_uri_scheme_request_get_web_view(request) }), kept, unsafe { webkit_uri_scheme_request_get_http_body(request) })
 }
 
 /// GTK 4's close-request. The window stays: the app closes it.
 export fn on_close(window: u64, queue: u64) -> i32 uses ffi {
-    put(queue, CLOSING, window, 0, 0)
+    clib.put(queue, clib.CLOSING, window, 0, 0)
     1
 }
 
@@ -213,8 +163,8 @@ type Library = { name: str, file: str, gtk4: bool }
 /// The first form that this system has, ready to open a window, or the end of the program with what is missing.
 /// ALLOY_ENGINE=<name> takes that one or none; ALLOY_ENGINE_LOG=1 says what was tried.
 pub fn load() -> WebKitGtk uses ffi {
-    let only = env("ALLOY_ENGINE")
-    let log = env("ALLOY_ENGINE_LOG").len() > 0
+    let only = clib.env("ALLOY_ENGINE")
+    let log = clib.env("ALLOY_ENGINE_LOG").len() > 0
     let mut tried: List[u8] = List.new()
     let mut names: List[u8] = List.new()
     for l in List[
@@ -225,14 +175,14 @@ pub fn load() -> WebKitGtk uses ffi {
         names.extend(l.name.bytes())
         if only.len() > 0 && only != l.name.bytes() { continue }
         let library = unsafe { dlopen(l.file, 257) } // RTLD_LAZY | RTLD_GLOBAL
-        let why = if library == 0 { text(unsafe { dlerror() }) } else { "used".bytes() }
+        let why = if library == 0 { clib.text(unsafe { dlerror() }) } else { "used".bytes() }
         let mut line = l.name.bytes()
         line.extend(": ".bytes())
         line.extend(why)
         if log {
             let mut out = "alloy: engine ".bytes()
             out.extend(line)
-            say(out)
+            clib.say(out)
         }
         if library != 0 { return start(l) }
         tried.extend("\n  ".bytes())
@@ -249,7 +199,7 @@ pub fn load() -> WebKitGtk uses ffi {
 }
 
 fn fail(why: List[u8]) uses ffi {
-    say(why)
+    clib.say(why)
     unsafe { exit(1) }
 }
 
@@ -263,7 +213,7 @@ fn start(l: Library) -> WebKitGtk uses ffi {
     }
     let queue = unsafe { g_queue_new() }
     let context = unsafe { webkit_web_context_get_default() }
-    let on_request = address("eider_webkitgtk__on_request")
+    let on_request = clib.address("eider_webkitgtk__on_request")
     unsafe { webkit_web_context_register_uri_scheme(context, "alloy", on_request, queue, 0) }
     // As https is: module scripts, crypto.subtle and the like need it.
     let security = unsafe { webkit_web_context_get_security_manager(context) }
@@ -274,10 +224,10 @@ fn start(l: Library) -> WebKitGtk uses ffi {
 
 /// Whether the build has put a mark into the program: scripts/app.sh does so for a development build, which may
 /// do what a release must not.
-pub fn marked(name: str) -> bool uses ffi { address(name) != 0 }
+pub fn marked(name: str) -> bool uses ffi { clib.address(name) != 0 }
 
 /// A variable of the environment, empty without one.
-pub fn variable(name: str) -> List[u8] uses ffi { env(name) }
+pub fn variable(name: str) -> List[u8] uses ffi { clib.env(name) }
 
 /// Text that nobody can guess.
 pub fn secret() -> List[u8] uses ffi {
@@ -304,15 +254,6 @@ pub fn leave() uses ffi {
 /// Makes `turn` return, from any thread, once the engine is loaded.
 pub fn wake() uses ffi { unsafe { g_main_context_wakeup(0) } }
 
-fn connect(object: u64, signal: str, name: str, data: u64) uses ffi {
-    let call = address(name)
-    if call == 0 { panic("alloy: {name} is not in the program: build it with scripts/app.sh") }
-    let id = unsafe { g_signal_connect_data(object, signal, call, data, 0, 0) }
-}
-
-/// The C int whose bytes are `b`. Sizes are not negative.
-fn int(b: List[u8]) -> i32 { b[0] as i32 + b[1] as i32 * 256 + b[2] as i32 * 65536 }
-
 /// GTK's word for no least size is -1.
 fn at_least(size: i32) -> i32 { if size > 0 { size } else { 0 - 1 } }
 
@@ -330,7 +271,7 @@ impl engine.Engine for WebKitGtk {
     fn open(self, options: engine.Options, parent: u64, url: List[u8], bridge: List[u8]) -> u64 uses ffi {
         let view = unsafe { webkit_web_view_new() }
         let manager = unsafe { webkit_web_view_get_user_content_manager(view) }
-        connect(manager, "script-message-with-reply-received::alloy", "eider_webkitgtk__on_message", self.queue)
+        clib.connect(manager, "script-message-with-reply-received::alloy", "eider_webkitgtk__on_message", self.queue)
         let registered = unsafe { webkit_user_content_manager_register_script_message_handler_with_reply(manager, "alloy", 0) }
         let script = unsafe { g_strndup(bridge) }
         let early = unsafe { webkit_user_script_new(script, 1, 0, 0, 0) } // in the top frame, before the page's scripts
@@ -338,22 +279,33 @@ impl engine.Engine for WebKitGtk {
         unsafe { webkit_user_script_unref(early) }
         unsafe { g_free(script) }
         // The origin is never freed: the window asks for it until the program ends.
-        connect(view, "decide-policy", "eider_webkitgtk__on_policy", unsafe { g_strndup(engine.origin(url)) })
-        if env("ALLOY_CONSOLE").len() > 0 {
+        clib.connect(view, "decide-policy", "eider_webkitgtk__on_policy", unsafe { g_strndup(engine.origin(url)) })
+        if clib.env("ALLOY_CONSOLE").len() > 0 {
             unsafe { webkit_settings_set_enable_write_console_messages_to_stdout(webkit_web_view_get_settings(view), 1) }
         }
 
         let window = unsafe { gtk_window_new(0) } // GTK 4 takes no argument, and does not look at it
+        let box = unsafe { gtk_box_new(1, 0) } // the menu bar goes on top of the page
+        unsafe { gtk_widget_set_hexpand(view, 1) }
+        unsafe { gtk_widget_set_vexpand(view, 1) }
         if self.gtk4 {
-            unsafe { gtk_window_set_child(window, view) }
+            unsafe { gtk_box_append(box, view) }
+            unsafe { gtk_window_set_child(window, box) }
+            gtk.follow_pointer(box)
         } else {
-            unsafe { gtk_container_add(window, view) }
+            unsafe { gtk_container_add(box, view) }
+            unsafe { gtk_container_add(window, box) }
             unsafe { gtk_widget_show(view) }
+            unsafe { gtk_widget_show(box) }
         }
+        unsafe { gtk_widget_grab_focus(view) }
+        unsafe { g_object_set_data(window, "alloy-view", view) }
+        unsafe { g_object_set_data(window, "alloy-box", box) }
+        if options.files { gtk.take_files(self.gtk4, view, self.queue) }
         if self.gtk4 {
-            connect(window, "close-request", "eider_webkitgtk__on_close", self.queue)
+            clib.connect(window, "close-request", "eider_webkitgtk__on_close", self.queue)
         } else {
-            connect(window, "delete-event", "eider_webkitgtk__on_delete", self.queue)
+            clib.connect(window, "delete-event", "eider_webkitgtk__on_delete", self.queue)
         }
         unsafe { g_object_set_data(manager, "alloy-window", window) }
         unsafe { g_object_set_data(view, "alloy-window", window) }
@@ -391,6 +343,7 @@ impl engine.Engine for WebKitGtk {
             engine.Minimize => { if self.gtk4 { unsafe { gtk_window_minimize(window) } } else { unsafe { gtk_window_iconify(window) } } }
             engine.Visible(on) => { if on { unsafe { gtk_window_present(window) } } else { unsafe { gtk_widget_set_visible(window, 0) } } }
             engine.Focus => { unsafe { gtk_window_present(window) } }
+            engine.Edit(what) => { unsafe { webkit_web_view_execute_editing_command(g_object_get_data(window, "alloy-view"), what) } }
             engine.Drag(edge, button, x, y, a, b) => { if self.gtk4 { self.drag(window, edge, button, x, y) } else if edge < 0 { unsafe { gtk_window_begin_move_drag(window, button, a, b, 0) } } else { unsafe { gtk_window_begin_resize_drag(window, edge, button, a, b, 0) } } }
         }
     }
@@ -413,8 +366,8 @@ impl engine.Engine for WebKitGtk {
         let max = unsafe { gtk_window_is_maximized(window) }
         let seen = unsafe { gtk_widget_get_visible(window) }
         let active = unsafe { gtk_window_is_active(window) }
-        let mut width = int(copied(size, 4))
-        let mut height = int(copied(size + 4, 4))
+        let mut width = clib.int(size)
+        let mut height = clib.int(size + 4)
         unsafe { g_free(size) }
         if self.gtk4 && (full || max != 0) { // GTK 4 gave the size to go back to
             width = unsafe { gtk_widget_get_width(window) }
@@ -423,7 +376,22 @@ impl engine.Engine for WebKitGtk {
         engine.State(width, height, max != 0, full, seen != 0, active != 0)
     }
 
+    fn set_menu(self, window: u64, items: List[menu.Item]) uses ffi {
+        gtk.set_menu(self.gtk4, window, unsafe { g_object_get_data(window, "alloy-box") }, self.queue, items)
+    }
+
+    fn mark(self, window: u64, id: String, enabled: Option[bool], checked: Option[bool]) uses ffi { gtk.mark(window, id.bytes(), enabled, checked) }
+
+    fn popup(self, window: u64, items: List[menu.Item]) uses ffi {
+        gtk.popup(self.gtk4, window, unsafe { g_object_get_data(window, "alloy-box") }, self.queue, items)
+    }
+
+    fn ask(self, window: u64, token: u64, what: dialog.Request) uses ffi { gtk.ask(self.gtk4, window, token, self.queue, what) }
+    fn read_clip(self, token: u64, kind: String) uses ffi { gtk.read_clip(self.gtk4, self.queue, token, kind) }
+    fn write_clip(self, parts: List[(String, List[u8])]) uses ffi { gtk.write_clip(self.gtk4, parts) }
+
     fn close(self, window: u64) uses ffi {
+        gtk.unhang(self.gtk4, window)
         if self.gtk4 { unsafe { gtk_window_destroy(window) } } else { unsafe { gtk_widget_destroy(window) } }
     }
 
@@ -439,15 +407,19 @@ impl engine.Engine for WebKitGtk {
         let window = unsafe { g_queue_pop_head(self.queue) }
         let first = unsafe { g_queue_pop_head(self.queue) }
         let second = unsafe { g_queue_pop_head(self.queue) }
-        if kind == MESSAGE {
-            let message = text(second)
+        if kind == clib.MESSAGE {
+            let message = clib.text(second)
             unsafe { g_free(second) }
             return Some(engine.Message(window, first, message))
         }
-        if kind == FILE {
-            let path = text(unsafe { webkit_uri_scheme_request_get_path(first) })
+        if kind == clib.FILE {
+            let path = clib.text(unsafe { webkit_uri_scheme_request_get_path(first) })
             return Some(engine.Request(window, first, path, second))
         }
+        if kind == clib.MENU { return Some(engine.Menu(window, utf8.lossy(clib.taken(first)))) }
+        if kind == clib.CHOSE { return Some(engine.Answered(window, gtk.answered(self.gtk4, first, second))) }
+        if kind == clib.CLIP { return Some(engine.Clip(window, if first == 0 { None } else { Some(clib.unpacked(first)) })) }
+        if kind == clib.DROP { return Some(engine.Dropped(window, gtk.dropped(first))) }
         Some(engine.Closing(window))
     }
 
@@ -498,7 +470,7 @@ impl engine.Engine for WebKitGtk {
             let data = unsafe { g_input_stream_read_bytes(body, 16777216, 0, 0) }
             let mut size: usize = 0
             if data != 0 { size = unsafe { g_bytes_get_size(data) } }
-            if size > 0 { out.extend(copied(unsafe { g_bytes_get_data(data, 0) }, size)) }
+            if size > 0 { out.extend(clib.copied(unsafe { g_bytes_get_data(data, 0) }, size)) }
             if data != 0 { unsafe { g_bytes_unref(data) } }
             if size == 0 { break }
         }

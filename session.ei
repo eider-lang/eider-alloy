@@ -24,7 +24,9 @@ import std.atomic
 import std.bytes
 import alloy.assets
 import alloy.command
+import alloy.dialog
 import alloy.engine
+import alloy.menu
 import alloy.policy
 
 /// How many handlers run at once, how many calls may wait for that, and how many streams may be open.
@@ -45,10 +47,17 @@ pub type Note =
     | Emitted(window: String, text: List[u8])   // "" for all windows
     | Decided(key: u64, close: bool)
     | Overdue(key: u64)
+    | Done(key: u64)
     | Open(options: engine.Options)
     | Do(window: String, change: engine.Change)
     | Close(window: String)
     | Ask(window: String, to: Chan[engine.State])
+    | SetMenu(items: List[menu.Item])
+    | Mark(id: String, enabled: Option[bool], checked: Option[bool])
+    | Popup(window: String, items: List[menu.Item])
+    | Dialog(window: String, what: dialog.Request, to: Chan[dialog.Answer])
+    | ReadClip(kind: String, to: Chan[List[u8]])
+    | WriteClip(parts: List[(String, List[u8])])
     | Found(request: u64, file: assets.File, policy: List[u8])
 
 /// An event on its way to `left` windows. The last that takes it gives the credit back.
@@ -72,8 +81,10 @@ pub type Session = {
     name: String,
     open: bool,
     shown: bool,
+    menu: bool,
     asking: bool,
     wants: List[List[u8]],
+    works: u64,
     timer: Chan[bool],
     first: u64,
     api: command.Api,
@@ -94,7 +105,7 @@ pub type Session = {
 /// has sent a note.
 pub fn new(api: command.Api, name: String, number: u64, secret: List[u8], notes: Chan[Note], wake: fn()) -> Session {
     let first = number * 65536
-    Session(0, name, true, false, false, List.new(), Chan.new(), first, api, secret, notes, wake, first, Map.new(), Map.new(), List.new(), List.new(), List.new(), false, None)
+    Session(0, name, true, false, false, false, List.new(), 0, Chan.new(), first, api, secret, notes, wake, first, Map.new(), Map.new(), List.new(), List.new(), List.new(), false, None)
 }
 
 /// Which session a note is for: its `number`.
@@ -359,6 +370,7 @@ impl Session {
                 self.asking = false
             }
             Overdue(key) => { self.tasks.remove(key) }
+            Done(key) => { self.tasks.remove(key) }
             _ => {}
         }
     }
@@ -413,6 +425,19 @@ impl Session {
         }))
     }
 
+    /// Runs something of the app's in a task: a menu's handler. A `Done` follows.
+    fn work(inout self, run: fn()) uses threads {
+        let notes = self.notes
+        let wake = self.wake
+        self.works = self.works + 1
+        let key = self.own(2 + self.works % 4000000000)
+        self.tasks.insert(key, spawn(|| -> () {
+            run()
+            notes.send(Done(key))
+            wake()
+        }))
+    }
+
     /// The window has closed.
     fn close[E: engine.Engine](inout self, ui: E) uses ffi {
         self.open = false
@@ -427,6 +452,7 @@ impl Session {
             Ended(key, _) => { self.tasks.remove(key) }
             Decided(key, _) => { self.tasks.remove(key) }
             Overdue(key) => { self.tasks.remove(key) }
+            Done(key) => { self.tasks.remove(key) }
             _ => {}
         }
     }

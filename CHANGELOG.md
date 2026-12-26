@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.10.1 (2026-12-26)
+
+The desktop around the page, on Linux (docs/desktop.md).
+
+- Menu bars, shortcuts and menus at the pointer: `app.menu`, `app.on_menu`, `app.menus`, `window.popup`.
+- Dialogs to open and save files, choose a folder, and ask a question: `window.choose`, `window.message`.
+- The clipboard: text, HTML, images, or anything with a media type: `app.clipboard`.
+- Files dropped on a window come with their paths: `app.on_files`.
+
 ## 0.10.0 (2026-12-26)
 
 The first release, for Linux: typed commands, windows, and pages from any web framework.

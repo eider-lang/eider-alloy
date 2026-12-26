@@ -1,0 +1,28 @@
+//! alloy.dialog: what an app can ask the user in a dialog of the system.
+
+pub type Action = | Open | Save | Folder
+
+/// `dialog.open("Open a note")` and so on give one to change.
+pub type Files = {
+    action: Action,
+    title: String,
+    many: bool,                           // several files
+    filters: List[(String, List[String])],  // a name and its patterns: ("Images", ["*.png", "*.jpg"])
+    folder: String,                       // where to start, or ""
+    name: String,                         // the name that `save` proposes
+}
+
+pub fn open(title: str) -> Files { Files(Open, String.from(title), false, List.new(), String.from(""), String.from("")) }
+pub fn save(title: str, name: str) -> Files { Files(Save, String.from(title), false, List.new(), String.from(""), String.from(name)) }
+pub fn folder(title: str) -> Files { Files(Folder, String.from(title), false, List.new(), String.from(""), String.from("")) }
+
+/// A message with buttons, from left to right. The last one is what Enter does.
+pub type Message = { text: String, detail: String, buttons: List[String] }
+
+pub fn message(text: str, detail: str) -> Message { Message(String.from(text), String.from(detail), List[String.from("OK")]) }
+pub fn question(text: str, detail: str, buttons: List[String]) -> Message { Message(String.from(text), String.from(detail), buttons) }
+
+pub type Request = | Choose(Files) | Show(Message)
+
+/// `button` counts from 0, and is -1 when the user closed the dialog.
+pub type Answer = { button: i32, paths: List[String] }

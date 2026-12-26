@@ -1,0 +1,115 @@
+//! alloy.menu: menus as values. The bar of a window, or one that opens at the pointer.
+//!
+//! ```text
+//! app.menu(List[
+//!     menu.sub("File", List[menu.item("open", "Open…", "CmdOrCtrl+O"), menu.line(), menu.quit()]),
+//!     menu.edit(),
+//! ])
+//! app.on_menu(|id: String, window: alloy.Window| -> () { .. })
+//! ```
+
+import std.bytes
+
+pub type Item =
+    | Entry(id: String, label: String, key: String, enabled: bool, checked: Option[bool])
+    | Sub(label: String, items: List[Item])
+    | Line
+    | Standard(what: str)  // labelled by the system, and done by Alloy
+
+/// An entry. `key` is its shortcut or "": "CmdOrCtrl+Shift+S", "F5".
+pub fn item(id: str, label: str, key: str) -> Item { Entry(String.from(id), String.from(label), String.from(key), true, None) }
+
+/// An entry with a check mark. A click does not change it: the app does (`Menus.check`).
+pub fn check(id: str, label: str, key: str, on: bool) -> Item { Entry(String.from(id), String.from(label), String.from(key), true, Some(on)) }
+
+pub fn sub(label: str, items: List[Item]) -> Item { Sub(String.from(label), items) }
+pub fn line() -> Item { Line }
+pub fn quit() -> Item { Standard("quit") }
+pub fn close() -> Item { Standard("close") }
+pub fn undo() -> Item { Standard("undo") }
+pub fn redo() -> Item { Standard("redo") }
+pub fn cut() -> Item { Standard("cut") }
+pub fn copy() -> Item { Standard("copy") }
+pub fn paste() -> Item { Standard("paste") }
+pub fn select_all() -> Item { Standard("select_all") }
+
+/// The usual Edit menu. Text fields have these shortcuts without it, except on macOS.
+pub fn edit() -> Item {
+    sub("Edit", List[undo(), redo(), line(), cut(), copy(), paste(), line(), select_all()])
+}
+
+/// The name and the shortcut of a standard entry, as GTK has them, and WebKit's name for what it does.
+pub fn standard(what: str) -> (str, str, str) {
+    if what == "quit" { return ("_Quit", "CmdOrCtrl+Q", "") }
+    if what == "close" { return ("_Close", "CmdOrCtrl+W", "") }
+    if what == "undo" { return ("_Undo", "CmdOrCtrl+Z", "Undo") }
+    if what == "redo" { return ("_Redo", "CmdOrCtrl+Shift+Z", "Redo") }
+    if what == "cut" { return ("Cu_t", "CmdOrCtrl+X", "Cut") }
+    if what == "copy" { return ("_Copy", "CmdOrCtrl+C", "Copy") }
+    if what == "paste" { return ("_Paste", "CmdOrCtrl+V", "Paste") }
+    ("Select _All", "CmdOrCtrl+A", "SelectAll")
+}
+
+/// A shortcut as GTK writes it: "<Control><Shift>s". None when it is not one.
+pub fn gtk_key(key: List[u8]) -> Option[List[u8]] {
+    let mut out: List[u8] = List.new()
+    let words = bytes.split(key, 43)
+    for i in 0..words.len() {
+        let w = lower(words[i])
+        if w.len() == 0 { return None }
+        if i + 1 < words.len() {
+            if w == "cmdorctrl".bytes() || w == "ctrl".bytes() || w == "control".bytes() {
+                out.extend("<Control>".bytes())
+            } else if w == "shift".bytes() {
+                out.extend("<Shift>".bytes())
+            } else if w == "alt".bytes() || w == "option".bytes() {
+                out.extend("<Alt>".bytes())
+            } else if w == "super".bytes() || w == "cmd".bytes() {
+                out.extend("<Super>".bytes())
+            } else {
+                return None
+            }
+        } else if w.len() == 1 {
+            if (w[0] >= 97 && w[0] <= 122) || (w[0] >= 48 && w[0] <= 57) { out.extend(w) } else {
+                match sign(w[0]) {
+                    Some(name) => { out.extend(name.bytes()) }
+                    None => { return None }
+                }
+            }
+        } else {
+            out.extend(named(w)?)
+        }
+    }
+    Some(out)
+}
+
+fn lower(b: List[u8]) -> List[u8] {
+    let mut out: List[u8] = List.new()
+    for c in b { out.push(if c >= 65 && c <= 90 { c + 32 } else { c }) }
+    out
+}
+
+fn sign(c: u8) -> Option[str] {
+    if c == 44 { return Some("comma") }
+    if c == 45 { return Some("minus") }
+    if c == 46 { return Some("period") }
+    if c == 47 { return Some("slash") }
+    if c == 61 { return Some("equal") }
+    None
+}
+
+fn named(w: List[u8]) -> Option[List[u8]] {
+    for (ours, theirs) in List[
+        ("plus", "plus"), ("enter", "Return"), ("return", "Return"), ("escape", "Escape"), ("esc", "Escape"), ("tab", "Tab"),
+        ("space", "space"), ("backspace", "BackSpace"), ("delete", "Delete"), ("insert", "Insert"), ("home", "Home"), ("end", "End"),
+        ("pageup", "Page_Up"), ("pagedown", "Page_Down"), ("left", "Left"), ("right", "Right"), ("up", "Up"), ("down", "Down"),
+    ] {
+        if w == ours.bytes() { return Some(theirs.bytes()) }
+    }
+    if w[0] == 102 { // f1 to f24
+        if let Some(n) = bytes.parse_u64(bytes.slice(w, 1, w.len())) {
+            if n >= 1 && n <= 24 { return Some("F{n}".bytes()) }
+        }
+    }
+    None
+}

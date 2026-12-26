@@ -27,6 +27,7 @@ jobs:
           sh /tmp/install.sh --version "$EIDER_VERSION" --toolchain-version "$EIDER_VERSION"
           echo "$HOME/.eider/bin" >> "$GITHUB_PATH"
       - run: sh scripts/version.sh check
+      - run: sh scripts/symbols.sh check
       - run: sh scripts/test.sh
       - run: sh scripts/app.sh examples/hello
       - run: sh scripts/smoke.sh
