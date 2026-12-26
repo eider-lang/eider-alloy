@@ -46,6 +46,8 @@ extern "c" fn g_file_test(path: u64, what: i32) -> i32
 extern "c" fn g_set_prgname(name: u64)
 extern "c" fn g_setenv(name: str, value: str, replace: i32) -> i32
 extern "c" fn g_unix_signal_add(signal: i32, call: u64, data: u64) -> u32
+extern "c" fn g_object_class_find_property(class: u64, name: u64) -> u64
+extern "c" fn g_value_set_int(value: u64, n: i32)
 extern "c" fn g_value_set_boolean(value: u64, on: i32)
 
 extern "c" fn gtk_settings_get_default() -> u64
@@ -529,10 +531,21 @@ impl engine.Engine for WebKitGtk {
     }
 
     fn dark(self, on: bool) uses ffi {
+        let settings = unsafe { gtk_settings_get_default() }
+        // GTK 4.20 has a setting of its own for it, which WebKitGTK then goes by. An enum: 2 is dark, 3 light.
+        let name = unsafe { g_strndup("gtk-interface-color-scheme".bytes()) }
+        let newer = unsafe { g_object_class_find_property(clib.pointer(settings, 0), name) }
+        unsafe { g_free(name) }
         let value = unsafe { g_malloc0(24) } // a GValue
-        let same = unsafe { g_value_init(value, 20) } // of a gboolean
-        unsafe { g_value_set_boolean(value, if on { 1 } else { 0 }) }
-        unsafe { g_object_set_property(gtk_settings_get_default(), "gtk-application-prefer-dark-theme", value) }
+        if newer != 0 {
+            let same = unsafe { g_value_init(value, 24) } // of an int
+            unsafe { g_value_set_int(value, if on { 2 } else { 3 }) }
+            unsafe { g_object_set_property(settings, "gtk-interface-color-scheme", value) }
+        } else {
+            let same = unsafe { g_value_init(value, 20) } // of a gboolean
+            unsafe { g_value_set_boolean(value, if on { 1 } else { 0 }) }
+            unsafe { g_object_set_property(settings, "gtk-application-prefer-dark-theme", value) }
+        }
         unsafe { g_free(value) }
     }
 
