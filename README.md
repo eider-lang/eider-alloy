@@ -5,6 +5,7 @@ family of Tauri and Electron: the page runs in the system's webview, and what it
 
 **Early: a prototype that opens one window, on Linux only.** macOS and Windows first need Eider itself to run there. The
 [open issues](https://github.com/klxdev/eider-alloy/issues) are the roadmap.
+iOS and Android are not planned before 1.0.
 
 ```eider
 import alloy

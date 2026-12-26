@@ -21,6 +21,7 @@
 **The native host has `main` and the main thread.** Eider runs its own `main` on a thread of its runtime, never the
 process's main thread (`ei_main` in eider-lang's `core/eider_rt.c`), and AppKit wants its UI on the main one. So an app is
 an Eider *library* with `export fn app_main()`, and the host links it, as eider-bao does with JavaScriptCore.
+Decided on 2026-12-26 ([#3](https://github.com/klxdev/eider-alloy/issues/3)); the `alloy` command is to hide the extra build step.
 
 **No app code runs on the UI thread.** Messages go through a queue to Eider, and answers are posted back. A handler may
 block for as long as it likes: the window goes on drawing, and other handlers go on answering.
