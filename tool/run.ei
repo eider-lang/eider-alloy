@@ -1,0 +1,45 @@
+//! Running other programs.
+
+import std.child
+import std.env
+import std.fs
+import std.proc
+import std.strings
+import std.utf8
+
+pub fn words(all: List[str]) -> List[List[u8]] {
+    let mut out: List[List[u8]] = List.new()
+    for w in all { out.push(w.bytes()) }
+    out
+}
+
+/// Runs a program in `dir`, with all it says in the file `log`, and `more` in its environment. Its exit code, or 128 and the signal.
+pub fn quiet(argv: List[List[u8]], dir: String, log: String, more: List[(str, String)]) -> Result[i32, String] uses io, fs, net {
+    let mut o = child.options().with_cwd(dir.bytes()).with_stdin(child.Null).with_stdout(child.File(log.bytes())).with_stderr(child.Stdout)
+    for (k, v) in more { o = o.with_env(k.bytes(), v.bytes()) }
+    let c = child.start_with(argv, o)?
+    let e = child.wait(c.pid)?
+    Ok(if e.signal != 0 { 128 + e.signal } else { e.code })
+}
+
+/// The same with its words on the terminal.
+pub fn loud(argv: List[List[u8]], dir: String) -> Result[i32, String] uses io, fs, net {
+    let c = child.start_with(argv, child.options().with_cwd(dir.bytes()))?
+    let e = child.wait(c.pid)?
+    Ok(if e.signal != 0 { 128 + e.signal } else { e.code })
+}
+
+/// What a program prints, or None when it is not there or fails.
+pub fn said(argv: List[List[u8]]) -> Option[String] uses io, fs, net {
+    match proc.output(argv) {
+        Ok(o) => if o.code == 0 { Some(utf8.lossy(o.out)) } else { None }
+        Err(e) => None
+    }
+}
+
+/// Whether the PATH has a program.
+pub fn has(name: str) -> bool uses io, fs {
+    let path = utf8.lossy(env.get("PATH".bytes()).unwrap_or(List.new()))
+    for d in strings.split(path, ":") { if fs.exists("{d}/{name}".bytes()) { return true } }
+    false
+}

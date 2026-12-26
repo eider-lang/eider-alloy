@@ -1,0 +1,62 @@
+//! `alloy new`: an app from templates/.
+
+import std.fs
+import std.strings
+import std.utf8
+
+/// The frameworks that there are templates for.
+pub fn kinds(home: String) -> List[String] uses fs {
+    let mut out: List[String] = List.new()
+    for d in fs.sort(fs.list("{home}/templates".bytes()).unwrap_or(List.new())) { if d != "base".bytes() { out.push(utf8.lossy(d)) } }
+    out
+}
+
+fn copy(from: String, to: String) -> Result[bool, String] uses fs { fs.write("{to}".bytes(), fs.read(from.bytes())?) }
+
+/// `released`: the app gets this version of Alloy from GitHub, rather than the directory `home`.
+pub fn create(home: String, version: String, released: bool, kind: String, dir: String) -> Result[String, String] uses fs {
+    if !kinds(home).contains(kind) {
+        let all = strings.join(kinds(home), ", ")
+        return Err("there is no template for {kind}, only for {all}")
+    }
+    let app = utf8.lossy(fs.absolute(dir.bytes())?)
+    let parts = strings.split(app, "/")
+    let name = parts[parts.len() - 1]
+    let mut good = name.len() > 0 && name.bytes()[0] >= 97 && name.bytes()[0] <= 122
+    for c in name.bytes() { good = good && ((c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 45 || c == 95) }
+    if !good { return Err("the name must begin with a-z and have only a-z, 0-9, - and _: {name}") }
+    if fs.exists(app.bytes()) {
+        if fs.list(app.bytes())?.len() > 0 { return Err("{app} is not empty") }
+    }
+    let base = "{home}/templates/base"
+    let made = fs.mkdir_all(app.bytes())?
+    let copied = fs.copy_all("{home}/templates/{kind}".bytes(), app.bytes(), List.new())?
+    for f in List["eider.toml", "main.ei", "alloy.toml"] { copy("{base}/{f}", "{app}/{f}")? }
+    let plain = kind == String.from("html")
+    if plain {
+        copy("{base}/style.css", "{app}/web/style.css")?
+        let wrote = fs.write_text("{app}/.gitignore".bytes(), "target/\n")?
+    } else {
+        copy("{base}/style.css", "{app}/src/style.css")?
+        let made2 = fs.mkdir_all("{app}/src/alloy".bytes())?
+        copy("{home}/js/alloy.d.ts", "{app}/src/alloy/alloy.d.ts")?
+        copy("{base}/commands.d.ts", "{app}/src/alloy/commands.d.ts")?
+        for f in fs.list("{home}/js/helpers".bytes())? {
+            let n = utf8.lossy(f)
+            if n == String.from("command.ts") || strings.starts_with(n, "{kind}.") { copy("{home}/js/helpers/{n}", "{app}/src/alloy/{n}")? }
+        }
+        let wrote = fs.write_text("{app}/.gitignore".bytes(), "dist/\nnode_modules/\ntarget/\n")?
+    }
+    let from = if released { "git = \"https://github.com/klxdev/eider-alloy.git\"\nversion = \"{version}\"" } else { "path = \"{home}\"" }
+    for f in fs.walk(app.bytes(), List.new())? {
+        let at = utf8.lossy(fs.join(app.bytes(), f))
+        if fs.is_dir(at.bytes()) { continue }
+        let old = fs.read_text(at.bytes()).unwrap_or(String.from(""))
+        let mut text = strings.replace(old, "path = \"ALLOY\"", from)
+        text = strings.replace(text, "WEBDIR", if plain { "web" } else { "dist" })
+        text = strings.replace(text, "PACKAGE", strings.replace(name, "-", "_")) // Eider allows no - in it
+        text = strings.replace(text, "NAME", name)
+        if text != old { let wrote = fs.write_text(at.bytes(), text)? }
+    }
+    Ok(app)
+}

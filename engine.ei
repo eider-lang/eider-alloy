@@ -59,6 +59,7 @@ pub type Event =
     | Dropped(window: u64, paths: List[String])
     | Heard(said: Said)                                     // over D-Bus, on Linux
     | Broken(window: u64)                                       // the process that shows the page has ended
+    | News                                                      // in a development build: `alloy dev` has something to say
     | Quit
 
 /// All of it is called on the main thread, except `read` and `now`.
@@ -83,6 +84,8 @@ pub trait Engine {
     fn write_clip(self, parts: List[(String, List[u8])])
     /// Loads the page again after a `Broken`. `safe`: without the graphics card from now on.
     fn reload(self, window: u64, safe: bool)
+    /// Runs a script in the page, whose result nobody wants.
+    fn evaluate(self, window: u64, script: List[u8])
     /// What pages and dialogs take as the user's choice of dark or light.
     fn dark(self, on: bool)
     /// Removes the window. Its messages and requests may still be answered.

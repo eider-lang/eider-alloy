@@ -52,7 +52,7 @@ late for another in the same process. `ALLOY_ENGINE=<name>` forces one, and `ALL
 ## Four rules
 
 **`app_main` is on the process's main thread.** AppKit wants its UI there, and Eider runs its own `main` on a thread of its runtime
-(`ei_main` in eider-lang's `core/eider_rt.c`). So an app is an Eider *library* with `export fn app_main()`, and `scripts/app.sh`
+(`ei_main` in eider-lang's `core/eider_rt.c`). So an app is an Eider *library* with `export fn app_main()`, and `alloy build` (tool/build.ei)
 links it with `start` of `alloy.ei` as the program's `main`. Until 2026-12-26 a host in C did this
 ([#3](https://github.com/klxdev/eider-alloy/issues/3)); now Eider does all of it, as the maintainer asked.
 

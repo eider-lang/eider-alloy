@@ -30,7 +30,7 @@ program() { # name, [--dev]: the program web-<name>
   p=$here/target/web/web-$1
   printf '[package]\nname = "web"\nversion = "0.1.0"\neider = "0.10"\n\n[deps.alloy]\npath = "%s"\nuses = ["ffi", "threads"]\n' "$here" > "$p/eider.toml"
   cp "$web/main.ei" "$p/main.ei"
-  sh "$here/scripts/app.sh" $2 "$p"
+  sh "$here/scripts/alloy.sh" "${2:-build}" "$p" $3
 }
 build() {
   p=$here/target/web/web-$1
@@ -54,7 +54,7 @@ build() {
     (cd "$web" && APP=$1 OUT=$p/web npx vite build) > "$T/$1.log" 2>&1 || { cat "$T/$1.log"; echo "FAIL $1: vite build"; return 1; }
   fi
   program "$1" > "$T/$1.log" 2>&1 || { cat "$T/$1.log"; echo "FAIL $1: build"; return 1; }
-  [ "$1" != angular ] || [ "$(program angular --types)" = "$(cat "$web/commands.d.ts")" ] || { echo "FAIL $1: tests/web/commands.d.ts is not what app.sh --types prints"; return 1; }
+  [ "$1" != angular ] || [ "$(program angular types)" = "$(cat "$web/commands.d.ts")" ] || { echo "FAIL $1: tests/web/commands.d.ts is not what alloy types prints"; return 1; }
 }
 use() { # app, engine
   in_window "$1-$2" "$here/target/web-$1" "$2" "$2"
@@ -75,7 +75,7 @@ for a in $all; do for e in $engines; do start use "$a" "$e"; done; done; finish
 # Hot reload, on the first engine: it is the frameworks' and Vite's work, and Alloy has to let it through.
 mkdir -p "$here/target/web/web-dev/web"
 : > "$here/target/web/web-dev/web/index.html"
-program dev --dev > "$T/dev.log" 2>&1 || { cat "$T/dev.log"; exit 1; }
+program dev build --dev > "$T/dev.log" 2>&1 || { cat "$T/dev.log"; exit 1; }
 hot() { # app, port
   src=$web/.dev/$1
   mkdir -p "$src"

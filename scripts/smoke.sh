@@ -3,10 +3,10 @@
 # installed, at the same time. With both, also as on a system without the preferred one: a broken
 # libwebkitgtk-6.0 that is found first stands for one that is missing.
 here=$(cd "$(dirname "$0")/.." && pwd -P)
-sh "$here/scripts/app.sh" "$here/tests/smoke" || exit $?
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 . "$here/scripts/window.sh"
+sh "$here/scripts/alloy.sh" build "$here/tests/smoke" || exit $?
 smoke=$here/target/smoke
 export ALLOY_DEV_URL=http://127.0.0.1:9/ # a release build must not follow it
 jobs=

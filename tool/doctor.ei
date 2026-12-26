@@ -1,0 +1,74 @@
+//! `alloy doctor`: what this machine lacks to build and run apps, and the command that installs it.
+
+import std.fs
+import std.strings
+import alloy_tool.build
+import alloy_tool.run
+
+pub type Finding = { what: String, ok: bool, needed: bool, detail: String, fix: String }
+
+/// The system's family by /etc/os-release: "fedora", "debian", "arch", "suse" or "".
+pub fn family(release: String) -> str {
+    let mut ids = String.from(" ")
+    for line in strings.lines(release) {
+        if let Some((k, v)) = strings.split_once(line, "=") {
+            if k == String.from("ID") || k == String.from("ID_LIKE") { 
+                ids.append(strings.replace(v, "\"", ""))
+                ids.push_str(" ")
+            }
+        }
+    }
+    for (id, f) in List[("fedora", "fedora"), ("rhel", "fedora"), ("debian", "debian"), ("ubuntu", "debian"), ("arch", "arch"), ("suse", "suse"), ("opensuse", "suse")] {
+        if strings.contains(ids, " {id} ") { return f }
+    }
+    ""
+}
+
+fn install(system: str, fedora: str, debian: str, arch: str, suse: str) -> String {
+    match system {
+        "fedora" => "sudo dnf install {fedora}"
+        "debian" => "sudo apt install {debian}"
+        "arch" => "sudo pacman -S {arch}"
+        "suse" => "sudo zypper install {suse}"
+        _ => "install {fedora}"
+    }
+}
+
+/// The path of a library that the linker of this system knows, or "".
+fn library(cache: String, name: str) -> String {
+    for line in strings.lines(cache) {
+        if strings.contains(line, "{name} ") {
+            if let Some((a, path)) = strings.split_once(line, "=> ") { return strings.trim(path) }
+        }
+    }
+    String.from("")
+}
+
+fn first_line(text: Option[String]) -> String { strings.lines(text.unwrap_or(String.from("")))[0] }
+
+pub fn look() -> List[Finding] uses io, fs, net {
+    let system = family(fs.read_text("/etc/os-release".bytes()).unwrap_or(String.from("")))
+    let mut out: List[Finding] = List.new()
+    let eider = run.said(run.words(List["eider", "eiderc", "--version"]))
+    out.push(Finding(String.from("Eider"), eider.is_some(), true, first_line(eider), String.from("gh release download --repo klxdev/eider-lang --pattern install.sh && sh install.sh --toolchain")))
+    let clang = run.said(run.words(List["clang", "--version"]))
+    out.push(Finding(String.from("clang"), clang.is_some(), true, first_line(clang), install(system, "clang lld", "clang lld", "clang lld", "clang lld")))
+
+    let mut cache = run.said(run.words(List["ldconfig", "-p"]))
+    if cache.is_none() { cache = run.said(run.words(List["/sbin/ldconfig", "-p"])) }
+    let libraries = cache.unwrap_or(String.from(""))
+    let six = library(libraries, "libwebkitgtk-6.0.so.4")
+    let four = library(libraries, "libwebkit2gtk-4.1.so.0")
+    out.push(Finding(String.from("WebKitGTK 6.0 (GTK 4)"), six.len() > 0, four.len() == 0, six, install(system, "webkitgtk6.0", "libwebkitgtk-6.0-4", "webkitgtk-6.0", "libwebkitgtk-6_0-4")))
+    out.push(Finding(String.from("WebKitGTK 4.1 (GTK 3)"), four.len() > 0, six.len() == 0, four, install(system, "webkit2gtk4.1", "libwebkit2gtk-4.1-0", "webkit2gtk-4.1", "libwebkit2gtk-4_1-0")))
+
+    let node = run.said(run.words(List["node", "--version"]))
+    out.push(Finding(String.from("Node, for pages with a web framework"), node.is_some() && run.has("npm"), false, first_line(node), install(system, "nodejs npm", "nodejs npm", "nodejs npm", "nodejs npm")))
+    let screen = build.variable("WAYLAND_DISPLAY").len() > 0 || build.variable("DISPLAY").len() > 0
+    out.push(Finding(String.from("A desktop to open windows on"), screen, false, build.variable("XDG_CURRENT_DESKTOP"), String.from("run apps in a desktop session")))
+    if fs.exists("/proc/driver/nvidia/version".bytes()) {
+        let what = if build.variable("WAYLAND_DISPLAY").len() > 0 { "__NV_DISABLE_EXPLICIT_SYNC=1" } else { "WEBKIT_DISABLE_DMABUF_RENDERER=1" }
+        out.push(Finding(String.from("NVIDIA's driver"), true, false, "apps set {what}, for faults of WebKitGTK with it", String.from("")))
+    }
+    out
+}

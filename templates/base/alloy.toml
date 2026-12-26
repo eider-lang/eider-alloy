@@ -1,0 +1,3 @@
+# What the system has to know about the app (docs/tools.md). Never change the id of an app that people use.
+id = "org.example.NAME"
+name = "NAME"

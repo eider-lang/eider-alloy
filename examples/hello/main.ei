@@ -1,4 +1,4 @@
-// One window, one command. Build and run: sh scripts/app.sh examples/hello && target/hello
+// One window, one command. Build and run: sh scripts/alloy.sh run examples/hello
 import alloy
 
 const WEB: List[u8] = comptime embed_dir("web")

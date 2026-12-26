@@ -96,7 +96,7 @@ pub fn put(queue: u64, kind: u64, window: u64, first: u64, second: u64) uses ffi
 
 pub fn callback(name: str) -> u64 uses ffi {
     let call = address(name)
-    if call == 0 { panic("alloy: {name} is not in the program: build it with scripts/app.sh") }
+    if call == 0 { panic("alloy: {name} is not in the program: build it with alloy build") }
     call
 }
 
@@ -113,6 +113,7 @@ pub const CLIP: u64 = 6
 pub const DROP: u64 = 7
 pub const BUS: u64 = 8
 pub const BROKEN: u64 = 9
+pub const NEWS: u64 = 10
 
 /// The pointer in entry `i` of an array of them.
 pub fn pointer(array: u64, i: u64) -> u64 uses ffi {

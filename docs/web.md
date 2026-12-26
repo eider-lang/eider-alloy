@@ -3,9 +3,9 @@
 ## Starting an app
 
 ```sh
-sh scripts/new.sh react ../notes       # or html, vue, solid, svelte, preact, lit
-sh scripts/app.sh ../notes && target/notes
-sh scripts/dev.sh ../notes             # with hot reload
+alloy new react notes       # or html, vue, solid, svelte, preact, lit
+alloy dev notes             # with hot reload
+alloy run notes
 ```
 
 `html` is plain files without a build step or Node. The others are Vite and TypeScript with one command and its page. For Angular use
@@ -62,7 +62,7 @@ actions) does not exist in an app: make it a command.
 ## Commands as state
 
 [js/helpers](../js/helpers) has a small file for each framework that turns a call into data, error and pending. An app from
-`scripts/new.sh` has it in `src/alloy/`.
+`alloy new` puts it in `src/alloy/`.
 
 ```tsx
 const greet = useCommand((name: string) => alloy.invoke('greet', name))
@@ -100,9 +100,9 @@ Use absolute addresses for assets, which is what Vite does by default. With `bas
 ## Hot reload
 
 ```sh
-sh scripts/dev.sh path/to/app
+alloy dev path/to/app
 ```
 
-That runs `npm run dev` and a `--dev` build, and ends both with the window; `ALLOY_DEV_URL` names another address than
-`http://localhost:5173/`. The window shows the dev server, with the bridge, and stays on its address. Only a `--dev` build looks at `ALLOY_DEV_URL`: a program made
+That runs `npm run dev` and a `--dev` build, and ends both with the window (docs/tools.md). For another command or address than
+`http://localhost:5173/`, alloy.toml has `dev` and `dev_url`. The window shows the dev server, with the bridge, and stays on its address. Only a `--dev` build looks at `ALLOY_DEV_URL`: a program made
 without it ignores the variable, which the smoke test checks.

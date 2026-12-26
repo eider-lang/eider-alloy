@@ -2,10 +2,10 @@
 # Build tests/system and run it with each engine that is installed: the desktop's services (system.ei), the tray, links and a
 # second start, against tests/system/desk.py and GNOME's keyring. Needs python3 with gi, and gnome-keyring.
 here=$(cd "$(dirname "$0")/.." && pwd -P)
-sh "$here/scripts/app.sh" "$here/tests/system" || exit $?
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 . "$here/scripts/window.sh"
+sh "$here/scripts/alloy.sh" build "$here/tests/system" || exit $?
 /usr/bin/python3 -c 'from gi.repository import Gio' && command -v gnome-keyring-daemon > /dev/null || { echo "system.sh: needs python3 with gi, and gnome-keyring" >&2; exit 2; }
 cat > "$T/run" <<'X'
 #!/bin/sh

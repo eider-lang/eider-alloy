@@ -1,0 +1,115 @@
+//! `alloy dev`: the app with its page's dev server, built and started again when its Eider code changes. The page's own changes are
+//! the dev server's business; a page without one is part of the program, and changes like the code.
+
+import std.child
+import std.fd
+import std.fs
+import std.io
+import std.net
+import std.signal
+import std.strings
+import std.time
+import std.utf8
+import alloy_tool.build
+
+fn say(what: String) uses io { io.errln("alloy: {what}".bytes()) }
+
+/// Whether something listens at an address like http://localhost:5173/.
+fn answers(url: String) -> bool uses net, io {
+    let rest = strings.trim_prefix(strings.trim_prefix(url, "http://"), "https://")
+    let host = strings.split(rest, "/")[0]
+    let (name, port) = strings.split_once(host, ":").unwrap_or((host, String.from("80")))
+    for a in net.lookup(name.bytes(), port.bytes(), 0, net.STREAM).unwrap_or(List.new()) {
+        if let Ok(s) = net.socket(a.family, net.STREAM, false) {
+            let there = net.connect(s, a).is_ok()
+            let shut = fd.close(s)
+            if there { return true }
+        }
+    }
+    false
+}
+
+/// All sources and when they changed, as one text.
+fn sources(a: build.App, page: bool) -> String uses fs {
+    let mut out = String.from("")
+    for f in fs.walk(a.dir.bytes(), List["node_modules".bytes(), "target".bytes(), "dist".bytes(), ".git".bytes(), "src".bytes()]).unwrap_or(List.new()) {
+        let name = utf8.lossy(f)
+        if !page && !strings.ends_with(name, ".ei") && !strings.ends_with(name, ".toml") { continue }
+        if let Ok(s) = fs.stat(fs.join(a.dir.bytes(), f)) { if s.kind != 2 { out.append("{name} {s.size} {s.mtime_ns}\n") } }
+    }
+    out
+}
+
+fn start(a: build.App, url: String) -> Result[child.Child, String] uses io, fs, net {
+    child.start_with(List[a.program.bytes()], child.options().with_cwd(a.dir.bytes()).with_env("ALLOY_DEV_URL".bytes(), url.bytes()).with_env("ALLOY_DEV_ERROR".bytes(), "{a.out}/error.txt".bytes()))
+}
+
+/// Tells the running app what is wrong with its new code, or that nothing is.
+fn show(a: build.App, app: child.Child, why: String) uses io, fs, net {
+    let wrote = fs.write_text("{a.out}/error.txt".bytes(), why)
+    let told = child.kill(app.pid, signal.HUP)
+}
+
+pub fn run(a: build.App) -> Result[i32, String] uses io, fs, net, clock {
+    for s in List[signal.INT, signal.TERM] { let w = signal.watch(s)? }
+    let served = fs.exists("{a.dir}/package.json".bytes())
+    let mut url = String.from("")
+    if served {
+        url = build.variable("ALLOY_DEV_URL")
+        if url.len() == 0 { url = a.about.dev_url }
+        if answers(url) { return Err("something else answers at {url}") }
+    }
+    let first = build.build(a, build.Dev)?
+    let mut server: Option[child.Child] = None
+    if served {
+        // In a process group of its own, so that npm's children end with it.
+        let s = child.start_with(List["sh".bytes(), "-c".bytes(), a.about.dev.bytes()], child.options().with_cwd(a.dir.bytes()).with_group())?
+        server = Some(s)
+        let until = time.mono_ms() + 60000
+        while !answers(url) {
+            let ended = child.try_wait(s.pid)?.is_some()
+            if ended || time.mono_ms() > until || signal.pending()?.len() > 0 {
+                let k = child.kill_group(s.pid, signal.TERM)
+                return Err("no dev server at {url}: is that where `{a.about.dev}` listens? alloy.toml can say `dev_url`")
+            }
+            time.sleep_ms(100)
+        }
+    }
+    let out = watch(a, url, !served)
+    if let Some(s) = server { let k = child.kill_group(s.pid, signal.TERM) }
+    out
+}
+
+fn watch(a: build.App, url: String, page: bool) -> Result[i32, String] uses io, fs, net, clock {
+    let none = fs.write_text("{a.out}/error.txt".bytes(), "")
+    let mut seen = sources(a, page)
+    let mut app = start(a, url)?
+    while true {
+        time.sleep_ms(200)
+        if let Some(e) = child.try_wait(app.pid)? { return Ok(if e.signal != 0 { 128 + e.signal } else { e.code }) }
+        if signal.pending()?.len() > 0 {
+            let k = child.kill(app.pid, signal.TERM)
+            let e = child.wait(app.pid)
+            return Ok(130)
+        }
+        let now = sources(a, page)
+        if now == seen { continue }
+        seen = now
+        let from = time.mono_ms()
+        match build.build(a, build.Dev) {
+            Ok(t) => {
+                let k = child.kill(app.pid, signal.TERM)
+                let e = child.wait(app.pid)
+                let none = fs.write_text("{a.out}/error.txt".bytes(), "")
+                app = start(a, url)?
+                say("built again in {time.mono_ms() - from} ms")
+            }
+            Err(why) => {
+                io.errln(why.bytes())
+                say(String.from("the app goes on with the old code"))
+                show(a, app, why)
+            }
+        }
+    }
+    Ok(0)
+}

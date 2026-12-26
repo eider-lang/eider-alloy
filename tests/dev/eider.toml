@@ -1,0 +1,8 @@
+[package]
+name = "dev"
+version = "0.3.7"
+eider = "0.10"
+
+[deps.alloy]
+path = "ALLOY"
+uses = ["ffi", "threads"]

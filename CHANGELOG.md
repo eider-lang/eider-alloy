@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.10.3 (2026-12-26)
+
+The `alloy` command (docs/tools.md), written in Eider, in place of the scripts.
+
+- `install.sh`; `alloy new`, `dev`, `build`, `run`, `types`, `caps`, `doctor` and `schema`, with `--json` for other programs.
+- Apps live anywhere and get Alloy as a git dependency. A program is written to the app's own `target/`.
+- `alloy dev` builds and starts the app again when its Eider code changes, and shows errors over the page. Development builds have WebKit's inspector.
+- `alloy.toml` for the app's id and name. `app.system().version`.
+- `alloy caps --check` fails when a package has come to reach more than was accepted.
+- `scripts/app.sh`, `new.sh` and `dev.sh` are gone.
+
 ## 0.10.2 (2026-12-26)
 
 The system the app runs on, on Linux (docs/system.md).

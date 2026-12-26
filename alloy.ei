@@ -34,6 +34,7 @@ import alloy.variant
 import alloy.webkitgtk
 
 const BRIDGE: List[u8] = comptime embed("js/bridge.js")
+const OVERLAY: List[u8] = comptime embed("js/overlay.js")
 
 /// How tasks reach the main thread.
 type Link = { notes: Chan[session.Note], credits: Chan[bool], ready: atomic.Atomic }
@@ -42,7 +43,7 @@ type Link = { notes: Chan[session.Note], credits: Chan[bool], ready: atomic.Atom
 type Desk = { program: String, opened: Option[fn(List[String])], noticed: Option[fn(i64, String)], changed: Option[fn(system.Change)], tray: Option[tray.Tray] }
 
 /// `window` is the first window, called "main": `app.window.width = 1200` before `run`. `id` is the app's name for the system,
-/// like "org.example.notes": set it first, and never change it, because what the app and its pages store is found by it.
+/// like "org.example.notes": alloy.toml has it, or set it first, and never change it, because what the app and its pages store is found by it.
 pub type App = { id: String, desk: Desk, window: engine.Options, web: List[u8], api: command.Api, policy: policy.Policy, link: Link, closing: Option[fn(Window) -> bool], stay: bool, menu: List[menu.Item], chosen: Option[fn(String, Window)], files: Option[fn(List[String], Window)] }
 
 /// An app whose first window shows `index.html` of `web`: a directory packed with `comptime embed_dir(..)`.
@@ -50,7 +51,8 @@ pub fn app(title: str, web: List[u8]) -> App uses ffi {
     let program = webkitgtk.begin()
     let path = program.bytes()
     let name = bytes.slice(path, bytes.rfind_byte(path, 47).unwrap_or(0) + 1, path.len())
-    App(utf8.lossy(name), Desk(program, None, None, None, None), window("main", title), web, command.new(), policy.standard(), Link(Chan.new(), session.credits(), atomic.new(0)), None, false, List.new(), None, None)
+    let about = webkitgtk.about()
+    App(if about[0].len() > 0 { about[0] } else { utf8.lossy(name) }, Desk(program, None, None, None, None), window("main", title), web, command.new(), policy.standard(), Link(Chan.new(), session.credits(), atomic.new(0)), None, false, List.new(), None, None)
 }
 
 /// What a window is to be like, for `Windows.open`. Its page is the app's first one, or that of `path`.
@@ -248,7 +250,7 @@ impl App {
     }
 
     /// The desktop's services (alloy.system), for the handlers to use. After `id` has been set.
-    fn system(self) -> system.System { system.System(self.id, self.window.title, self.desk.program) }
+    fn system(self) -> system.System uses ffi { system.System(self.id, self.window.title, self.desk.program, webkitgtk.about()[1]) }
 
     fn menus(self) -> Menus { Menus(self.link) }
     fn clipboard(self) -> Clipboard { Clipboard(self.link) }
@@ -397,6 +399,13 @@ fn drive(app: App, ui: webkitgtk.WebKitGtk) uses threads, ffi {
                 }
                 engine.Heard(said) => { run.heard(ui, said) }
                 engine.Broken(window) => { if let Some(i) = run.at(window) { run.broken(ui, i) } }
+                engine.News => {
+                    let mut script = OVERLAY.copy()
+                    script.extend("(".bytes())
+                    script.extend(command.encode(utf8.lossy(clib.file(utf8.lossy(webkitgtk.variable("ALLOY_DEV_ERROR"))))).unwrap_or("''".bytes()))
+                    script.extend(")".bytes())
+                    for i in 0..run.pages.len() { if run.pages[i].open { ui.evaluate(run.pages[i].window, script) } }
+                }
                 engine.Quit => {
                     on = false
                     break
@@ -472,7 +481,7 @@ impl Run {
         let mut page = session.new(self.app.api, options.name, self.opened, secret, self.app.link.notes, webkitgtk.wake)
         let mut wanted = options.copy()
         wanted.files = self.app.files.is_some()
-        if options.remember {
+        if options.remember || webkitgtk.marked("alloy_dev") {
             for line in bytes.split(clib.file("{self.state()}/windows"), 10) {
                 if let Some((name, width, height, full)) = size_in(line) {
                     if name == options.name {
@@ -487,7 +496,7 @@ impl Run {
         page.menu = options.menu && options.frame
         if page.menu && self.app.menu.len() > 0 { ui.set_menu(page.window, self.app.menu) }
         page.shown = options.hidden
-        page.remember = options.remember
+        page.remember = options.remember || webkitgtk.marked("alloy_dev") // `alloy dev` starts the app again and again
         if !options.hidden { page.later(PATIENCE) }
         self.pages.push(page)
     }
@@ -841,7 +850,7 @@ fn size_in(line: List[u8]) -> Option[(String, i32, i32, bool)] {
 
 extern "c" fn alloy_app_main()
 
-/// `main` of the program (scripts/app.sh): the app's own `app_main`, on the process's main thread.
+/// `main` of the program (alloy build): the app's own `app_main`, on the process's main thread.
 export fn start() -> i32 uses ffi {
     unsafe { alloy_app_main() }
     0

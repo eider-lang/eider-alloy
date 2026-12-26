@@ -3,7 +3,7 @@
 //! The only module that calls C, and all of it is here: Alloy has no C code of its own. A pointer is a u64.
 //!
 //! The program is not linked with GTK or WebKit. `load` opens the library, and its functions are looked up when
-//! they are first called (scripts/app.sh), so that one program runs on either form, and starts without both
+//! they are first called (tool/build.ei), so that one program runs on either form, and starts without both
 //! to say what is missing. A function that only one form has may be called only when `gtk4` says so.
 //!
 //! GTK calls the `export fn`s below on the main thread. Such a function sees its arguments only, so it puts what
@@ -108,6 +108,8 @@ extern "c" fn webkit_security_manager_register_uri_scheme_as_cors_enabled(manage
 extern "c" fn webkit_web_view_new() -> u64
 extern "c" fn webkit_web_view_get_user_content_manager(view: u64) -> u64
 extern "c" fn webkit_web_view_get_settings(view: u64) -> u64
+extern "c" fn webkit_settings_set_enable_developer_extras(settings: u64, on: i32)
+extern "c" fn webkit_web_view_evaluate_javascript(view: u64, script: List[u8], world: u64, source: u64, stop: u64, call: u64, data: u64)
 extern "c" fn webkit_settings_set_hardware_acceleration_policy(settings: u64, policy: i32)
 extern "c" fn webkit_web_view_reload(view: u64)
 extern "c" fn webkit_web_view_execute_editing_command(view: u64, what: str)
@@ -165,6 +167,12 @@ export fn on_broken(view: u64, why: i32, queue: u64) uses ffi { clib.put(queue, 
 /// SIGTERM or SIGINT: the app ends as with its last window.
 export fn on_stop(data: u64) -> i32 uses ffi {
     quit()
+    1
+}
+
+/// SIGHUP, in a development build: `alloy dev` has something to say.
+export fn on_news(queue: u64) -> i32 uses ffi {
+    clib.put(queue, clib.NEWS, 0, 0, 0)
     1
 }
 
@@ -260,6 +268,7 @@ fn start(l: Library) -> WebKitGtk uses ffi {
     }
     let queue = unsafe { g_queue_new() }
     for signal in List[2, 15] { let id = unsafe { g_unix_signal_add(signal, clib.callback("eider_webkitgtk__on_stop"), 0) } }
+    if marked("alloy_dev") { let id = unsafe { g_unix_signal_add(1, clib.callback("eider_webkitgtk__on_news"), queue) } }
     let context = unsafe { webkit_web_context_get_default() }
     let on_request = clib.address("eider_webkitgtk__on_request")
     unsafe { webkit_web_context_register_uri_scheme(context, "alloy", on_request, queue, 0) }
@@ -270,9 +279,17 @@ fn start(l: Library) -> WebKitGtk uses ffi {
     WebKitGtk(l.gtk4, queue)
 }
 
-/// Whether the build has put a mark into the program: scripts/app.sh does so for a development build, which may
+/// Whether the build has put a mark into the program: tool/build.ei does so for a development build, which may
 /// do what a release must not.
 pub fn marked(name: str) -> bool uses ffi { clib.address(name) != 0 }
+
+/// What the build has put into the program (tool/build.ei): the lines `id`, version and name of the app. Empty without it.
+pub fn about() -> List[String] uses ffi {
+    let mut out: List[String] = List.new()
+    for l in bytes.split(clib.text(clib.address("alloy_about")), 10) { out.push(utf8.lossy(l)) }
+    while out.len() < 3 { out.push(String.from("")) }
+    out
+}
 
 /// A variable of the environment, empty without one.
 pub fn variable(name: str) -> List[u8] uses ffi { clib.env(name) }
@@ -396,6 +413,8 @@ impl engine.Engine for WebKitGtk {
         if clib.env("ALLOY_CONSOLE").len() > 0 {
             unsafe { webkit_settings_set_enable_write_console_messages_to_stdout(webkit_web_view_get_settings(view), 1) }
         }
+
+        if marked("alloy_dev") { unsafe { webkit_settings_set_enable_developer_extras(webkit_web_view_get_settings(view), 1) } }
 
         let window = unsafe { gtk_window_new(0) } // GTK 4 takes no argument, and does not look at it
         let box = unsafe { gtk_box_new(1, 0) } // the menu bar goes on top of the page
@@ -530,6 +549,10 @@ impl engine.Engine for WebKitGtk {
         unsafe { webkit_web_view_reload(view) }
     }
 
+    fn evaluate(self, window: u64, script: List[u8]) uses ffi {
+        unsafe { webkit_web_view_evaluate_javascript(g_object_get_data(window, "alloy-view"), script, 0, 0, 0, 0, 0) }
+    }
+
     fn dark(self, on: bool) uses ffi {
         let settings = unsafe { gtk_settings_get_default() }
         // GTK 4.20 has a setting of its own for it, which WebKitGTK then goes by. An enum: 2 is dark, 3 light.
@@ -580,6 +603,7 @@ impl engine.Engine for WebKitGtk {
         if kind == clib.CLIP { return Some(engine.Clip(window, if first == 0 { None } else { Some(clib.unpacked(first)) })) }
         if kind == clib.DROP { return Some(engine.Dropped(window, gtk.dropped(first))) }
         if kind == clib.BUS { return Some(engine.Heard(bus.heard(first, second))) }
+        if kind == clib.NEWS { return Some(engine.News) }
         if kind == clib.BROKEN { return Some(engine.Broken(window)) }
         Some(engine.Closing(window))
     }

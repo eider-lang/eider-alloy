@@ -29,7 +29,7 @@ jobs:
       - run: sh scripts/version.sh check
       - run: sh scripts/symbols.sh check
       - run: sh scripts/test.sh
-      - run: sh scripts/app.sh examples/hello
+      - run: sh scripts/alloy.sh build examples/hello
       - run: sh scripts/smoke.sh
         env:
           ALLOY_NO_WEBKIT_SANDBOX: 1
@@ -40,7 +40,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        run: [web.sh, web.sh sites, templates.sh]
+        run: [web.sh, web.sh sites, templates.sh, tools.sh]
     runs-on: ubuntu-24.04
     container:
       image: fedora:44

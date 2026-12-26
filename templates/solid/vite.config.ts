@@ -3,5 +3,5 @@ import { defineConfig } from 'vite'
 
 export default defineConfig({
   plugins: [solid()],
-  server: { port: 5173, strictPort: true }, // where scripts/dev.sh looks
+  server: { port: 5173, strictPort: true }, // where `alloy dev` looks
 })

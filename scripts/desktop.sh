@@ -35,4 +35,4 @@ if ! hm exec "$vm" -- test -d "/home/test/.eider/toolchains/$theirs"; then
   hm exec "$vm" -- sh -c 'cd /home/test && tar -xzf eider.tgz && chown -R test: .eider && rm eider.tgz' || exit 1
 fi
 hm exec "$vm" -- sh -c 'mkdir /home/test/alloy && cd /home/test/alloy && tar -xzf ../alloy.tgz && chown -R test: . && rm ../alloy.tgz'
-hm exec "$vm" -- runuser -u test -- sh -c 'cd /home/test/alloy && export HOME=/home/test EIDER_TOOLCHAIN=/home/test/.eider/toolchains/$0 && ALLOY_WM="mutter --x11" sh scripts/smoke.sh && sh scripts/system.sh' "$theirs"
+hm exec "$vm" -- runuser -u test -- sh -c 'cd /home/test/alloy && export HOME=/home/test EIDER_TOOLCHAIN=/home/test/.eider/toolchains/$0 PATH=/home/test/.eider/toolchains/$0/bin:$PATH && ALLOY_WM="mutter --x11" sh scripts/smoke.sh && sh scripts/system.sh' "$theirs"

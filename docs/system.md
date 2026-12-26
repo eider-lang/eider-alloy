@@ -5,7 +5,7 @@ Eider (docs/architecture.md).
 
 ```eider
 let mut app = alloy.app("Notes", WEB)
-app.id = String.from("org.example.notes") // first: the app's name for the system, which must never change
+app.id = String.from("org.example.notes") // or `id` in alloy.toml: its name for the system, which must never change
 let s = app.system()                      // for the handlers to use; most calls wait, so make them there
 ```
 

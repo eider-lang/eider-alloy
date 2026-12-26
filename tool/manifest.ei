@@ -1,0 +1,150 @@
+//! alloy.toml: what the build and the packages have to know about an app, and its code does not. All of it is optional.
+//!
+//! ```text
+//! id = "org.example.notes"          # app.id, unless the code sets another
+//! name = "Notes"                    # for people
+//! description = "Short notes"
+//! ```
+
+import std.config
+import std.fs
+import std.strings
+
+pub type Manifest = { app: String, version: String, id: String, name: String, description: String, icon: String, categories: String, links: String, files: String, build: String, dev: String, dev_url: String, license: String, publisher: String, homepage: String }
+
+pub fn keys() -> List[(str, str)] {
+    List[
+        ("id", "the app's name for the system, like org.example.notes: never change it"),
+        ("name", "the app's name for people"),
+        ("description", "one line for the menus and shops of the system"),
+        ("icon", "a square PNG of at least 256 pixels, or an SVG"),
+        ("categories", "where menus show it, by freedesktop.org's names: Utility Office"),
+        ("links", "schemes that open the app: notes"),
+        ("files", "media types that it opens: text/plain text/markdown"),
+        ("build", "makes the page's files (npm run build)"),
+        ("dev", "starts the page's dev server (npm run dev)"),
+        ("dev_url", "where that one listens (http://localhost:5173/)"),
+        ("license", "by its SPDX name: Apache-2.0"),
+        ("publisher", "who packages the app: Ada Lovelace <ada@example.org>"),
+        ("homepage", "its address on the web"),
+    ]
+}
+
+/// How many letters have to change between two words.
+pub fn distance(a: List[u8], b: List[u8]) -> usize {
+    let mut row: List[usize] = List.new()
+    for j in 0..b.len() + 1 { row.push(j) }
+    for i in 0..a.len() {
+        let mut corner = row[0]
+        row[0] = i + 1
+        for j in 0..b.len() {
+            let mut best = corner
+            if a[i] != b[j] { best = best + 1 }
+            corner = row[j + 1]
+            if corner + 1 < best { best = corner + 1 }
+            if row[j] + 1 < best { best = row[j] + 1 }
+            row[j + 1] = best
+        }
+    }
+    row[b.len()]
+}
+
+/// The key that was probably meant.
+pub fn meant(key: String) -> Option[str] {
+    let mut out: Option[str] = None
+    let mut best: usize = 4
+    for (k, what) in keys() {
+        let d = distance(key.bytes(), k.bytes())
+        if d < best && d < k.len() {
+            best = d
+            out = Some(k)
+        }
+    }
+    out
+}
+
+fn check(text: String) -> Result[bool, String] {
+    let lines = strings.lines(text)
+    for i in 0..lines.len() {
+        let line = strings.trim(lines[i])
+        if line.len() == 0 || strings.starts_with(line, "#") { continue }
+        if strings.starts_with(line, "[") { return Err("alloy.toml:{i + 1}: there are no tables here") }
+        let key = match strings.split_once(line, "=") {
+            Some((k, v)) => strings.trim(k)
+            None => { return Err("alloy.toml:{i + 1}: not `key = \"value\"`: {line}") }
+        }
+        let mut known = false
+        for (k, what) in keys() { known = known || strings.trim(k) == key }
+        if !known {
+            return Err(match meant(key) {
+                Some(k) => "alloy.toml:{i + 1}: unknown key `{key}`: do you mean `{k}`?"
+                None => "alloy.toml:{i + 1}: unknown key `{key}`"
+            })
+        }
+    }
+    Ok(true)
+}
+
+/// Letters, digits, - and _ in at least two parts with dots between, none of which begins with a digit.
+pub fn good_id(id: String) -> bool {
+    let parts = strings.split(id, ".")
+    if parts.len() < 2 || id.len() > 200 { return false }
+    for p in parts {
+        let b = p.bytes()
+        if b.len() == 0 || (b[0] >= 48 && b[0] <= 57) { return false }
+        for c in b {
+            if !((c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95 || c == 45) { return false }
+        }
+    }
+    true
+}
+
+/// `name = "value"` of eider.toml's `[package]`, which eider-pkg has checked.
+fn package(text: String, name: str) -> String {
+    for line in strings.lines(text) {
+        if let Some((k, v)) = strings.split_once(line, "=") {
+            if strings.trim(k) == String.from(name) {
+                let parts = strings.split(v, "\"")
+                if parts.len() > 1 { return parts[1] }
+            }
+        }
+    }
+    String.from("")
+}
+
+/// Reads `<app>/alloy.toml`, if there is one, and the app's eider.toml.
+pub fn read(app: String) -> Result[Manifest, String] uses fs {
+    let mut text = String.from("")
+    if fs.exists("{app}/alloy.toml".bytes()) { text = fs.read_text("{app}/alloy.toml".bytes())? }
+    let fine = check(text)?
+    let mut c = config.new()
+    for (k, what) in keys() { c = c.default(k, "") }
+    let c2 = match c.toml(text) {
+        Ok(v) => v
+        Err(e) => { return Err("alloy.toml: {e}") }
+    }
+    let package_text = fs.read_text("{app}/eider.toml".bytes())?
+    let get = |k: str| -> String { c2.str(k).unwrap_or(String.from("")) }
+    let or = |a: String, b: String| -> String { if a.len() > 0 { a } else { b } }
+    let dir = strings.split(app, "/")
+    let base = dir[dir.len() - 1]
+    let id = get("id")
+    if id.len() > 0 && !good_id(id) { return Err("alloy.toml: `{id}` is no id: it needs two parts or more, like org.example.notes, of letters, digits, - and _") }
+    for k in List["name", "description", "icon", "categories", "links", "files", "license", "publisher", "homepage"] {
+        if strings.contains(get(k), "\n") { return Err("alloy.toml: `{k}` has more than one line") }
+    }
+    Ok(Manifest(base, package(package_text, "version"), id, or(get("name"), base), get("description"), get("icon"), get("categories"), get("links"), get("files"), or(get("build"), String.from("npm run build")), or(get("dev"), String.from("npm run dev")), or(get("dev_url"), String.from("http://localhost:5173/")), get("license"), get("publisher"), get("homepage")))
+}
+
+/// A JSON schema of the file, for editors.
+pub fn schema() -> String {
+    let mut out = String.from("{{\"$schema\":\"http://json-schema.org/draft-07/schema#\",\"title\":\"alloy.toml\",\"type\":\"object\",\"additionalProperties\":false,\"properties\":{{")
+    let mut first = true
+    for (k, what) in keys() {
+        if !first { out.push_str(",") }
+        first = false
+        out.append("\"{k}\":{{\"type\":\"string\",\"description\":\"{what}\"}}")
+    }
+    out.push_str("}}}}")
+    out
+}

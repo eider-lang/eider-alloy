@@ -1,0 +1,22 @@
+// scripts/tools.sh changes WORD while `alloy dev` runs this.
+import alloy
+import alloy.types
+import std.env
+import std.fs
+
+const WEB: List[u8] = comptime embed_dir("web")
+const WORD: str = "one"
+
+export fn app_main() uses io, fs, threads {
+    let mut app = alloy.app("Dev", WEB)
+    let log = env.get("ALLOY_TEST_LOG".bytes()).unwrap()
+    app.command("word", |_: types.Empty| -> Result[String, String] { Ok("{WORD} {app_id()}") })
+    app.command("say", |s: String| -> Result[types.Empty, String] {
+        let wrote = fs.append(log, "{s}\n".bytes())
+        Ok(types.Nothing)
+    })
+    app.run()
+    print("ok the app\nended")
+}
+
+fn app_id() -> String { alloy.app("", WEB).system().version }

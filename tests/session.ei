@@ -15,6 +15,7 @@ impl engine.Engine for Fake {
     fn state(self, window: u64) -> engine.State { engine.State(1, 1, false, false, true, true) }
     fn displays(self) -> List[engine.Display] { List.new() }
     fn reload(self, window: u64, safe: bool) {}
+    fn evaluate(self, window: u64, script: List[u8]) {}
     fn dark(self, on: bool) {}
     fn close(self, window: u64) {}
     fn set_menu(self, window: u64, items: List[menu.Item]) {}

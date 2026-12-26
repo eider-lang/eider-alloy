@@ -1,4 +1,4 @@
-// Uses an app that scripts/new.sh made, and reports with `done`.
+// Uses an app that `alloy new` made, and reports with `done`.
 const lines = []
 const check = (name, ok) => lines.push(`${ok ? 'ok  ' : 'FAIL'} ${name}`)
 const shows = async (text) => {

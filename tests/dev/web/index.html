@@ -1,0 +1,12 @@
+<!doctype html>
+<title>Dev</title>
+<p>The page.</p>
+<script type="module">
+  await alloy.invoke('say', `word ${await alloy.invoke('word')}`)
+  let last = ''
+  setInterval(() => {
+    const now = document.querySelector('alloy-overlay')?.textContent ?? ''
+    if (now !== last) alloy.invoke('say', now ? `overlay ${now.includes('main.ei:') ? 'main.ei' : now}` : 'no overlay')
+    last = now
+  }, 50)
+</script>

@@ -6,6 +6,11 @@
 command -v Xvfb >/dev/null && command -v dbus-run-session >/dev/null || { echo "$(basename "$0"): needs Xvfb and dbus-run-session" >&2; exit 2; }
 [ -z "$ALLOY_NO_WEBKIT_SANDBOX" ] || export WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1
 
+# Where `alloy build` puts the programs of these tests.
+export ALLOY_OUT="$here/target"
+export EIDER_HOME="${EIDER_HOME:-$HOME/.eider}" # the runs have a HOME of their own
+sh "$here/scripts/alloy.sh" version > /dev/null || exit 1 # built once, before several want it
+
 # ALLOY_WM="mutter --x11" starts a window manager too, and then tests what needs one (scripts/desktop.sh).
 
 # has_engine <name>: whether this system has its library. In /sbin, which a user's PATH may lack.

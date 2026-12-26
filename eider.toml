@@ -1,6 +1,6 @@
 [package]
 name = "alloy"
-version = "0.10.2"
+version = "0.10.3"
 eider = "0.10"
 description = "Desktop apps for Linux, macOS and Windows with a web UI in the system's webview and a native Eider core (early: Linux prototype)"
 
@@ -268,6 +268,7 @@ symbols = [
     "webkit_script_message_reply_unref",
     "webkit_security_manager_register_uri_scheme_as_cors_enabled",
     "webkit_security_manager_register_uri_scheme_as_secure",
+    "webkit_settings_set_enable_developer_extras",
     "webkit_settings_set_enable_write_console_messages_to_stdout",
     "webkit_settings_set_hardware_acceleration_policy",
     "webkit_uri_request_get_uri",
@@ -286,6 +287,7 @@ symbols = [
     "webkit_web_context_get_default",
     "webkit_web_context_get_security_manager",
     "webkit_web_context_register_uri_scheme",
+    "webkit_web_view_evaluate_javascript",
     "webkit_web_view_execute_editing_command",
     "webkit_web_view_get_settings",
     "webkit_web_view_get_user_content_manager",

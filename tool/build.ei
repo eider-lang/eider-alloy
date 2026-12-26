@@ -1,0 +1,197 @@
+//! `alloy build`, and what the other commands need of it.
+//!
+//! The program is an Eider library whose `main` is alloy.ei's `start`: Eider runs a `main` of its own beside the process's main
+//! thread, and a UI has to be on it. It is not linked with GTK or WebKit, and building it does not need them: it loads the engine that
+//! is installed where it runs (webkitgtk.ei).
+
+import std.bytes
+import std.env
+import std.fd
+import std.fs
+import std.strings
+import std.utf8
+import alloy_tool.manifest
+import alloy_tool.run
+
+/// Where an app is, and where what is built of it goes.
+pub type App = { dir: String, name: String, out: String, program: String, about: manifest.Manifest }
+
+pub fn variable(name: str) -> String uses io { utf8.lossy(env.get(name.bytes()).unwrap_or(List.new())) }
+
+pub fn find(dir: String) -> Result[App, String] uses io, fs {
+    if !fs.exists("{dir}/main.ei".bytes()) || !fs.exists("{dir}/eider.toml".bytes()) { return Err("{dir} is no app: it has no main.ei with an eider.toml") }
+    let at = utf8.lossy(fs.canonical(dir.bytes())?)
+    let parts = strings.split(at, "/")
+    let name = parts[parts.len() - 1]
+    let mut target = variable("ALLOY_OUT") // for the tests of Alloy itself
+    if target.len() == 0 { target = "{at}/target" }
+    let out = "{target}/{name}.build"
+    let made = fs.mkdir_all(out.bytes())?
+    Ok(App(at, name, out, "{target}/{name}", manifest.read(at)?))
+}
+
+/// Runs a step, and gives what it said when it fails.
+fn step(argv: List[List[u8]], dir: String, log: String) -> Result[bool, String] uses io, fs, net { step_with(argv, dir, log, List.new()) }
+
+fn step_with(argv: List[List[u8]], dir: String, log: String, more: List[(str, String)]) -> Result[bool, String] uses io, fs, net {
+    match run.quiet(argv, dir, log, more) {
+        Ok(code) => {
+            if code == 0 { return Ok(true) }
+            Err(strings.trim_end(fs.read_text(log.bytes()).unwrap_or(String.from("it failed without a word"))))
+        }
+        Err(e) => {
+            if argv[0] == "eider".bytes() { return Err("{e}\nEider is not installed: `alloy doctor` says how") }
+            Err(e)
+        }
+    }
+}
+
+/// `name = "value"` in one `[[package]]` of eider.lock.
+fn locked(lock: String, package: str, name: str) -> String {
+    let mut here = false
+    for line in strings.lines(lock) {
+        if let Some((k, v)) = strings.split_once(line, " = ") {
+            let value = strings.trim_suffix(strings.trim_prefix(v, "\""), "\"")
+            if k == String.from("name") { here = value == String.from(package) } else if here && k == String.from(name) { return value }
+        }
+    }
+    String.from("")
+}
+
+/// The Alloy that the app uses: a directory, the package manager's copy of a release, or that in the app's `.vendor`.
+pub fn library(a: App) -> Result[String, String] uses io, fs {
+    let lock = fs.read_text("{a.dir}/eider.lock".bytes())?
+    let source = locked(lock, "alloy", "source")
+    if source.len() == 0 { return Err("{a.dir} does not depend on alloy") }
+    if let Some(path) = strings.strip_prefix(source, "path+") { return Ok(if strings.starts_with(path, "/") { path } else { "{a.dir}/{path}" }) }
+    if fs.is_dir("{a.dir}/.vendor/alloy".bytes()) { return Ok("{a.dir}/.vendor/alloy") }
+    let hash = strings.trim_prefix(locked(lock, "alloy", "hash"), "sha256-").bytes()
+    let short = bytes.slice(hash, 0, if hash.len() < 16 { hash.len() } else { 16 })
+    let mut home = variable("EIDER_HOME")
+    if home.len() == 0 {
+        let user = variable("HOME")
+        home = "{user}/.eider"
+    }
+    Ok("{home}/pkg/alloy-{utf8.lossy(short)}")
+}
+
+/// Not optimized for development, which is three times as fast to build.
+fn compile(a: App, what: What) -> Result[bool, String] uses io, fs, net {
+    let to = "{a.out}/app"
+    let flags = variable("EIDER_CFLAGS")
+    // `eiderc build --lib` takes --no-opt and does not heed it (0.10.8); the flag for the C compiler does it.
+    let more = if what == Dev { List[("EIDER_CFLAGS", "{flags} -O0")] } else { List.new() }
+    step_with(List["eider".bytes(), "eiderc".bytes(), "build".bytes(), "--lib".bytes(), "main.ei".bytes(), "-o".bytes(), to.bytes()], a.dir, "{a.out}/build.log", more)
+}
+
+fn changed(path: String) -> i64 uses fs {
+    match fs.stat(path.bytes()) {
+        Ok(s) => s.mtime_ns
+        Err(e) => 0
+    }
+}
+
+fn cc() -> String uses io {
+    let c = variable("CC")
+    if c.len() > 0 { c } else { String.from("clang") }
+}
+
+/// A text for the assembler.
+fn quoted(text: String) -> String {
+    let mut out = String.from("\"")
+    for c in text.bytes() {
+        if c == 34 || c == 92 { out.append("\\{utf8.lossy(List[c])}") } else if c == 10 { out.push_str("\\n") } else { out.append(utf8.lossy(List[c])) }
+    }
+    out.push_str("\"")
+    out
+}
+
+/// The engine's functions are found while the program runs. The linker has to be told that they will be there: a library with their
+/// names and nothing in them stands for them. The program then names libdl.so.2 for it, which every glibc has; `-z lazy` has
+/// each looked up at its first call. app.s is what the program knows about itself.
+fn prepare(a: App) -> Result[bool, String] uses io, fs, net {
+    let from = library(a)?
+    let mut text = String.from("")
+    let table = fs.read_text("{from}/eider.toml".bytes())?
+    for line in strings.lines(table) {
+        if let Some(rest) = strings.strip_prefix(strings.trim(line), "\"") {
+            let name = strings.trim_suffix(rest, "\",")
+            for p in List["g_", "gdk_", "gtk_", "webkit_", "jsc_", "soup_"] {
+                if strings.starts_with(name, p) { text.append(".globl {name}\n.type {name},%function\n{name}:\n") }
+            }
+        }
+    }
+    let wrote = fs.write_text("{a.out}/engine.s".bytes(), text)?
+    let about = quoted("{a.about.id}\n{a.about.version}\n{a.about.name}")
+    let wrote2 = fs.write_text("{a.out}/app.s".bytes(), ".section .rodata\n.globl alloy_about\nalloy_about:\n.asciz {about}\n.section .note.GNU-stack,\"\",%progbits\n")?
+    step(List[cc().bytes(), "-shared".bytes(), "-nostdlib".bytes(), "-Wl,-soname,libdl.so.2".bytes(), "-x".bytes(), "assembler".bytes(), "engine.s".bytes(), "-o".bytes(), "engine.so".bytes()], a.out, "{a.out}/link.log")
+}
+
+/// `mark` is a name that the program finds in itself (webkitgtk.marked).
+fn link(a: App, to: String, mark: str) -> Result[bool, String] uses io, fs, net {
+    let mut argv = List[cc().bytes(), "-pie".bytes(), "-o".bytes(), to.bytes(), "-Wl,-u,eider_app_main,-u,eider_alloy__start".bytes(), "libapp.a".bytes(), "app.s".bytes(), "engine.so".bytes()]
+    for flag in strings.fields(variable("CFLAGS")) { argv.push(flag.bytes()) }
+    argv.push("-Wl,--defsym=main=eider_alloy__start,--defsym=alloy_app_main=eider_app_main,-z,lazy,--export-dynamic-symbol=alloy_about".bytes())
+    for m in List["webkitgtk", "gtk", "bus"] { argv.push("-Wl,--export-dynamic-symbol=eider_{m}__*".bytes()) }
+    if mark.len() > 0 { argv.push("-Wl,--defsym={mark}=eider_app_main,--export-dynamic-symbol={mark}".bytes()) }
+    argv.push("-lm".bytes())
+    argv.push("-lpthread".bytes())
+    step(argv, a.out, "{a.out}/link.log")
+}
+
+/// The app's commands as TypeScript: a program with this mark prints them instead of opening its window. For it, `app_main` runs up
+/// to `app.run()`, so what it does before that is done at each build.
+fn types(a: App) -> Result[String, String] uses io, fs, net {
+    let linked = link(a, "{a.out}/types", "alloy_types")?
+    let log = "{a.out}/types.log"
+    let program = "{a.out}/types"
+    let code = run.quiet(List[program.bytes()], a.dir, log, List.new())?
+    let text = fs.read_text(log.bytes())?
+    if code != 0 { return Err("{text}\n{a.name} failed before app.run(), so its types are not known") }
+    match strings.find(text, "// Written by Alloy") { // what the app itself prints comes first
+        Some(at) => Ok(utf8.lossy(bytes.slice(text.bytes(), at, text.len())))
+        None => Err("{text}\n{a.name} ended before app.run(), so its types are not known")
+    }
+}
+
+fn words(command: String) -> List[List[u8]] { List["sh".bytes(), "-c".bytes(), command.bytes()] }
+
+/// The app's `npm install`, the first time, and a page to embed until there is a real one.
+fn packages(a: App) -> Result[bool, String] uses io, fs, net {
+    if !fs.exists("{a.dir}/package.json".bytes()) { return Ok(false) }
+    if !fs.is_dir("{a.dir}/node_modules".bytes()) {
+        let done = step(List["npm".bytes(), "install".bytes(), "--no-audit".bytes(), "--no-fund".bytes(), "--loglevel".bytes(), "error".bytes()], a.dir, "{a.out}/npm.log")?
+    }
+    // The program embeds dist, which the page's build makes; that needs the types, which come out of the program.
+    if !fs.is_dir("{a.dir}/dist".bytes()) {
+        let made = fs.mkdir_all("{a.dir}/dist".bytes())?
+        let wrote = fs.write_text("{a.dir}/dist/index.html".bytes(), "Built for development: set ALLOY_DEV_URL.\n")?
+    }
+    Ok(true)
+}
+
+pub type What = | Release | Dev | Types
+
+/// Builds the app; the text is that of its types when only they are wanted.
+pub fn build(a: App, what: What) -> Result[String, String] uses io, fs, net {
+    let npm = packages(a)?
+    if what != Dev || changed("{a.dir}/eider.lock") <= changed("{a.dir}/eider.toml") {
+        let fetched = step(List["eider".bytes(), "eider-pkg".bytes(), "fetch".bytes()], a.dir, "{a.out}/fetch.log")?
+        let now = fd.touch("{a.dir}/eider.lock".bytes())
+    }
+    let compiled = compile(a, what)?
+    let ready = prepare(a)?
+    let to = "{a.dir}/src/alloy"
+    if what == Types || fs.is_dir(to.bytes()) {
+        let text = types(a)?
+        if what == Types { return Ok(text) }
+        // Only when they are others, or the dev server loads the page again.
+        if fs.read_text("{to}/commands.d.ts".bytes()).unwrap_or(String.from("")) != text { let wrote = fs.write_text("{to}/commands.d.ts".bytes(), text)? }
+    }
+    if npm && what == Release {
+        let done = step(words(a.about.build), a.dir, "{a.out}/page.log")?
+        let again = compile(a, what)?
+    }
+    let linked = link(a, a.program, if what == Dev { "alloy_dev" } else { "" })?
+    Ok(String.from(""))
+}

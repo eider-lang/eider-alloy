@@ -1,0 +1,54 @@
+//! `alloy caps`: which package of an app can reach files, the network, C and the like, as Eider's compiler knows it. With
+//! `--check` in a release build, a package that has come to reach more stops the release until a person has said yes.
+
+import std.fs
+import std.proc
+import std.strings
+import std.utf8
+import alloy_tool.build
+
+/// One package that can do one thing, and the first function that does it.
+pub type Use = { package: String, cap: String, function: String, file: String, line: String }
+
+/// The value of `"name":` in a line of the compiler, which writes no space there.
+fn field(line: String, name: str) -> String {
+    match strings.split_once(line, "\"{name}\":") {
+        Some((before, rest)) => {
+            if strings.starts_with(rest, "\"") { return strings.split(rest, "\"")[1] }
+            strings.split(strings.split(rest, ",")[0], "}}")[0]
+        }
+        None => String.from("")
+    }
+}
+
+pub fn all_of(a: build.App) -> Result[List[Use], String] uses io, fs, net {
+    let main = "{a.dir}/main.ei"
+    let fetched = proc.output(List["eider".bytes(), "eider-pkg".bytes(), "-C".bytes(), a.dir.bytes(), "fetch".bytes()])?
+    if fetched.code != 0 { return Err(utf8.lossy(fetched.err)) }
+    let o = proc.output(List["eider".bytes(), "eiderc".bytes(), "caps".bytes(), main.bytes()])?
+    if o.code != 0 { return Err(utf8.lossy(o.err)) }
+    let mut out: List[Use] = List.new()
+    for line in strings.lines(utf8.lossy(o.out)) {
+        if !strings.starts_with(line, "{{") { continue }
+        out.push(Use(field(line, "package"), field(line, "cap"), field(line, "fn"), field(line, "file"), field(line, "line")))
+    }
+    Ok(out)
+}
+
+/// What alloy.caps has: `package cap`, one on each line. The language's own packages are not in it: `core` and `std` do only what
+/// their callers are allowed to.
+pub fn record(all: List[Use]) -> String {
+    let mut lines: List[List[u8]] = List.new()
+    for u in all { if u.package != String.from("core") && u.package != String.from("std") { lines.push("{u.package} {u.cap}".bytes()) } }
+    let mut out = String.from("")
+    for l in fs.sort(lines) { out.append("{utf8.lossy(l)}\n") }
+    out
+}
+
+/// What is in `now` and not in `before`.
+pub fn grown(before: String, now: String) -> List[String] {
+    let old = strings.lines(before)
+    let mut out: List[String] = List.new()
+    for l in strings.lines(now) { if l.len() > 0 && !old.contains(l) { out.push(l) } }
+    out
+}
