@@ -36,6 +36,9 @@ jobs:
       - run: sh scripts/system.sh
         env:
           ALLOY_NO_WEBKIT_SANDBOX: 1
+      - run: sh scripts/storage.sh
+        env:
+          ALLOY_NO_WEBKIT_SANDBOX: 1
   web:
     strategy:
       fail-fast: false

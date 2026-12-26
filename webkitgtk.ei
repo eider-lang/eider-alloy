@@ -106,6 +106,12 @@ extern "c" fn webkit_web_context_get_security_manager(context: u64) -> u64
 extern "c" fn webkit_security_manager_register_uri_scheme_as_secure(manager: u64, scheme: str)
 extern "c" fn webkit_security_manager_register_uri_scheme_as_cors_enabled(manager: u64, scheme: str)
 extern "c" fn webkit_web_view_new() -> u64
+extern "c" fn webkit_web_view_get_type() -> u64
+extern "c" fn webkit_web_context_new_ephemeral() -> u64                    // GTK 3
+extern "c" fn webkit_web_view_new_with_context(context: u64) -> u64        // GTK 3
+extern "c" fn webkit_network_session_new_ephemeral() -> u64                // GTK 4
+extern "c" fn g_object_new_with_properties(kind: u64, count: u32, names: u64, values: u64) -> u64
+extern "c" fn g_value_set_object(value: u64, object: u64)
 extern "c" fn webkit_web_view_get_user_content_manager(view: u64) -> u64
 extern "c" fn webkit_web_view_get_settings(view: u64) -> u64
 extern "c" fn webkit_settings_set_enable_developer_extras(settings: u64, on: i32)
@@ -201,14 +207,14 @@ export fn on_policy(view: u64, decision: u64, kind: i32, origin: u64) -> i32 use
 
 // ---- the engine
 
-pub type WebKitGtk = { gtk4: bool, queue: u64 }
+pub type WebKitGtk = { gtk4: bool, queue: u64, storage: u64 }
 
 type Library = { name: str, file: str, gtk4: bool }
 
 /// The first form that this system has, ready to open a window, or the end of the program with what is missing.
 /// ALLOY_ENGINE=<name> takes that one or none; ALLOY_ENGINE_LOG=1 says what was tried. `id` is the app's: WebKit keeps
 /// what the pages store under it, and the desktop knows the windows by it.
-pub fn load(id: String, program: String) -> WebKitGtk uses ffi {
+pub fn load(id: String, program: String, forgets: bool) -> WebKitGtk uses ffi {
     let name = unsafe { g_strndup(id.bytes()) } // GLib before 2.72 keeps this very text
     unsafe { g_set_prgname(name) }
     mark("alloy-program", unsafe { g_strndup(program.bytes()) })
@@ -234,7 +240,7 @@ pub fn load(id: String, program: String) -> WebKitGtk uses ffi {
             out.extend(line)
             clib.say(out)
         }
-        if library != 0 { return start(l) }
+        if library != 0 { return start(l, forgets) }
         tried.extend("\n  ".bytes())
         tried.extend(line)
     }
@@ -245,7 +251,7 @@ pub fn load(id: String, program: String) -> WebKitGtk uses ffi {
     }
     out.extend(tried)
     fail(out)
-    WebKitGtk(false, 0)
+    WebKitGtk(false, 0, 0)
 }
 
 /// With NVIDIA's driver WebKitGTK shows an empty window under X11, and is thrown out by the compositor under Wayland
@@ -265,7 +271,7 @@ fn fail(why: List[u8]) uses ffi {
     unsafe { exit(1) }
 }
 
-fn start(l: Library) -> WebKitGtk uses ffi {
+fn start(l: Library, forgets: bool) -> WebKitGtk uses ffi {
     let ready = unsafe { gtk_init_check(0, 0) }
     if ready == 0 {
         let mut out = "alloy: ".bytes()
@@ -276,14 +282,16 @@ fn start(l: Library) -> WebKitGtk uses ffi {
     let queue = unsafe { g_queue_new() }
     for signal in List[2, 15] { let id = unsafe { g_unix_signal_add(signal, clib.callback("eider_webkitgtk__on_stop"), 0) } }
     if marked("alloy_dev") { let id = unsafe { g_unix_signal_add(1, clib.callback("eider_webkitgtk__on_news"), queue) } }
-    let context = unsafe { webkit_web_context_get_default() }
+    // What holds the pages' storage, when that is not to outlive the app.
+    let storage: u64 = if !forgets { 0 as u64 } else if l.gtk4 { unsafe { webkit_network_session_new_ephemeral() } } else { unsafe { webkit_web_context_new_ephemeral() } }
+    let context = if storage != 0 && !l.gtk4 { storage } else { unsafe { webkit_web_context_get_default() } }
     let on_request = clib.address("eider_webkitgtk__on_request")
     unsafe { webkit_web_context_register_uri_scheme(context, "alloy", on_request, queue, 0) }
     // As https is: module scripts, crypto.subtle and the like need it.
     let security = unsafe { webkit_web_context_get_security_manager(context) }
     unsafe { webkit_security_manager_register_uri_scheme_as_secure(security, "alloy") }
     unsafe { webkit_security_manager_register_uri_scheme_as_cors_enabled(security, "alloy") }
-    WebKitGtk(l.gtk4, queue)
+    WebKitGtk(l.gtk4, queue, storage)
 }
 
 /// Whether the build has put a mark into the program: tool/build.ei does so for a development build, which may
@@ -424,9 +432,36 @@ impl WebKitGtk {
     }
 }
 
+fn bytes_of(pointer: u64) -> List[u8] {
+    let mut out: List[u8] = List.new()
+    let mut n = pointer
+    for i in 0..8 {
+        out.push((n % 256) as u8)
+        n = n / 256
+    }
+    out
+}
+
+impl WebKitGtk {
+    fn view(self) -> u64 uses ffi {
+        if self.storage == 0 { return unsafe { webkit_web_view_new() } }
+        if !self.gtk4 { return unsafe { webkit_web_view_new_with_context(self.storage) } }
+        let name = unsafe { g_strndup("network-session".bytes()) } // which can only be set while the view is made
+        let names = unsafe { g_malloc0(8) }
+        let same = unsafe { memcpy(names, bytes_of(name)) }
+        let value = unsafe { g_malloc0(24) } // a GValue
+        let ready = unsafe { g_value_init(value, 80) } // of an object
+        unsafe { g_value_set_object(value, self.storage) }
+        let view = unsafe { g_object_new_with_properties(webkit_web_view_get_type(), 1, names, value) }
+        unsafe { g_value_set_object(value, 0) }
+        for m in List[name, names, value] { unsafe { g_free(m) } }
+        view
+    }
+}
+
 impl engine.Engine for WebKitGtk {
     fn open(self, options: engine.Options, parent: u64, url: List[u8], bridge: List[u8]) -> u64 uses ffi {
-        let view = unsafe { webkit_web_view_new() }
+        let view = self.view()
         let manager = unsafe { webkit_web_view_get_user_content_manager(view) }
         clib.connect(view, "web-process-terminated", "eider_webkitgtk__on_broken", self.queue)
         if clib.env("ALLOY_SAFE_GRAPHICS").len() > 0 { self.safe(view) }

@@ -1,0 +1,33 @@
+# After scripts/release.sh has pushed a tag: the sources as one file, its checksum, and GitHub's statement that this workflow made it from that tag.
+#   gh attestation verify eider-alloy-0.10.7.tar.gz --repo klxdev/eider-alloy
+name: Release
+on:
+  push:
+    tags: ['v*']
+permissions: {}
+jobs:
+  sources:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write      # to add the files to the release
+      id-token: write      # for the statement
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Pack
+        run: |
+          v=${GITHUB_REF_NAME#v}
+          [ "$v" = "$(cat VERSION)" ] || { echo "the tag is not the VERSION" >&2; exit 1; }
+          git archive --format=tar --prefix="eider-alloy-$v/" HEAD | gzip -n > "eider-alloy-$v.tar.gz"
+          sha256sum "eider-alloy-$v.tar.gz" > "eider-alloy-$v.tar.gz.sha256"
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: eider-alloy-*.tar.gz
+      - name: Add them to the release, which release.sh makes after the tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in $(seq 12); do gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1 && break; sleep 5; done
+          gh release upload "$GITHUB_REF_NAME" eider-alloy-*.tar.gz eider-alloy-*.sha256 --repo "$GITHUB_REPOSITORY"

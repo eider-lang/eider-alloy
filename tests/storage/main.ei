@@ -1,0 +1,48 @@
+// For scripts/storage.sh: what the page finds in its storage, as the app STORAGE_ID; or settings that are written until somebody kills
+// the program (STORAGE_DO=write), and read (STORAGE_DO=read).
+import std.env
+import std.serialization
+import std.utf8
+import alloy
+import alloy.types
+
+const WEB: List[u8] = comptime embed_dir("web")
+
+@[derive(Serialize, Deserialize)]
+type Settings = { round: i64, items: List[String] }
+
+fn variable(name: str) -> String uses io { utf8.lossy(env.get(name.bytes()).unwrap_or(List.new())) }
+
+export fn app_main() uses io, threads {
+    let mut app = alloy.app("Storage", WEB)
+    app.id = variable("STORAGE_ID")
+    let what = variable("STORAGE_DO")
+    let s = app.system()
+    if what == String.from("write") {
+        let mut items: List[String] = List.new()
+        for i in 0..20000 { items.push("item {i}") }
+        let mut round: i64 = 0
+        while true {
+            round = round + 1
+            let r = s.save(Settings(round, items))
+            if round == 1 { print("writing") }
+        }
+    }
+    if what == String.from("read") {
+        let r: Result[Option[Settings], String] = s.load()
+        match r {
+            Ok(Some(v)) => { print(if v.items.len() == 20000 { "whole" } else { "a part" }) }
+            Ok(None) => { print("none") }
+            Err(e) => { print(e) }
+        }
+        return
+    }
+    if what == String.from("forget") { app.forget_storage() }
+    app.command("seen", |v: String| -> Result[types.Empty, String] {
+        print("ok found {v}")
+        alloy.quit()
+        Ok(types.Nothing)
+    })
+    app.run()
+    print("ended")
+}

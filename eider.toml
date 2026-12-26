@@ -1,6 +1,6 @@
 [package]
 name = "alloy"
-version = "0.10.6"
+version = "0.10.7"
 eider = "0.10"
 description = "Desktop apps for Linux, macOS and Windows with a web UI in the system's webview and a native Eider core (early: Linux prototype)"
 
@@ -92,6 +92,7 @@ symbols = [
     "g_mkdir_with_parents",
     "g_object_class_find_property",
     "g_object_get_data",
+    "g_object_new_with_properties",
     "g_object_ref",
     "g_object_set_data",
     "g_object_set_property",
@@ -129,6 +130,7 @@ symbols = [
     "g_value_init",
     "g_value_set_boolean",
     "g_value_set_int",
+    "g_value_set_object",
     "g_value_set_string",
     "g_value_unset",
     "g_variant_new_boolean",
@@ -296,6 +298,7 @@ symbols = [
     "unlinkat",
     "webkit_navigation_action_get_request",
     "webkit_navigation_policy_decision_get_navigation_action",
+    "webkit_network_session_new_ephemeral",
     "webkit_policy_decision_ignore",
     "webkit_script_message_reply_ref",
     "webkit_script_message_reply_return_error_message",
@@ -322,13 +325,16 @@ symbols = [
     "webkit_user_script_unref",
     "webkit_web_context_get_default",
     "webkit_web_context_get_security_manager",
+    "webkit_web_context_new_ephemeral",
     "webkit_web_context_register_uri_scheme",
     "webkit_web_view_evaluate_javascript",
     "webkit_web_view_execute_editing_command",
     "webkit_web_view_get_settings",
+    "webkit_web_view_get_type",
     "webkit_web_view_get_user_content_manager",
     "webkit_web_view_load_uri",
     "webkit_web_view_new",
+    "webkit_web_view_new_with_context",
     "webkit_web_view_reload",
     "write",
 ]

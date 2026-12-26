@@ -57,6 +57,8 @@ The file is the old one or the new one, never a part. `s.dirs()` has the app's `
 `s.keep("token", bytes)`, `secret("token")` and `forget("token")` use the desktop's keyring (GNOME Keyring, KWallet). It may ask the user for a
 password. Without a keyring they fail: Alloy never writes a secret into a file.
 
+Pages have their own storage, such as localStorage. Each app's is its own, found by its id. `app.forget_storage()` keeps it in memory only, so that it is gone when the app ends.
+
 `o.remember = true` on a window's options opens it as large as it was last time. Not in the same place: GTK 4 and Wayland give an app no say in that.
 
 ## The rest
@@ -73,7 +75,16 @@ password. Without a keyring they fail: Alloy never writes a secret into a file.
 | `s.open_file(path)`, `reveal(path)` | in its usual program; in the file manager |
 | `s.open_with(address)` | any address. It can start programs, so never one that a page or a stranger gave |
 
-Shortcuts that work while the app is in the background are not there yet ([#22](https://github.com/klxdev/eider-alloy/issues/22)).
+`s.theme()` also says whether the user wants little motion (`still`); pages have `prefers-reduced-motion` for it.
+
+## Keys while another app is in front
+
+```eider
+app.shortcut("note", "A new note", "CTRL+ALT+n", || -> () { windows.named(String.from("main")).show() })
+```
+
+The desktop asks the user, who may choose other keys or none. This goes through the desktop's portal (GlobalShortcuts), which not every desktop has: `s.has_shortcuts()` is an
+error that says so. It is tested against a stand-in for the portal, not yet on a real desktop.
 
 ## When the page crashes or stays empty
 

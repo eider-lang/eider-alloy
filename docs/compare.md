@@ -29,7 +29,7 @@
 | Packages | a tool such as electron-builder | `tauri build` | `alloy package`: deb and rpm |
 | Updates on Linux | through the package manager | the updater plugin | `app.updates`: [shipping.md](shipping.md#updates) |
 | Tests in the real app | Playwright, WebdriverIO | tauri-driver | `alloy test` |
-| Global shortcuts | `globalShortcut` | a plugin | **missing** |
+| Global shortcuts | `globalShortcut` | a plugin | `app.shortcut`, where the desktop has the portal for it |
 | Dragging files out | `webContents.startDrag` | a package | **missing** |
 | Printing, spell checking, downloads | yes | partly | **only what WebKitGTK does by itself** |
 | AppImage, Flatpak, Snap | yes | yes | **missing** |

@@ -92,6 +92,7 @@ sh scripts/templates.sh     # each template, from `alloy new` to a real window
 sh scripts/tools.sh    # the alloy command
 sh scripts/smoke.sh    # tests/smoke in a real window on a virtual display (Xvfb, dbus-run-session)
 sh scripts/system.sh   # tests/system: the services of the desktop, against stand-ins and GNOME's keyring
+sh scripts/storage.sh  # what apps store, and that it survives a kill
 sh scripts/desktop.sh  # the same on a real desktop: a virtual machine with GNOME's window manager (hm)
 ```
 

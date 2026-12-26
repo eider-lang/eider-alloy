@@ -26,7 +26,7 @@ pub type Notice = { title: String, body: String, icon: String, actions: List[(St
 pub fn notice(title: str, body: str) -> Notice { Notice(String.from(title), String.from(body), String.from(""), List.new()) }
 
 /// What the user has set for all apps. None: the desktop does not say.
-pub type Theme = { dark: Option[bool], accent: Option[String], contrast: bool }
+pub type Theme = { dark: Option[bool], accent: Option[String], contrast: bool, still: bool }
 
 pub type Battery = { percent: i64, charging: bool }
 
@@ -137,7 +137,11 @@ impl System {
             Some(v) => v.int() == Some(1)
             None => false
         }
-        Theme(dark, accent, contrast)
+        let still = match setting("reduced-motion") {
+            Some(v) => v.int() == Some(1)
+            None => false
+        }
+        Theme(dark, accent, contrast, still)
     }
 
     /// The user's language, like "de-CH".
@@ -178,6 +182,37 @@ impl System {
 
     fn rest(self, number: i64) -> Result[(), String] uses ffi {
         let v = call(bus.session(), "org.freedesktop.ScreenSaver", String.from("/org/freedesktop/ScreenSaver"), "org.freedesktop.ScreenSaver.UnInhibit", "(u)", "(uint32 {number},)")?
+        Ok(())
+    }
+
+    /// Whether the desktop has shortcuts for apps in the background (`App.shortcut`), or why not.
+    fn has_shortcuts(self) -> Result[(), String] uses ffi {
+        match call(bus.session(), PORTAL, String.from(PORTAL_AT), "org.freedesktop.DBus.Properties.Get", "(ss)", String.from("('org.freedesktop.portal.GlobalShortcuts', 'version')")) {
+            Ok(v) => Ok(())
+            Err(e) => Err("this desktop has no global shortcuts: {e}")
+        }
+    }
+
+    /// Names the app to the desktop's portal, which else knows only sandboxed ones. Older portals do not have it.
+    fn introduce(self) uses ffi {
+        let r = call(bus.session(), PORTAL, String.from(PORTAL_AT), "org.freedesktop.host.portal.Registry.Register", "(sa{{sv}})", "({variant.quote(self.id)}, @a{{sv}} {{}})")
+    }
+
+    /// Asks for a session of global shortcuts: the answer is a signal, `Response`, at a path that ends in alloy_session.
+    fn want_shortcuts(self) -> Result[(), String] uses ffi {
+        self.has_shortcuts()?
+        let v = call(bus.session(), PORTAL, String.from(PORTAL_AT), "org.freedesktop.portal.GlobalShortcuts.CreateSession", "(a{{sv}})", String.from("({{'handle_token': <'alloy_session'>, 'session_handle_token': <'alloy'>}},)"))?
+        Ok(())
+    }
+
+    /// An id, what it does, and the keys that are proposed, for each. The user has the last word on the keys.
+    fn bind_shortcuts(self, session: String, all: List[(String, String, String)]) -> Result[(), String] uses ffi {
+        let mut out = String.from("")
+        for (id, what, keys) in all {
+            if out.len() > 0 { out.push_str(", ") }
+            out.append("({variant.quote(id)}, {{'description': <{variant.quote(what)}>, 'preferred_trigger': <{variant.quote(keys)}>}})")
+        }
+        let v = call(bus.session(), PORTAL, String.from(PORTAL_AT), "org.freedesktop.portal.GlobalShortcuts.BindShortcuts", "(oa(sa{{sv}})sa{{sv}})", "({variant.quote(session)}, [{out}], '', {{'handle_token': <'alloy_bind'>}})")?
         Ok(())
     }
 

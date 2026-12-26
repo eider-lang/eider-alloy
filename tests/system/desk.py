@@ -46,10 +46,26 @@ offer('org.freedesktop.Notifications', '/org/freedesktop/Notifications', 'org.fr
 
 
 def portal(method, args, sender):
-    return V('(v)', (V('v', {'color-scheme': V('u', 2), 'accent-color': V('(ddd)', (0.2, 0.5, 1.0)), 'contrast': V('u', 1)}[args[1]]),))
+    return V('(v)', (V('v', {'color-scheme': V('u', 2), 'accent-color': V('(ddd)', (0.2, 0.5, 1.0)), 'contrast': V('u', 1), 'reduced-motion': V('u', 1)}[args[1]]),))
 
 
 offer('org.freedesktop.portal.Desktop', '/org/freedesktop/portal/desktop', 'org.freedesktop.portal.Settings', {'Read': (['s', 's'], ['v'])}, portal)
+
+bound = []
+
+
+def shortcuts(method, args, sender):
+    if method == 'CreateSession':
+        path = '/org/freedesktop/portal/desktop/request/x/' + args[0]['handle_token']
+        GLib.timeout_add(100, signal_, path, 'org.freedesktop.portal.Request', 'Response', V('(ua{sv})', (0, {'session_handle': V('s', '/session/' + args[0]['session_handle_token'])})))
+        return V('(o)', (path,))
+    bound.append(f'{method} {args}')
+    return V('(o)', ('/org/freedesktop/portal/desktop/request/x/bind',)) if method == 'BindShortcuts' else None
+
+
+offer('org.freedesktop.portal.Desktop', '/org/freedesktop/portal/desktop', 'org.freedesktop.portal.GlobalShortcuts',
+      {'CreateSession': (['a{sv}'], ['o']), 'BindShortcuts': (['o', 'a(sa{sv})', 's', 'a{sv}'], ['o'])}, shortcuts, {'version': V('u', 1)})
+offer('org.freedesktop.portal.Desktop', '/org/freedesktop/portal/desktop', 'org.freedesktop.host.portal.Registry', {'Register': (['s', 'a{sv}'], [])}, shortcuts)
 
 
 def note(back):
@@ -119,6 +135,11 @@ def desk(conn, sender, path, iface, method, args, inv):
         said.clear()
     elif what == 'dark':
         signal_('/org/freedesktop/portal/desktop', 'org.freedesktop.portal.Settings', 'SettingChanged', V('(ssv)', ('org.freedesktop.appearance', 'color-scheme', V('u', 1))))
+        reply('')
+    elif what == 'shortcuts':
+        reply('; '.join(bound))
+    elif what == 'press':
+        signal_('/org/freedesktop/portal/desktop', 'org.freedesktop.portal.GlobalShortcuts', 'Activated', V('(osta{sv})', ('/session/alloy', 'note', 0, {})))
         reply('')
     elif what == 'sleep':
         for on in (True, False):

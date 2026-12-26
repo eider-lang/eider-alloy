@@ -18,6 +18,7 @@ import std.atomic
 import std.bytes
 import std.serialization
 import std.task
+import std.strings
 import std.utf8
 import alloy.assets
 import alloy.bus
@@ -43,11 +44,13 @@ const OVERLAY: List[u8] = comptime embed("js/overlay.js")
 type Link = { notes: Chan[session.Note], credits: Chan[bool], ready: atomic.Atomic }
 
 /// What the app does with the desktop around it.
-type Desk = { program: String, opened: Option[fn(List[String])], noticed: Option[fn(i64, String)], changed: Option[fn(system.Change)], tray: Option[tray.Tray], reported: Option[fn(report.Report)] }
+type Desk = { program: String, opened: Option[fn(List[String])], noticed: Option[fn(i64, String)], changed: Option[fn(system.Change)], tray: Option[tray.Tray], reported: Option[fn(report.Report)], shortcuts: List[Shortcut] }
+
+type Shortcut = { id: String, what: String, keys: String, run: fn() }
 
 /// `window` is the first window, called "main": `app.window.width = 1200` before `run`. `id` is the app's name for the system,
 /// like "org.example.notes": alloy.toml has it, or set it first, and never change it, because what the app and its pages store is found by it.
-pub type App = { id: String, desk: Desk, window: engine.Options, web: List[u8], api: command.Api, policy: policy.Policy, link: Link, closing: Option[fn(Window) -> bool], stay: bool, menu: List[menu.Item], chosen: Option[fn(String, Window)], files: Option[fn(List[String], Window)], grants: List[(String, List[List[u8]])], provided: List[(List[u8], fn(String) -> Option[assets.Answer])] }
+pub type App = { id: String, desk: Desk, window: engine.Options, web: List[u8], api: command.Api, policy: policy.Policy, link: Link, closing: Option[fn(Window) -> bool], stay: bool, menu: List[menu.Item], chosen: Option[fn(String, Window)], files: Option[fn(List[String], Window)], grants: List[(String, List[List[u8]])], provided: List[(List[u8], fn(String) -> Option[assets.Answer])], forgets: bool }
 
 /// An app whose first window shows `index.html` of `web`: a directory packed with `comptime embed_dir(..)`.
 pub fn app(title: str, web: List[u8]) -> App uses ffi {
@@ -58,7 +61,7 @@ pub fn app(title: str, web: List[u8]) -> App uses ffi {
     let link = Link(Chan.new(), session.credits(), atomic.new(0))
     let mut api = command.new()
     api.crashed = Some(|name: List[u8], why: String| -> () { link.tell(session.Reported("handler", utf8.lossy(name), why)) })
-    App(if about[0].len() > 0 { about[0] } else { utf8.lossy(name) }, Desk(program, None, None, None, None, None), window("main", title), web, api, policy.standard(), link, None, false, List.new(), None, None, List.new(), List.new())
+    App(if about[0].len() > 0 { about[0] } else { utf8.lossy(name) }, Desk(program, None, None, None, None, None, List.new()), window("main", title), web, api, policy.standard(), link, None, false, List.new(), None, None, List.new(), List.new(), false)
 }
 
 /// What a window is to be like, for `Windows.open`. Its page is the app's first one, or that of `path`.
@@ -293,6 +296,15 @@ impl App {
     /// their names and paths in it.
     fn on_report(inout self, run: fn(report.Report)) { self.desk.reported = Some(run) }
 
+    /// `run` when the user presses the keys, also while another app has the keyboard. `keys` are a proposal, like "CTRL+ALT+n": the desktop
+    /// asks the user, who may choose others or none. Not every desktop has it: `system().has_shortcuts()`.
+    fn shortcut(inout self, id: str, what: str, keys: str, run: fn()) {
+        self.desk.shortcuts.push(Shortcut(String.from(id), String.from(what), String.from(keys), run))
+    }
+
+    /// The pages' own storage, such as localStorage, IndexedDB and cookies, is kept nowhere and is gone when the app ends.
+    fn forget_storage(inout self) { self.forgets = true }
+
     /// An icon in the tray, by its name in the icon theme or its path. A click on it goes to `on_menu` as "tray", and a choice from its menu
     /// by its id. GNOME shows none without an extension: `System.has_tray`.
     fn tray(inout self, icon: str, items: List[menu.Item]) -> TrayIcon {
@@ -329,7 +341,7 @@ impl App {
         if webkitgtk.marked("alloy_types") {
             webkitgtk.print_last(self.api.typescript().bytes())
         }
-        let ui = webkitgtk.load(self.id, self.desk.program)
+        let ui = webkitgtk.load(self.id, self.desk.program, self.forgets)
         if handed_over(self, ui) { webkitgtk.leave() } // at once: tasks that the app has started would hold it
         self.link.ready.store(1, atomic.SeqCst)
         drive(self, ui)
@@ -746,7 +758,16 @@ impl Run {
         session_bus.listen("org.freedesktop.portal.Desktop", "org.freedesktop.portal.Settings", "SettingChanged", "org.freedesktop.appearance", q)
         let s = self.app.system()
         let notes = self.app.link.notes
+        let wants = self.app.desk.shortcuts.len() > 0
+        if wants {
+            session_bus.listen("org.freedesktop.portal.Desktop", "org.freedesktop.portal.Request", "Response", "", q)
+            session_bus.listen("org.freedesktop.portal.Desktop", "org.freedesktop.portal.GlobalShortcuts", "Activated", "", q)
+        }
         self.work(|| -> () {
+            if wants {
+                s.introduce()
+                if let Err(why) = s.want_shortcuts() { webkitgtk.complain("alloy: {why}") }
+            }
             if let Some(on) = s.theme().dark {
                 notes.send(session.Dark(on))
                 webkitgtk.wake()
@@ -790,6 +811,17 @@ impl Run {
                 let number = first.int().unwrap_or(0)
                 let action = args.part(1).unwrap_or(first).text().unwrap_or(String.from(""))
                 if let Some(take) = self.app.desk.noticed { self.work(|| -> () { take(number, action) }) }
+            } else if member == String.from("Response") {
+                if strings.ends_with(said.path, "/alloy_session") && first.int() == Some(0) {
+                    let session = args.part(1).unwrap_or(first).get("session_handle").unwrap_or(first).bare().text().unwrap_or(String.from(""))
+                    let mut all: List[(String, String, String)] = List.new()
+                    for k in self.app.desk.shortcuts { all.push((k.id, k.what, k.keys)) }
+                    let s = self.app.system()
+                    self.work(|| -> () { if let Err(why) = s.bind_shortcuts(session, all) { webkitgtk.complain("alloy: no global shortcuts: {why}") } })
+                }
+            } else if member == String.from("Activated") {
+                let id = args.part(1).unwrap_or(first).text().unwrap_or(String.from(""))
+                for k in self.app.desk.shortcuts { if k.id == id { self.work(k.run) } }
             } else if member == String.from("PrepareForSleep") {
                 self.tell_system(if first == variant.Bool(true) { system.Sleep } else { system.Wake })
             } else if member == String.from("ActiveChanged") {

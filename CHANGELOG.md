@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.10.7 (2026-12-26)
+
+Loose ends on Linux.
+
+- `app.shortcut`: keys that work while another app is in front, where the desktop has a portal for them; `system().has_shortcuts()` says why not.
+- `app.forget_storage()`: the pages' storage is gone when the app ends.
+- `system().theme().still`: the user wants little motion.
+- Tests that two apps do not see each other's storage, and that settings are whole after a kill.
+- Releases come with their sources as one file, a checksum and GitHub's attestation of where it was made.
+
 ## 0.10.6 (2026-12-26)
 
 Tests, tracing, extensions and a guide.
