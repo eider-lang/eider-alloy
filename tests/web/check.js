@@ -16,7 +16,10 @@ async function use() {
   check('it renders', await until(() => text('title') === 'Title A'))
   check('its style sheet applies', await until(() => color('title') === 'rgb(1, 2, 3)'))
   // A page that was rendered in the build answers only once its framework has taken it over.
-  await until(() => ($('count').click(), text('count') !== '0'))
+  for (let i = 0; i < 60 && text('count') === '0'; i++) {
+    $('count').click()
+    await new Promise((r) => setTimeout(r, 50)) // some render a moment after the event
+  }
   const clicks = Number(text('count'))
   $('count').click()
   check('state changes the page', await until(() => text('count') === `${clicks + 1}`))
