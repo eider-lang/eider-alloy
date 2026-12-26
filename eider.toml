@@ -1,6 +1,6 @@
 [package]
 name = "alloy"
-version = "0.10.4"
+version = "0.10.5"
 eider = "0.10"
 description = "Desktop apps for Linux, macOS and Windows with a web UI in the system's webview and a native Eider core (early: Linux prototype)"
 
@@ -41,6 +41,9 @@ symbols = [
     "g_cclosure_new",
     "g_dataset_id_get_data",
     "g_dataset_id_set_data_full",
+    "g_date_time_format",
+    "g_date_time_new_now_utc",
+    "g_date_time_unref",
     "g_dbus_connection_call_sync",
     "g_dbus_connection_emit_signal",
     "g_dbus_connection_get_unique_name",
@@ -161,6 +164,7 @@ symbols = [
     "gdk_toplevel_begin_resize",
     "gdk_window_get_state",
     "getenv",
+    "getpid",
     "getrandom",
     "gtk_accel_group_connect",
     "gtk_accel_group_new",

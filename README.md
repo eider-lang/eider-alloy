@@ -41,6 +41,7 @@ await alloy.invoke('greet', 42)    // does not compile: the types come from the 
 - Several windows, with a title bar of your own if you like, and a word in whether one may close: [docs/windows.md](docs/windows.md).
 - Menus, dialogs, the clipboard and dropped files: [docs/desktop.md](docs/desktop.md).
 - Notices, the tray, links, one running app, settings, secrets, the theme and more: [docs/system.md](docs/system.md).
+- Packages, signed updates that undo themselves, and reports of crashes: [docs/shipping.md](docs/shipping.md).
 - The `alloy` command: templates, a development mode that follows the Eider code too, and a report of what each package can reach: [docs/tools.md](docs/tools.md).
 - Handlers run beside each other and never on the UI thread, so a slow one freezes nothing.
 - A handler that crashes rejects its call, and the app goes on.
@@ -54,7 +55,6 @@ Planned, not built; the reasons and sources are in [docs/research.md](docs/resea
 
 - **The backend has limits too.** `alloy build` stops when a package has come to reach files, the network or C.
   Still to come: limits while the app runs. Tauri and Electron leave the backend unrestricted.
-- **Small, signed updates that undo themselves** when the new version does not start, on all three systems.
 - **A pinned engine as an option** that renders the same everywhere, behind the interface that the system's engines use already.
 - **TypeScript backends** on [eider-bao](https://github.com/klxdev/eider-bao), for apps that come from Electron.
 - **Tests of the real app** with one tool on all three systems.

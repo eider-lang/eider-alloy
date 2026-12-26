@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.10.5 (2026-12-26)
+
+Shipping an app, on Linux (docs/shipping.md).
+
+- `alloy package deb` and `alloy package rpm`, with the menu entry, the icon, and the links and files that open the app. CI installs, starts and removes both on
+  fresh Ubuntu, Debian and Fedora.
+- Updates from any web server: `app.updates`, `alloy key` and `alloy release`. Signed, as patches where that is smaller, to a share of the users first if you like, and
+  undone when the new version does not come up in three starts.
+- Reports of crashes and errors, in a file on the user's machine: `app.on_report`.
+
 ## 0.10.4 (2026-12-26)
 
 Security (docs/security.md): who might attack an app, and what stops them.

@@ -19,6 +19,8 @@ cp "$(command -v gnome-keyring-daemon)" "$XDG_RUNTIME_DIR/keyring"
 less=
 [ "$(id -u)" != 0 ] || less="setpriv --bounding-set=-all --inh-caps=-all"
 printf password | $less "$XDG_RUNTIME_DIR/keyring" --unlock --control-directory="$XDG_RUNTIME_DIR" --components=secrets > "$XDG_RUNTIME_DIR/keyring.log" 2>&1
+# as if the app had crashed the last time
+mkdir -p "$XDG_STATE_HOME/org.example.alloy-test" && echo 999999999 > "$XDG_STATE_HOME/org.example.alloy-test/running"
 /usr/bin/python3 "$ALLOY_TEST_DESK" 2> "$XDG_RUNTIME_DIR/desk.log" & desk=$!
 sleep 1
 "$ALLOY_TEST_APP"

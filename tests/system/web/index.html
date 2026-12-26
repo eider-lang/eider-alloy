@@ -5,5 +5,8 @@
 <script type="module">
   const dark = matchMedia('(prefers-color-scheme: dark)')
   dark.onchange = () => alloy.invoke('seen', dark.matches ? 'dark' : 'light')
+  setTimeout(() => { throw new Error('thrown on purpose') })
+  Promise.reject(new TypeError('rejected on purpose'))
+  await alloy.invoke('trap', 3).catch(() => {})
   await alloy.invoke('seen', dark.matches ? 'loaded dark' : 'loaded light')
 </script>

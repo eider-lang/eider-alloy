@@ -108,6 +108,15 @@
 
   // The window: shown when the page is built, moved by what has data-alloy-drag, and without a frame resized at its edges.
   const own = (what) => { send(`w${what}`).catch(() => {}) }
+  // What nothing in the page has caught goes into the app's reports, the first twenty of a page.
+  let faults = 0
+  const fault = (error, place) => {
+    if (++faults > 20) return
+    const text = error instanceof Error ? `${error.name}: ${error.message}\n${error.stack ?? ''}` : String(error)
+    own(`fault ${encodeURIComponent(`${text}\n${place}`.slice(0, 4000))}`)
+  }
+  addEventListener('error', (event) => { if (event.message) fault(event.error ?? event.message, `${event.filename}:${event.lineno}:${event.colno}`) })
+  addEventListener('unhandledrejection', (event) => fault(event.reason, 'a promise that nothing caught'))
   addEventListener('DOMContentLoaded', () => own('ready'), { once: true })
   const edge = ({ clientX: x, clientY: y }) => {
     if (!edges || outerWidth >= screen.availWidth) return -1

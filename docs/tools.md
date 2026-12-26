@@ -17,6 +17,8 @@ clang. `alloy doctor` says what else is missing, with the command that installs 
 | `alloy build` | `target/<name>`, a single program. With `--dev` one that shows `ALLOY_DEV_URL` |
 | `alloy run` | builds it and runs it |
 | `alloy types` | the app's commands as TypeScript |
+| `alloy package deb`, `rpm` | a package for the system: [shipping.md](shipping.md) |
+| `alloy key`, `alloy release` | signed updates: [shipping.md](shipping.md#updates) |
 | `alloy caps` | which package can reach files, the network, C and the like |
 | `alloy doctor`, `alloy schema`, `alloy version` | |
 

@@ -27,6 +27,7 @@ import alloy.dialog
 import alloy.engine
 import alloy.menu
 import alloy.policy
+import alloy.report
 import alloy.session
 import alloy.system
 import alloy.tray
@@ -42,7 +43,7 @@ const OVERLAY: List[u8] = comptime embed("js/overlay.js")
 type Link = { notes: Chan[session.Note], credits: Chan[bool], ready: atomic.Atomic }
 
 /// What the app does with the desktop around it.
-type Desk = { program: String, opened: Option[fn(List[String])], noticed: Option[fn(i64, String)], changed: Option[fn(system.Change)], tray: Option[tray.Tray] }
+type Desk = { program: String, opened: Option[fn(List[String])], noticed: Option[fn(i64, String)], changed: Option[fn(system.Change)], tray: Option[tray.Tray], reported: Option[fn(report.Report)] }
 
 /// `window` is the first window, called "main": `app.window.width = 1200` before `run`. `id` is the app's name for the system,
 /// like "org.example.notes": alloy.toml has it, or set it first, and never change it, because what the app and its pages store is found by it.
@@ -54,7 +55,10 @@ pub fn app(title: str, web: List[u8]) -> App uses ffi {
     let path = program.bytes()
     let name = bytes.slice(path, bytes.rfind_byte(path, 47).unwrap_or(0) + 1, path.len())
     let about = webkitgtk.about()
-    App(if about[0].len() > 0 { about[0] } else { utf8.lossy(name) }, Desk(program, None, None, None, None), window("main", title), web, command.new(), policy.standard(), Link(Chan.new(), session.credits(), atomic.new(0)), None, false, List.new(), None, None, List.new(), List.new())
+    let link = Link(Chan.new(), session.credits(), atomic.new(0))
+    let mut api = command.new()
+    api.crashed = Some(|name: List[u8], why: String| -> () { link.tell(session.Reported("handler", utf8.lossy(name), why)) })
+    App(if about[0].len() > 0 { about[0] } else { utf8.lossy(name) }, Desk(program, None, None, None, None, None), window("main", title), web, api, policy.standard(), link, None, false, List.new(), None, None, List.new(), List.new())
 }
 
 /// What a window is to be like, for `Windows.open`. Its page is the app's first one, or that of `path`.
@@ -285,6 +289,10 @@ impl App {
     /// Called when the desktop turns dark or light, sleeps or wakes, or locks its screen.
     fn on_system(inout self, run: fn(system.Change)) { self.desk.changed = Some(run) }
 
+    /// Called when something has gone wrong (alloy.report), after it was written to `<state>/reports.log`. Ask the user before you send one: a text can have
+    /// their names and paths in it.
+    fn on_report(inout self, run: fn(report.Report)) { self.desk.reported = Some(run) }
+
     /// An icon in the tray, by its name in the icon theme or its path. A click on it goes to `on_menu` as "tray", and a choice from its menu
     /// by its id. GNOME shows none without an extension: `System.has_tray`.
     fn tray(inout self, icon: str, items: List[menu.Item]) -> TrayIcon {
@@ -397,6 +405,8 @@ fn drive(app: App, ui: webkitgtk.WebKitGtk) uses threads, ffi {
             webkitgtk.wake()
         }
     })
+    let state = app.system().dirs().state
+    if report.begin(state) { notes.send(session.Reported("app", String.from(""), String.from("it did not close in order the last time"))) }
     let mut run = Run(app, List[session.new(app.api, String.from(""), 0, List.new(), notes, webkitgtk.wake)], 0, 0, Map.new(), Map.new(), 0, 0, false)
     run.pages[0].open = false // no window: it has the tasks that belong to none
     run.settle_in(ui)
@@ -472,6 +482,7 @@ fn drive(app: App, ui: webkitgtk.WebKitGtk) uses threads, ffi {
         if !app.stay && !run.any() { on = false }
     }
     files.close()
+    report.end(state)
     for i in 0..run.pages.len() { if run.pages[i].open { run.remember(ui, i) } }
     for (token, to) in run.asked { to.close() }
     for (token, to) in run.clips { to.close() }
@@ -607,6 +618,8 @@ impl Run {
             if what == "ready".bytes() {
                 if !self.pages[i].shown { self.show(ui, i) }
                 updater.up(self.app.desk.program)
+            } else if what == "fault".bytes() && words.len() == 2 {
+                self.report(report.Report("page", self.pages[i].name, utf8.lossy(assets.decode(words[1]))))
             } else if what == "minimize".bytes() {
                 ui.change(window, engine.Minimize)
             } else if what == "maximize".bytes() {
@@ -802,6 +815,7 @@ impl Run {
 
     /// The page's process has crashed: loads the page again, and a second time without the graphics card, a usual cause.
     fn broken(inout self, ui: webkitgtk.WebKitGtk, i: usize) uses threads, ffi {
+        self.report(report.Report("engine", self.pages[i].name, String.from("the process that shows the page has crashed")))
         let now = ui.now()
         let again = self.broke > 0 && now - self.broke < 30000000
         self.broke = now
@@ -812,6 +826,11 @@ impl Run {
         }
         webkitgtk.complain(if again { String.from("alloy: the page has crashed again; it goes on without the graphics card") } else { String.from("alloy: the page has crashed, and is loaded again") })
         ui.reload(self.pages[i].window, again)
+    }
+
+    fn report(inout self, r: report.Report) uses threads, ffi {
+        report.keep(self.state(), webkitgtk.about()[1], r) // here, so that two at once do not lose one
+        if let Some(tell) = self.app.desk.reported { self.work(|| -> () { tell(r) }) }
     }
 
     fn close(inout self, ui: webkitgtk.WebKitGtk, i: usize) uses ffi {
@@ -898,6 +917,7 @@ impl Run {
             }
             // How it was at the start, unless it has changed since: that came first.
             session.Dark(on) => { if !self.themed { ui.dark(on) } }
+            session.Reported(kind, place, text) => { self.report(report.Report(kind, place, text)) }
             session.WriteClip(parts) => { ui.write_clip(parts) }
             session.Done(key) => { self.pass(ui, key, n) }
             session.Answered(key, _, _) => { self.pass(ui, key, n) }

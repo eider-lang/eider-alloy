@@ -3,6 +3,7 @@
 import alloy
 import alloy.bus
 import alloy.menu
+import alloy.report
 import alloy.system
 import alloy.types
 import alloy.variant
@@ -10,6 +11,7 @@ import core.sys
 import std.env
 import std.fs
 import std.serialization
+import std.strings
 
 const WEB: List[u8] = comptime embed_dir("web")
 
@@ -45,6 +47,12 @@ export fn app_main() uses io, fs, threads, ffi {
         pages.send(what)
         Ok(types.Nothing)
     })
+    app.command("trap", |n: u32| -> Result[i64, String] {
+        let none: List[i64] = List.new()
+        Ok(none[n as usize])
+    })
+    let reports: Chan[String] = Chan.new()
+    app.on_report(|r: report.Report| -> () { reports.send("{r.kind} {r.place}") })
     app.on_opened(|all: List[String]| -> () { heard.send("opened {all.len()}{variant.texts(all)}") })
     app.on_notice(|n: i64, action: String| -> () { heard.send("notice {n} {action}") })
     app.on_menu(|id: String, w: alloy.Window| -> () { heard.send("menu {id} in {w.name}") })
@@ -75,6 +83,15 @@ export fn app_main() uses io, fs, threads, ffi {
             check("the page is loaded again", pages.recv_timeout(20000).unwrap_or(String.from("no page")), String.from("loaded light"))
             check("and once more", say("crash"), String.from("1"))
             check("the page is loaded again", pages.recv_timeout(20000).unwrap_or(String.from("no page")), String.from("loaded light"))
+            let log = sys.to_string(fs.read("{dirs.state}/reports.log".bytes()).unwrap())
+            let mut kinds = String.from("")
+            for k in List["app", "handler trap", "page main", "engine main"] {
+                let mut n = 0
+                for l in strings.lines(log) { if strings.starts_with(l, "20") && strings.ends_with(l, " {k}") { n = n + 1 } }
+                kinds.append("{n} {k}, ")
+            }
+            check("reports", kinds, String.from("1 app, 4 handler trap, 8 page main, 2 engine main, "))
+            for w in List["index out of bounds", "main.ei:", "Error: thrown on purpose", "TypeError: rejected on purpose", "alloy://app/"] { check("which say what", "{strings.contains(log, w)}", String.from("true")) }
             let told = say("end")
             return
         }

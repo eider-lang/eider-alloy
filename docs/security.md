@@ -15,7 +15,7 @@ Most of what follows keeps the first from doing the work of the second.
 | **An npm package** in the page | All of the above | The same limits: it is code of the page | |
 | **An Eider package** in the backend | Read files, use the network | Eider's compiler refuses what a package was not granted, and `alloy build` stops when a package can do more than `alloy.caps` says ([tools.md](tools.md#what-an-app-can-reach)) | `scripts/tools.sh` |
 | **Another program** of the same user | Read secrets | `system.keep` puts them into the desktop's keyring. On most Linux desktops any program of the user can ask an open keyring | `scripts/system.sh` |
-| **Whoever holds the network or the update server** | Send a false update | Alloy has no updates yet ([#36](https://github.com/klxdev/eider-alloy/issues/36)) | |
+| **Whoever holds the network or the update server** | Send a false update, or an old one | Each is signed with a key of the app's maker, with its version ([shipping.md](shipping.md#updates)) | `scripts/updates.sh` |
 
 ## What each window may use
 

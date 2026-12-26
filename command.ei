@@ -55,9 +55,9 @@ pub type Kind = | Once | Many | Raw
 
 type Command = { name: List[u8], kind: Kind, run: Run }
 
-pub type Api = { commands: List[Command], defs: types.Defs, once: List[String], many: List[String], raw: List[String], events: List[String], told: List[List[u8]], only: Option[List[List[u8]]] }
+pub type Api = { commands: List[Command], defs: types.Defs, once: List[String], many: List[String], raw: List[String], events: List[String], told: List[List[u8]], only: Option[List[List[u8]]], crashed: Option[fn(List[u8], String)] }
 
-pub fn new() -> Api { Api(List.new(), types.defs(), List.new(), List.new(), List.new(), List.new(), List.new(), None) }
+pub fn new() -> Api { Api(List.new(), types.defs(), List.new(), List.new(), List.new(), List.new(), List.new(), None, None) }
 
 /// What a page may send at once. Larger data goes through `binary`.
 const LIMIT: u64 = 67108864
@@ -194,7 +194,10 @@ impl Api {
                 let run = c.run
                 return match task.catch(|| -> Result[List[u8], List[u8]] { run(input, call, push) }) {
                     Ok(r) => r
-                    Err(why) => Err(failure("crash", why.bytes()))
+                    Err(why) => {
+                        if let Some(tell) = self.crashed { tell(name, why) }
+                        Err(failure("crash", why.bytes()))
+                    }
                 }
             }
         }

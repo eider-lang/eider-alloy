@@ -1,0 +1,69 @@
+# Shipping an app: packages, updates, reports
+
+On Linux. An app needs an `id` in `alloy.toml` for all of it ([tools.md](tools.md)).
+
+## Packages
+
+```sh
+alloy package deb    # target/notes_1.2.0_amd64.deb: needs `publisher`
+alloy package rpm    # target/notes-1.2.0.x86_64.rpm: needs `license`, and the program rpmbuild
+```
+
+A package has the program, an entry in the menus and the icon (a square PNG or an SVG), and depends on WebKitGTK 6.0 or 4.1. `links` and `files` of `alloy.toml` make the
+app open those; it gets them through `app.on_opened` ([system.md](system.md)).
+
+**Build on the oldest system that you support.** A program needs the glibc that it was built with, or a newer one. The package says which, so that an older system refuses it and
+does not install a program that cannot start.
+
+There is no Flatpak and no AppImage yet ([#33](https://github.com/klxdev/eider-alloy/issues/33)).
+
+## Updates
+
+For programs that lie in the user's own directories. What a package manager has installed is its to update: there `updates.may()` is false, and `install` refuses.
+
+```sh
+alloy key ~/notes.pem                              # once: prints the public key. Keep the file safe, and a copy of it
+ALLOY_KEY=~/notes.pem alloy release site           # writes this version into the directory `site`, which any web server can give
+```
+
+```eider
+let updates = app.updates("https://example.org/notes/", List["<the public key>"])
+app.command("update", |_: types.Empty| -> Result[bool, String] {
+    match updates.check()? {
+        Some(u) => {
+            updates.install(u)?
+            Ok(true) // it runs from the next start on: alloy.restart()
+        }
+        None => Ok(false)
+    }
+})
+```
+
+- **Signed, always.** The signature covers the app's id, the version, the platform and the hash of the program. An older version is not taken for a new one.
+- **Small.** `alloy release` makes patches from the last five versions in `site`, where that saves more than half. Without a patch that fits, or with a damaged one, the app gets the whole
+  program.
+- **Undone when it fails.** The new program is asked whether it runs on this system before it is put in place. A new version is accepted when its page has loaded. If that has not
+  happened after three starts, the fourth brings the version before back, and the one that failed is not tried again.
+- **To some first:** `ALLOY_SHARE=10 alloy release site` offers it to ten of a hundred machines; run it again with 100 later. A machine stays in or out for a version.
+- **Channels:** `ALLOY_CHANNEL=beta alloy release site`, and `updates.follow("beta")` in the app.
+
+**If a key is lost or stolen:** an app takes updates that any of its keys has signed. Give it two from the start, and keep the second elsewhere. Sign a version with the second that has a new
+key in place of the first. An app with a single key that is lost cannot be updated any more. Whoever has a stolen key and your web server can install what they like.
+
+A server that is under somebody else's control can hide new versions, but not make up one.
+
+## Reports
+
+What goes wrong is written to `reports.log` in the app's state directory (`~/.local/state/<id>`), the last 200 KB of it. **Nothing is sent.**
+
+| Kind | |
+|---|---|
+| `handler` | A handler trapped: the command, and the file and line |
+| `page` | An error in the page that nothing caught, with the stack |
+| `engine` | The process that shows the page has crashed; Alloy loads the page again |
+| `app` | The app did not close in order the last time: a crash, `kill`, or a power cut |
+
+`app.on_report(|r: report.Report| -> () { .. })` gets each one too. Ask the user before you send one: it can have names and paths in it.
+
+A crash in C code leaves only the kind `app`. The system's `coredumpctl` may have more; `target/<name>` keeps its symbols, and what `alloy package` and `alloy release` write
+does not.

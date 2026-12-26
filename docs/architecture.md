@@ -22,6 +22,8 @@ All of it is Eider, except the few lines of JavaScript that the page sees. There
 | `bus.ei`, `variant.ei`, `tray.ei` | D-Bus and its values as text, and the tray icon's protocol |
 | `webkitgtk.ei` | WebKitGTK on GTK 4 and GTK 3, and the choice between them |
 | `gtk.ei` | Menus, dialogs, the clipboard and dropped files on both |
+| `update.ei`, `patch.ei`, `updater.ei` | New versions: the signed list, patches, and putting one in place or back |
+| `report.ei` | What went wrong, in a file |
 | `scope.ei` | Files below one directory, by names from a page |
 | `clib.ei` | What those that call C share; `scripts/symbols.sh` lists what they call in `eider.toml` |
 | `menu.ei`, `dialog.ei` | Menus and dialogs as values; pure |

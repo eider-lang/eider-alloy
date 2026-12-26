@@ -48,6 +48,7 @@ pub type Note =
     | Emitted(window: String, name: List[u8], text: List[u8])   // "" for all windows
     | Decided(key: u64, close: bool)
     | Overdue(key: u64)
+    | Reported(kind: str, place: String, text: String)   // alloy.report
     | Done(key: u64)
     | Open(options: engine.Options)
     | Do(window: String, change: engine.Change)
