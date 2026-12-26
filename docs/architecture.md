@@ -67,6 +67,10 @@ from the app's own page, and new windows are refused. A handler that traps rejec
 - Dropping the last handle of an Eider `Task` waits for it. `App.run` therefore keeps each handler's task until it has
   finished; without that, messages are answered one at a time.
 - At the end handlers that still run are cancelled and have two seconds. Then the process ends without them.
+- Each window has a session of its own, with its own secret. It outlives the window until the window's last handler has ended, because
+  dropping a task waits for it.
+- Nothing about window managers shows on a bare virtual display. `scripts/desktop.sh` runs the smoke test in a virtual machine under
+  Mutter, with a pointer and a keyboard; run it after a change to windows. CI does not.
 - **The page always asks first.** Values of a stream and events wait in the app until the page asks for them, so nothing is evaluated
   as script in the page. A page that reads slowly makes the sender wait: 1,024 values may be on their way for each stream, and
   1,024 events.

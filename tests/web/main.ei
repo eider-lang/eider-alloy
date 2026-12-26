@@ -1,6 +1,7 @@
 // The Eider side of every app of apps/ and sites/: scripts/web.sh puts a copy beside each built web directory.
 import alloy
 import alloy.types
+import std.io
 
 const WEB: List[u8] = comptime embed_dir("web")
 
@@ -9,7 +10,7 @@ export fn app_main() uses io, threads {
     app.command("greet", |name: String| -> Result[String, String] { Ok("Hello, {name}") })
     app.command("fail", |_: types.Empty| -> Result[String, String] { Err(String.from("refused")) })
     app.command("say", |s: String| -> Result[String, String] {
-        print(s)
+        io.outln(s.bytes()) // at once, for scripts/web.sh to see
         Ok(s)
     })
     app.command("done", |report: String| -> Result[String, String] {

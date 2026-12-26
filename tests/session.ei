@@ -8,7 +8,10 @@ import alloy.types
 type Fake = { said: Chan[String] }
 
 impl engine.Engine for Fake {
-    fn open(self, title: str, width: i32, height: i32, url: List[u8], bridge: List[u8]) {}
+    fn open(self, options: engine.Options, parent: u64, url: List[u8], bridge: List[u8]) -> u64 { 1 }
+    fn change(self, window: u64, change: engine.Change) {}
+    fn state(self, window: u64) -> engine.State { engine.State(1, 1, false, false, true, true) }
+    fn close(self, window: u64) {}
     fn turn(self) {}
     fn event(self) -> Option[engine.Event] { None }
     fn answer(self, message: u64, answer: Result[List[u8], List[u8]]) {
@@ -49,7 +52,8 @@ fn main() uses io, threads, ffi {
     })
     api.raw("same", |b: List[u8], call: command.Call| -> Result[List[u8], String] { Ok(b) })
     let notes: Chan[session.Note] = Chan.new()
-    let mut page = session.new(api, "KEY".bytes(), notes, session.credits(), || -> () {})
+    let mut page = session.new(api, String.from("main"), 1, "KEY".bytes(), notes, || -> () {})
+    let credits: Chan[bool] = Chan.new()
 
     page.message(ui, 1, "WRONGc1\nadd\n[1,2]".bytes())
     page.message(ui, 2, "KEY".bytes())
@@ -77,11 +81,14 @@ fn main() uses io, threads, ffi {
     page.note(ui, notes.recv().unwrap())
     show(said, "binary")
 
-    page.note(ui, session.Emitted("[\"lost\",0]".bytes()))
     page.message(ui, 30, "KEYe".bytes())
-    page.note(ui, session.Emitted("[\"kept\",1]".bytes()))
-    page.notes_in(ui)
-    show(said, "events, from when somebody listens")
+    let one = session.heard("[\"kept\",1]".bytes(), 2, credits)
+    page.hear(one)
+    page.settle(ui)
+    show(said, "an event for two windows, whose credit comes back when both have it")
+    print(credits.try_recv().is_some())
+    one.taken()
+    print(credits.try_recv().is_some())
 
     page.message(ui, 40, "KEYc6\nhold\nnull".bytes())
     page.message(ui, 41, "KEYc7\nhold\nnull".bytes())
@@ -94,5 +101,6 @@ fn main() uses io, threads, ffi {
     show(said, "a new page may use the numbers of the old one")
     gate.send(true)
     gate.send(true)
-    print(page.end(ui))
+    let mut pages = List[page]
+    print(session.end(inout pages, ui, notes, credits))
 }

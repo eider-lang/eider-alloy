@@ -1,6 +1,10 @@
 // In a real window: the page checks everything and reports with `done` (scripts/smoke.sh).
 import alloy
 import alloy.command
+import core.sys
+import std.atomic
+import std.env
+import std.fs
 import alloy.types
 import std.serialization
 
@@ -12,7 +16,13 @@ type Item = { id: u32, title: String, note: Option[String] }
 @[derive(Serialize, Deserialize, Typed), serialization(tag = "kind"), types.ts(name = "Problem")]
 type Problem = | TooMany(limit: u32) | Closed
 
-export fn app_main() uses io, threads {
+@[derive(Serialize, Deserialize, Typed), types.ts(name = "Make")]
+type Make = | Size(width: i32, height: i32) | Maximize(on: bool) | Fullscreen(on: bool) | Title(text: String) | Hide | Show | Minimize | Close
+
+@[derive(Serialize, Deserialize, Typed), types.ts(name = "State")]
+type State = { width: i32, height: i32, maximized: bool, fullscreen: bool, visible: bool }
+
+export fn app_main() uses io, fs, threads {
     let mut app = alloy.app("Smoke", WEB)
     app.allow("connect-src", "http://127.0.0.1:59999")
     app.command("echo", |s: String| -> Result[String, String] { Ok(s) })
@@ -62,6 +72,74 @@ export fn app_main() uses io, threads {
     app.command("ticks", |n: u32| -> Result[types.Empty, String] {
         for i in 0..n { let told = tick.emit(Item(i, String.from("t"), None)) }
         Ok(types.Nothing)
+    })
+    // A second window. What its page says comes out of `heard`, with the window's name before it.
+    let windows = app.windows()
+    let heard: Chan[String] = Chan.new()
+    app.command_with("say", |s: String, call: command.Call| -> Result[types.Empty, String] {
+        heard.send("{call.window}: {s}")
+        Ok(types.Nothing)
+    })
+    app.command("heard", |_: types.Empty| -> Result[Option[String], String] { Ok(heard.recv_timeout(3000)) })
+    // With a window manager scripts/window.sh is the user: it does what the file `do` in this directory says, and writes
+    // what came of it into a file of that name.
+    let desktop = env.get("ALLOY_TEST_DESKTOP".bytes())
+    app.command("desktop", |_: types.Empty| -> Result[bool, String] { Ok(desktop.is_some()) })
+    app.command("do", |what: String| -> Result[String, String] {
+        let place = sys.to_string(desktop.unwrap())
+        let told = fs.write("{place}/do".bytes(), what.bytes())
+        let path = "{place}/{what}"
+        for i in 0..100 {
+            if let Ok(b) = fs.read(path.bytes()) {
+                if b.len() > 0 { return Ok(sys.to_string(b)) }
+            }
+            let pause: Chan[bool] = Chan.new()
+            let v = pause.recv_timeout(50)
+        }
+        Err(String.from("nobody did it"))
+    })
+    app.command("open", |plain: bool| -> Result[types.Empty, String] {
+        let mut o = alloy.window("second", "Second")
+        o.path = String.from("/second.html")
+        o.width = 400
+        o.height = 300
+        o.min_width = 200
+        o.min_height = 100
+        // Without a parent the first time: GNOME maximizes no window that has one.
+        o.frame = plain
+        if !plain { o.parent = String.from("main") }
+        let w = windows.open(o)
+        Ok(types.Nothing)
+    })
+    app.command("make", |what: Make| -> Result[types.Empty, String] {
+        let w = windows.named(String.from("second"))
+        match what {
+            Size(width, height) => { w.size(width, height) }
+            Maximize(on) => { w.maximize(on) }
+            Fullscreen(on) => { w.fullscreen(on) }
+            Title(text) => { w.title(text) }
+            Hide => { w.hide() }
+            Show => { w.show() }
+            Minimize => { w.minimize() }
+            Close => { w.close() }
+        }
+        Ok(types.Nothing)
+    })
+    app.command("state", |name: String| -> Result[Option[State], String] {
+        match windows.named(name).state() {
+            Some(s) => Ok(Some(State(s.width, s.height, s.maximized, s.fullscreen, s.visible)))
+            None => Ok(None)
+        }
+    })
+    app.command("tell", |id: u32| -> Result[types.Empty, String] {
+        let told = tick.emit_to(windows.named(String.from("second")), Item(id, String.from("t"), None))
+        Ok(types.Nothing)
+    })
+    // The second window may close when it is asked for the second time.
+    let asked = atomic.new(0)
+    app.on_closing(|w: alloy.Window| -> bool {
+        heard.send("closing {w.name}")
+        asked.add(1, atomic.SeqCst) > 0
     })
     app.binary("reverse", |b: List[u8]| -> Result[List[u8], String] {
         if b.len() == 3 { return Err(String.from("three")) }

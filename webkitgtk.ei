@@ -7,8 +7,8 @@
 //! to say what is missing. A function that only one form has may be called only when `gtk4` says so.
 //!
 //! GTK calls the `export fn`s below on the main thread. Such a function sees its arguments only, so it puts what
-//! it was given into a queue, a GQueue that is its last argument, and `event` takes it out: three entries for each,
-//! the kind and two pointers.
+//! it was given into a queue, a GQueue that is its last argument, and `event` takes it out: four entries for each,
+//! the kind, the window and two pointers.
 
 import core.sys
 import std.bytes
@@ -27,6 +27,7 @@ extern "c" fn fflush(stream: u64) -> i32
 extern "c" fn getrandom(inout into: List[u8], flags: u32) -> i64
 
 extern "c" fn g_strndup(text: List[u8]) -> u64
+extern "c" fn g_malloc0(size: usize) -> u64
 extern "c" fn g_free(memory: u64)
 extern "c" fn g_str_has_prefix(text: u64, prefix: u64) -> i32
 extern "c" fn g_queue_new() -> u64
@@ -54,9 +55,44 @@ extern "c" fn gtk_window_new(kind: i32) -> u64
 extern "c" fn gtk_window_set_child(window: u64, child: u64) // GTK 4
 extern "c" fn gtk_container_add(window: u64, child: u64) // GTK 3
 extern "c" fn gtk_widget_show(widget: u64)
-extern "c" fn gtk_window_set_title(window: u64, title: str)
+extern "c" fn gtk_window_set_title(window: u64, title: u64)
 extern "c" fn gtk_window_set_default_size(window: u64, width: i32, height: i32)
 extern "c" fn gtk_window_present(window: u64)
+extern "c" fn gtk_window_destroy(window: u64) // GTK 4
+extern "c" fn gtk_widget_destroy(widget: u64) // GTK 3
+extern "c" fn gtk_widget_set_visible(widget: u64, on: i32)
+extern "c" fn gtk_widget_get_width(widget: u64) -> i32 // GTK 4
+extern "c" fn gtk_widget_get_height(widget: u64) -> i32 // GTK 4
+extern "c" fn gtk_widget_get_visible(widget: u64) -> i32
+extern "c" fn gtk_widget_set_size_request(widget: u64, width: i32, height: i32)
+extern "c" fn gtk_window_get_default_size(window: u64, width: u64, height: u64)
+extern "c" fn gtk_window_get_size(window: u64, width: u64, height: u64) // GTK 3
+extern "c" fn gtk_window_resize(window: u64, width: i32, height: i32) // GTK 3
+extern "c" fn gtk_window_set_resizable(window: u64, on: i32)
+extern "c" fn gtk_window_set_decorated(window: u64, on: i32)
+extern "c" fn gtk_window_set_modal(window: u64, on: i32)
+extern "c" fn gtk_window_set_transient_for(window: u64, parent: u64)
+extern "c" fn gtk_window_maximize(window: u64)
+extern "c" fn gtk_window_unmaximize(window: u64)
+extern "c" fn gtk_window_is_maximized(window: u64) -> i32
+extern "c" fn gtk_window_fullscreen(window: u64)
+extern "c" fn gtk_window_unfullscreen(window: u64)
+extern "c" fn gtk_window_is_fullscreen(window: u64) -> i32 // GTK 4
+extern "c" fn gtk_window_minimize(window: u64) // GTK 4
+extern "c" fn gtk_window_iconify(window: u64) // GTK 3
+extern "c" fn gtk_window_is_active(window: u64) -> i32
+extern "c" fn gtk_widget_get_window(widget: u64) -> u64 // GTK 3
+extern "c" fn gdk_window_get_state(window: u64) -> i32 // GTK 3
+extern "c" fn gtk_window_begin_move_drag(window: u64, button: i32, x: i32, y: i32, time: u32) // GTK 3
+extern "c" fn gtk_window_begin_resize_drag(window: u64, edge: i32, button: i32, x: i32, y: i32, time: u32) // GTK 3
+extern "c" fn gtk_native_get_surface(window: u64) -> u64 // GTK 4
+extern "c" fn gdk_display_get_default() -> u64
+extern "c" fn gdk_display_get_default_seat(display: u64) -> u64
+extern "c" fn gdk_seat_get_pointer(seat: u64) -> u64
+extern "c" fn gdk_toplevel_begin_move(surface: u64, device: u64, button: i32, x: f64, y: f64, time: u32) // GTK 4
+extern "c" fn gdk_toplevel_begin_resize(surface: u64, edge: i32, device: u64, button: i32, x: f64, y: f64, time: u32) // GTK 4
+extern "c" fn g_object_set_data(object: u64, key: str, value: u64)
+extern "c" fn g_object_get_data(object: u64, key: str) -> u64
 
 extern "c" fn webkit_web_context_get_default() -> u64
 extern "c" fn webkit_web_context_register_uri_scheme(context: u64, scheme: str, call: u64, data: u64, free: u64)
@@ -76,6 +112,7 @@ extern "c" fn webkit_script_message_reply_ref(reply: u64) -> u64
 extern "c" fn webkit_script_message_reply_unref(reply: u64)
 extern "c" fn webkit_script_message_reply_return_value(reply: u64, value: u64)
 extern "c" fn webkit_script_message_reply_return_error_message(reply: u64, text: u64)
+extern "c" fn webkit_uri_scheme_request_get_web_view(request: u64) -> u64
 extern "c" fn webkit_uri_scheme_request_get_path(request: u64) -> u64
 extern "c" fn webkit_uri_scheme_request_get_http_body(request: u64) -> u64
 extern "c" fn webkit_uri_scheme_request_finish_with_response(request: u64, response: u64)
@@ -95,7 +132,7 @@ extern "c" fn jsc_value_new_string(context: u64, text: u64) -> u64
 
 const MESSAGE: u64 = 1
 const FILE: u64 = 2
-const CLOSED: u64 = 3
+const CLOSING: u64 = 3
 
 fn copied(from: u64, size: usize) -> List[u8] uses ffi {
     let mut out: List[u8] = List.new()
@@ -121,8 +158,12 @@ fn say(line: List[u8]) uses ffi {
     let written = unsafe { write(2, out) }
 }
 
-fn put(queue: u64, kind: u64, first: u64, second: u64) uses ffi {
+/// The window that `open` has noted on an object of it.
+fn window_of(object: u64) -> u64 uses ffi { if object == 0 { 0 } else { unsafe { g_object_get_data(object, "alloy-window") } } }
+
+fn put(queue: u64, kind: u64, window: u64, first: u64, second: u64) uses ffi {
     unsafe { g_queue_push_tail(queue, kind) }
+    unsafe { g_queue_push_tail(queue, window) }
     unsafe { g_queue_push_tail(queue, first) }
     unsafe { g_queue_push_tail(queue, second) }
 }
@@ -131,17 +172,24 @@ fn put(queue: u64, kind: u64, first: u64, second: u64) uses ffi {
 
 export fn on_message(manager: u64, value: u64, reply: u64, queue: u64) -> i32 uses ffi {
     let kept = unsafe { webkit_script_message_reply_ref(reply) }
-    put(queue, MESSAGE, kept, unsafe { jsc_value_to_string(value) })
+    put(queue, MESSAGE, window_of(manager), kept, unsafe { jsc_value_to_string(value) })
     1
 }
 
 export fn on_request(request: u64, queue: u64) uses ffi {
     // Only a POST has a body. It is looked for here, because the request belongs to this thread.
     let kept = unsafe { g_object_ref(request) }
-    put(queue, FILE, kept, unsafe { webkit_uri_scheme_request_get_http_body(request) })
+    put(queue, FILE, window_of(unsafe { webkit_uri_scheme_request_get_web_view(request) }), kept, unsafe { webkit_uri_scheme_request_get_http_body(request) })
 }
 
-export fn on_destroy(window: u64, queue: u64) uses ffi { put(queue, CLOSED, 0, 0) }
+/// GTK 4's close-request. The window stays: the app closes it.
+export fn on_close(window: u64, queue: u64) -> i32 uses ffi {
+    put(queue, CLOSING, window, 0, 0)
+    1
+}
+
+/// GTK 3's delete-event.
+export fn on_delete(window: u64, event: u64, queue: u64) -> i32 uses ffi { on_close(window, queue) }
 
 /// The page and its frames stay on the app's own page: anything else would get the bridge too. 1 when refused.
 export fn on_policy(view: u64, decision: u64, kind: i32, origin: u64) -> i32 uses ffi {
@@ -262,8 +310,24 @@ fn connect(object: u64, signal: str, name: str, data: u64) uses ffi {
     let id = unsafe { g_signal_connect_data(object, signal, call, data, 0, 0) }
 }
 
+/// The C int whose bytes are `b`. Sizes are not negative.
+fn int(b: List[u8]) -> i32 { b[0] as i32 + b[1] as i32 * 256 + b[2] as i32 * 65536 }
+
+/// GTK's word for no least size is -1.
+fn at_least(size: i32) -> i32 { if size > 0 { size } else { 0 - 1 } }
+
+impl WebKitGtk {
+    /// On GTK 4.
+    fn drag(self, window: u64, edge: i32, button: i32, x: i32, y: i32) uses ffi {
+        let surface = unsafe { gtk_native_get_surface(window) }
+        let device = unsafe { gdk_seat_get_pointer(gdk_display_get_default_seat(gdk_display_get_default())) }
+        if surface == 0 || device == 0 { return }
+        if edge < 0 { unsafe { gdk_toplevel_begin_move(surface, device, button, x as f64, y as f64, 0) } } else { unsafe { gdk_toplevel_begin_resize(surface, edge, device, button, x as f64, y as f64, 0) } }
+    }
+}
+
 impl engine.Engine for WebKitGtk {
-    fn open(self, title: str, width: i32, height: i32, url: List[u8], bridge: List[u8]) uses ffi {
+    fn open(self, options: engine.Options, parent: u64, url: List[u8], bridge: List[u8]) -> u64 uses ffi {
         let view = unsafe { webkit_web_view_new() }
         let manager = unsafe { webkit_web_view_get_user_content_manager(view) }
         connect(manager, "script-message-with-reply-received::alloy", "eider_webkitgtk__on_message", self.queue)
@@ -286,13 +350,81 @@ impl engine.Engine for WebKitGtk {
             unsafe { gtk_container_add(window, view) }
             unsafe { gtk_widget_show(view) }
         }
-        connect(window, "destroy", "eider_webkitgtk__on_destroy", self.queue)
-        unsafe { gtk_window_set_title(window, title) }
-        unsafe { gtk_window_set_default_size(window, width, height) }
+        if self.gtk4 {
+            connect(window, "close-request", "eider_webkitgtk__on_close", self.queue)
+        } else {
+            connect(window, "delete-event", "eider_webkitgtk__on_delete", self.queue)
+        }
+        unsafe { g_object_set_data(manager, "alloy-window", window) }
+        unsafe { g_object_set_data(view, "alloy-window", window) }
+        unsafe { gtk_window_set_default_size(window, options.width, options.height) }
+        if options.min_width > 0 || options.min_height > 0 {
+            unsafe { gtk_widget_set_size_request(view, at_least(options.min_width), at_least(options.min_height)) }
+        }
+        if !options.resizable { unsafe { gtk_window_set_resizable(window, 0) } }
+        if !options.frame { unsafe { gtk_window_set_decorated(window, 0) } }
+        if parent != 0 {
+            unsafe { gtk_window_set_transient_for(window, parent) }
+            if options.modal { unsafe { gtk_window_set_modal(window, 1) } }
+        }
+        self.change(window, engine.Title(options.title))
+        if options.maximized { self.change(window, engine.Maximized(true)) }
+        if options.fullscreen { self.change(window, engine.Fullscreen(true)) }
         let address = unsafe { g_strndup(url) }
         unsafe { webkit_web_view_load_uri(view, address) }
         unsafe { g_free(address) }
-        unsafe { gtk_window_present(window) }
+        window
+    }
+
+    fn change(self, window: u64, change: engine.Change) uses ffi {
+        match change {
+            engine.Title(t) => {
+                let copy = unsafe { g_strndup(t.bytes()) }
+                unsafe { gtk_window_set_title(window, copy) }
+                unsafe { g_free(copy) }
+            }
+            engine.Size(w, h) => {
+                if self.gtk4 { unsafe { gtk_window_set_default_size(window, w, h) } } else { unsafe { gtk_window_resize(window, w, h) } }
+            }
+            engine.Maximized(on) => { if on { unsafe { gtk_window_maximize(window) } } else { unsafe { gtk_window_unmaximize(window) } } }
+            engine.Fullscreen(on) => { if on { unsafe { gtk_window_fullscreen(window) } } else { unsafe { gtk_window_unfullscreen(window) } } }
+            engine.Minimize => { if self.gtk4 { unsafe { gtk_window_minimize(window) } } else { unsafe { gtk_window_iconify(window) } } }
+            engine.Visible(on) => { if on { unsafe { gtk_window_present(window) } } else { unsafe { gtk_widget_set_visible(window, 0) } } }
+            engine.Focus => { unsafe { gtk_window_present(window) } }
+            engine.Drag(edge, button, x, y, a, b) => { if self.gtk4 { self.drag(window, edge, button, x, y) } else if edge < 0 { unsafe { gtk_window_begin_move_drag(window, button, a, b, 0) } } else { unsafe { gtk_window_begin_resize_drag(window, edge, button, a, b, 0) } } }
+        }
+    }
+
+    fn state(self, window: u64) -> engine.State uses ffi {
+        let size = unsafe { g_malloc0(8) } // two C ints
+        let mut full = false
+        if self.gtk4 {
+            unsafe { gtk_window_get_default_size(window, size, size + 4) }
+            let f = unsafe { gtk_window_is_fullscreen(window) }
+            full = f != 0
+        } else {
+            unsafe { gtk_window_get_size(window, size, size + 4) }
+            let surface = unsafe { gtk_widget_get_window(window) }
+            if surface != 0 {
+                let bits = unsafe { gdk_window_get_state(surface) }
+                full = (bits & 16) != 0
+            }
+        }
+        let max = unsafe { gtk_window_is_maximized(window) }
+        let seen = unsafe { gtk_widget_get_visible(window) }
+        let active = unsafe { gtk_window_is_active(window) }
+        let mut width = int(copied(size, 4))
+        let mut height = int(copied(size + 4, 4))
+        unsafe { g_free(size) }
+        if self.gtk4 && (full || max != 0) { // GTK 4 gave the size to go back to
+            width = unsafe { gtk_widget_get_width(window) }
+            height = unsafe { gtk_widget_get_height(window) }
+        }
+        engine.State(width, height, max != 0, full, seen != 0, active != 0)
+    }
+
+    fn close(self, window: u64) uses ffi {
+        if self.gtk4 { unsafe { gtk_window_destroy(window) } } else { unsafe { gtk_widget_destroy(window) } }
     }
 
     fn turn(self) uses ffi {
@@ -301,21 +433,22 @@ impl engine.Engine for WebKitGtk {
 
     fn event(self) -> Option[engine.Event] uses ffi {
         let quit = unsafe { g_dataset_id_get_data(g_main_context_default(), g_quark_from_string("alloy-quit")) }
-        if quit != 0 { return Some(engine.Closed) }
+        if quit != 0 { return Some(engine.Quit) }
         let kind = unsafe { g_queue_pop_head(self.queue) }
         if kind == 0 { return None }
+        let window = unsafe { g_queue_pop_head(self.queue) }
         let first = unsafe { g_queue_pop_head(self.queue) }
         let second = unsafe { g_queue_pop_head(self.queue) }
         if kind == MESSAGE {
             let message = text(second)
             unsafe { g_free(second) }
-            return Some(engine.Message(first, message))
+            return Some(engine.Message(window, first, message))
         }
         if kind == FILE {
             let path = text(unsafe { webkit_uri_scheme_request_get_path(first) })
-            return Some(engine.Request(first, path, second))
+            return Some(engine.Request(window, first, path, second))
         }
-        Some(engine.Closed)
+        Some(engine.Closing(window))
     }
 
     fn answer(self, call: u64, answer: Result[List[u8], List[u8]]) uses ffi {

@@ -3,20 +3,57 @@
 //! An app can run on several engines. When it starts it takes the first that the system has (alloy.linux),
 //! and uses only that one. alloy.ei knows no toolkit; an engine knows nothing of commands and files.
 
-/// What the page wants, or that it is gone. The first number is the engine's own, and goes back to it in the answer.
+/// What a window is like when it opens. `alloy.window(name, title)` gives one to change.
+pub type Options = {
+    name: String,       // by which the app finds it again
+    title: String,
+    path: String,       // of the page in the app: "/settings"
+    width: i32,
+    height: i32,
+    min_width: i32,     // 0: none
+    min_height: i32,
+    resizable: bool,
+    frame: bool,        // false: no title bar of the system; the page has one with `data-alloy-drag`
+    maximized: bool,
+    fullscreen: bool,
+    hidden: bool,       // until `show`
+    parent: String,     // stays above the window of this name
+    modal: bool,        // and the parent takes no input as long as this one is open
+}
+
+pub type Change =
+    | Title(String)
+    | Size(i32, i32)
+    | Maximized(bool)
+    | Fullscreen(bool)
+    | Minimize
+    | Visible(bool)
+    | Focus
+    // The user moves the window (-1) or an edge of it: 0 to 7 from the top left, by rows. From a point of the page, which is also one of the screen.
+    | Drag(edge: i32, button: i32, x: i32, y: i32, screen_x: i32, screen_y: i32)
+
+pub type State = { width: i32, height: i32, maximized: bool, fullscreen: bool, visible: bool, focused: bool }
+
+/// What has happened. `window` is what `open` gave; the number after it belongs to the engine, and goes back to it
+/// in the answer.
 pub type Event =
-    | Message(u64, List[u8])       // a text that the bridge posted
-    | Request(u64, List[u8], u64)  // this path of alloy://app/, percent-encoded, and a body for `read`, or 0
-    | Closed
+    | Message(window: u64, id: u64, text: List[u8])             // the bridge posted this
+    | Request(window: u64, id: u64, path: List[u8], body: u64)  // a path of alloy://app/, percent-encoded, and a body for `read`, or 0
+    | Closing(window: u64)                                      // the user wants to close it; it stays until `close`
+    | Quit
 
 /// All of it is called on the main thread, except `read` and `now`.
 pub trait Engine {
-    /// A window on `url`. It stays on the origin of that page. `bridge` is a script that runs before the page's own,
-    /// in the top page and in no frame.
-    fn open(self, title: str, width: i32, height: i32, url: List[u8], bridge: List[u8])
+    /// A window on `url`, hidden until a `Visible`. It stays on the origin of that page. `bridge` is a script that runs
+    /// before the page's own, in the top page and in no frame. `parent` is a window or 0.
+    fn open(self, options: Options, parent: u64, url: List[u8], bridge: List[u8]) -> u64
+    fn change(self, window: u64, change: Change)
+    fn state(self, window: u64) -> State
+    /// Removes the window. Its messages and requests may still be answered.
+    fn close(self, window: u64)
     /// Runs the UI until something has happened, or something woke it.
     fn turn(self)
-    /// What the page has asked since; empty when nothing is left.
+    /// What has happened since; empty when nothing is left.
     fn event(self) -> Option[Event]
     /// Settles a message, once: a text, or why not.
     fn answer(self, message: u64, answer: Result[List[u8], List[u8]])

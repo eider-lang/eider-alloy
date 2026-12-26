@@ -1,6 +1,6 @@
-// `alloy` in the page. Runs before the page's own scripts, in the top page only, as `(this)(secret)`: a frame can post
+// `alloy` in the page. Runs before the page's own scripts, in the top page only, as `(this)(secret, edges)`: a frame can post
 // to the app too, but does not know the secret. alloy/session.ei says what the messages are.
-(secret) => {
+(secret, edges) => {
   const host = window.webkit.messageHandlers.alloy
   const { fetch, reportError, Map, Set, JSON, Uint8Array } = window
   const send = (text) => host.postMessage(secret + text)
@@ -34,7 +34,9 @@
     polling = true
     try {
       while (listeners.size) {
-        for (const [name, value] of JSON.parse(await send('e'))) {
+        const events = await send('e')
+        if (events === undefined) return // the window is closing
+        for (const [name, value] of JSON.parse(events)) {
           for (const listener of [...(listeners.get(name) ?? [])]) {
             try { listener(value) } catch (error) { reportError(error) }
           }
@@ -84,6 +86,12 @@
         return new Uint8Array(await response.arrayBuffer())
       },
 
+      window: Object.freeze({
+        close: () => own('close'),
+        minimize: () => own('minimize'),
+        maximize: () => own('maximize'),
+      }),
+
       on(event, listener) {
         const own = (value) => listener(value)
         if (!listeners.has(event)) listeners.set(event, new Set())
@@ -97,4 +105,29 @@
     }),
   })
   send('h').catch(() => {})
+
+  // The window: shown when the page is built, moved by what has data-alloy-drag, and without a frame resized at its edges.
+  const own = (what) => { send(`w${what}`).catch(() => {}) }
+  addEventListener('DOMContentLoaded', () => own('ready'), { once: true })
+  const edge = ({ clientX: x, clientY: y }) => {
+    if (!edges || outerWidth >= screen.availWidth) return -1
+    const row = y < 6 ? 0 : y >= innerHeight - 6 ? 2 : 1
+    const column = x < 6 ? 0 : x >= innerWidth - 6 ? 2 : 1
+    return [[0, 1, 2], [3, -1, 4], [5, 6, 7]][row][column]
+  }
+  const held = (event) => event.target.closest?.('[data-alloy-drag]') && !event.target.closest('button, input, select, textarea, a')
+  addEventListener('mousedown', (event) => {
+    const at = edge(event)
+    if (event.button !== 0 || (at < 0 && !held(event))) return
+    event.preventDefault()
+    if (at < 0 && event.detail === 2) return own('maximize')
+    if (event.detail > 1) return
+    // An engine may count from the window's corner or from the screen's.
+    own(['drag', at, 1, ...[event.clientX, event.clientY, event.screenX, event.screenY].map(Math.round)].join(' '))
+  }, true)
+  if (edges) {
+    addEventListener('mousemove', (event) => {
+      document.documentElement.style.cursor = ['nw', 'n', 'ne', 'w', 'e', 'sw', 's', 'se'].map((d) => `${d}-resize`)[edge(event)] ?? ''
+    }, true)
+  }
 }

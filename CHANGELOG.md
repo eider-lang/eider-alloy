@@ -16,6 +16,8 @@
 - Typed commands: a handler takes and returns Eider values. The build writes their types as TypeScript (`src/alloy/commands.d.ts`, or
   `scripts/app.sh --types`). An error is a value too, and `AlloyError.kind` says what went wrong.
 - `app.stream`, `app.event`, `app.binary` and `app.command_with`; `alloy.stream`, `alloy.on`, `alloy.binary` and `signal` in the page.
+- Several windows: `app.windows()`, `app.window` for the first, `app.on_closing`, `app.stay_open`, windows without a frame
+  (`data-alloy-drag`), and `alloy.window` in the page. A window is shown when its page is built.
 - Messages carry a secret, so that a frame cannot call commands. At the end, handlers have two seconds and no longer hold up the app.
 - Rendering engines behind one interface (`engine.ei`). A Linux app runs on WebKitGTK 6.0 (GTK 4) or 4.1 (GTK 3) and
   takes the first that is installed.

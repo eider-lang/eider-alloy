@@ -6,7 +6,7 @@ fn main() uses io {
     let mut api = command.new()
     api.once("first", |a: List[i32], call: command.Call| -> Result[i32, String] { Ok(a[0]) })
     for input in List["[7]", "[]", "[7", "{{}}"] {
-        match api.answer("first".bytes(), command.Once, input.bytes(), command.call(), |b: List[u8]| -> bool { false }) {
+        match api.answer("first".bytes(), command.Once, input.bytes(), command.call(String.from("")), |b: List[u8]| -> bool { false }) {
             Ok(b) => { print("ok {sys.to_string(b)}") }
             Err(b) => { print(sys.to_string(b)) }
         }

@@ -14,8 +14,10 @@
 20 200 body
 21 403 
 22 500 {"kind":"unknown","message":"alloy: no such command"}
--- events, from when somebody listens
+-- an event for two windows, whose credit comes back when both have it
 30 [["kept",1]]
+false
+true
 -- a new page may use the numbers of the old one
 42 null
 43 null

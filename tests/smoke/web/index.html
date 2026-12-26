@@ -87,6 +87,69 @@
     check('a frame cannot reach the app', hostile.bridge === 'undefined' && hostile.all.every((x) => x === 'refused'))
     check('nor by an address', (await fetch('alloy://app/.alloy/guess/1/same', { method: 'POST', body: 'x' })).status === 403)
 
+    const inner = document.createElement('iframe')
+    inner.srcdoc = '<script>parent.bridgeInside = typeof window.alloy; webkit.messageHandlers.alloy.postMessage(`c1\\necho\\n"x"`).then(() => { parent.inside = "answered" }, () => { parent.inside = "refused" })</' + 'script>'
+    // The page's policy stops this script. An own page that lets it run is still refused by the secret, as above.
+    document.body.append(inner)
+    await pause(200)
+    check('a srcdoc frame cannot reach the app', window.bridgeInside === undefined && window.inside === undefined)
+
+    const window2 = () => alloy.invoke('state', 'second')
+    const becomes = async (what, want) => { // the window system takes its time
+      let state
+      for (let i = 0; i < 60; i++) {
+        state = await window2()
+        if (want(state)) return check(what, true)
+        await pause(50)
+      }
+      check(`${what}: ${JSON.stringify(state)}`, false)
+    }
+    check('no window, no state', (await window2()) === null)
+    await alloy.invoke('open', true)
+    check('a second window calls by its own name', (await alloy.invoke('heard')) === 'second: loaded')
+    await becomes('it has its size and is shown', (s) => s.visible && s.width === 400 && s.height === 300)
+    const mine = []
+    const deaf = alloy.on('tick', (item) => mine.push(item.id))
+    await alloy.invoke('ticks', 1)
+    check('an event goes to all windows', (await alloy.invoke('heard')) === 'second: tick 0')
+    await alloy.invoke('tell', 7)
+    check('or to one', (await alloy.invoke('heard')) === 'second: tick 0 7' && same(mine, [0]))
+    deaf()
+    await alloy.invoke('make', { Size: { width: 500, height: 350 } })
+    await becomes('it takes another size', (s) => s.width === 500 && s.height === 350)
+    const desktop = await alloy.invoke('desktop')
+    await alloy.invoke('make', { Maximize: { on: true } })
+    if (desktop) await becomes('it is maximized', (s) => s.maximized && s.width > 900)
+    await alloy.invoke('make', { Maximize: { on: false } })
+    if (desktop) await becomes('and back', (s) => !s.maximized)
+    await alloy.invoke('make', { Fullscreen: { on: true } })
+    if (desktop) await becomes('it fills the screen', (s) => s.fullscreen)
+    await alloy.invoke('make', { Fullscreen: { on: false } })
+    if (desktop) await becomes('and back again', (s) => !s.fullscreen)
+    await alloy.invoke('make', { Title: { text: 'Another' } })
+    await alloy.invoke('make', 'Minimize')
+    await alloy.invoke('make', 'Show')
+    await alloy.invoke('make', 'Hide')
+    await becomes('it hides', (s) => !s.visible)
+    await alloy.invoke('make', 'Close')
+    await becomes('it closes', (s) => s === null)
+    await alloy.invoke('open', false)
+    check('it opens again, without a frame', (await alloy.invoke('heard')) === 'second: loaded')
+    if (desktop) {
+      const moved = await alloy.invoke('do', 'drag')
+      check(`the user drags it by its own title bar: ${moved}`, moved.startsWith('moved'))
+      await alloy.invoke('do', 'close')
+      const first = await alloy.invoke('heard')
+      check(`the app is asked before it closes: ${first}`, first === 'closing second')
+      await pause(200)
+      check('and may refuse', (await window2()) !== null)
+      await alloy.invoke('do', 'close2')
+      check('it is asked again', (await alloy.invoke('heard')) === 'closing second')
+    } else {
+      await alloy.invoke('make', 'Close')
+    }
+    await becomes('and closes', (s) => s === null)
+
     const slow = alloy.invoke('slow')
     await alloy.invoke('release')
     check('a waiting handler holds up no other', (await slow) === 'released')

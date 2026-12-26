@@ -1,0 +1,10 @@
+<!doctype html>
+<title>second</title>
+<body style="margin: 0">
+<div data-alloy-drag style="height: 40px; background: silver">drag</div>
+<script>
+  // The second window of the smoke test: it tells the first what it sees.
+  const got = []
+  alloy.on('tick', (item) => { got.push(item.id); alloy.invoke('say', `tick ${got.join(' ')}`) })
+  addEventListener('load', () => alloy.invoke('say', 'loaded'))
+</script>

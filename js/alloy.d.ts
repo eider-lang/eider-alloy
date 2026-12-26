@@ -42,6 +42,15 @@ interface Alloy {
 
   /** Listens to `app.event(name)`. The answer is a function that stops it. */
   on<K extends keyof AlloyEvents>(event: K, listener: (value: AlloyEvents[K]) => void): () => void
+
+  /** The window that this page is in. What has the attribute `data-alloy-drag` moves it. */
+  readonly window: {
+    /** As the user does it: the app may refuse (`app.on_closing`). */
+    close(): void
+    minimize(): void
+    /** Or back, when it is maximized. */
+    maximize(): void
+  }
 }
 
 declare const alloy: Alloy

@@ -12,7 +12,7 @@
 //!
 //! The page calls `await alloy.invoke('greet', 'Ada')`. The web directory is plain HTML or what a framework's
 //! build wrote (alloy.assets). Arguments and answers are Eider types that derive `Serialize`, `Deserialize` and
-//! `Typed` (alloy.types), and the page gets their TypeScript. Early: one window.
+//! `Typed` (alloy.types), and the page gets their TypeScript.
 
 import std.atomic
 import std.bytes
@@ -30,19 +30,67 @@ const BRIDGE: List[u8] = comptime embed("js/bridge.js")
 /// How tasks reach the main thread.
 type Link = { notes: Chan[session.Note], credits: Chan[bool], ready: atomic.Atomic }
 
-pub type App = { title: str, web: List[u8], width: i32, height: i32, api: command.Api, policy: policy.Policy, link: Link }
+/// `window` is the first window, called "main": `app.window.width = 1200` before `run`.
+pub type App = { window: engine.Options, web: List[u8], api: command.Api, policy: policy.Policy, link: Link, closing: Option[fn(Window) -> bool], stay: bool }
 
-/// An app with one window, which shows `index.html` of `web`: a directory packed with `comptime embed_dir(..)`.
+/// An app whose first window shows `index.html` of `web`: a directory packed with `comptime embed_dir(..)`.
 pub fn app(title: str, web: List[u8]) -> App {
-    App(title, web, 900, 600, command.new(), policy.standard(), Link(Chan.new(), session.credits(), atomic.new(0)))
+    App(window("main", title), web, command.new(), policy.standard(), Link(Chan.new(), session.credits(), atomic.new(0)), None, false)
 }
 
-/// Something that the app tells the page. Copies tell the same page, from any thread.
+/// What a window is to be like, for `Windows.open`. Its page is the app's first one, or that of `path`.
+pub fn window(name: str, title: str) -> engine.Options {
+    engine.Options(String.from(name), String.from(title), String.from("/"), 900, 600, 0, 0, true, true, false, false, false, String.from(""), false)
+}
+
+/// The app's windows, from any thread: `let windows = app.windows()`, for the handlers to use.
+pub type Windows = { link: Link }
+
+impl Windows {
+    /// Opens a window, or brings the one of this name to the front.
+    fn open(self, options: engine.Options) -> Window uses ffi {
+        let name = options.name
+        self.link.tell(session.Open(options))
+        Window(name, self.link)
+    }
+    /// The window called `name`. What is asked of one that is not open does nothing.
+    fn named(self, name: String) -> Window { Window(name, self.link) }
+}
+
+/// A window by its name, from any thread. The system has the last word on sizes and focus.
+pub type Window = { name: String, link: Link }
+
+impl Window {
+    fn title(self, title: String) uses ffi { self.make(engine.Title(title)) }
+    fn size(self, width: i32, height: i32) uses ffi { self.make(engine.Size(width, height)) }
+    fn maximize(self, on: bool) uses ffi { self.make(engine.Maximized(on)) }
+    fn fullscreen(self, on: bool) uses ffi { self.make(engine.Fullscreen(on)) }
+    fn minimize(self) uses ffi { self.make(engine.Minimize) }
+    fn show(self) uses ffi { self.make(engine.Visible(true)) }
+    fn hide(self) uses ffi { self.make(engine.Visible(false)) }
+    fn focus(self) uses ffi { self.make(engine.Focus) }
+    fn make(self, change: engine.Change) uses ffi { self.link.tell(session.Do(self.name, change)) }
+    /// Closes it without asking `on_closing`: the app has decided.
+    fn close(self) uses ffi { self.link.tell(session.Close(self.name)) }
+    /// How it is now; None when it is not open. Not in `on_closing` of an app that is ending.
+    fn state(self) -> Option[engine.State] uses ffi {
+        let to: Chan[engine.State] = Chan.new()
+        self.link.tell(session.Ask(self.name, to))
+        to.recv()
+    }
+}
+
+/// Something that the app tells its pages, from any thread.
 pub type Event[T] = { name: str, link: Link }
 
 impl[T: serialization.Serialize + types.Typed] Event[T] {
-    /// Tells the page, if it listens. Waits when more than a thousand events are on their way. False when the app is ending.
-    fn emit(self, value: T) -> bool uses ffi {
+    /// Tells the page of every window that listens. Waits when more than a thousand events are on their way. False when the app is ending.
+    fn emit(self, value: T) -> bool uses ffi { self.send(String.from(""), value) }
+
+    /// Tells the page of one window.
+    fn emit_to(self, window: Window, value: T) -> bool uses ffi { self.send(window.name, value) }
+
+    fn send(self, window: String, value: T) -> bool uses ffi {
         let mut text = "[\"{self.name}\",".bytes()
         match command.encode(value) {
             Ok(b) => { text.extend(b) }
@@ -50,13 +98,16 @@ impl[T: serialization.Serialize + types.Typed] Event[T] {
         }
         text.push(93)
         if self.link.credits.recv().is_none() { return false }
-        self.link.notes.send(session.Emitted(text))
-        self.link.wake()
+        self.link.tell(session.Emitted(window, text))
         true
     }
 }
 
 impl Link {
+    fn tell(self, note: session.Note) uses ffi {
+        self.notes.send(note)
+        self.wake()
+    }
     fn wake(self) uses ffi {
         if self.ready.load(atomic.SeqCst) != 0 { webkitgtk.wake() }
     }
@@ -96,7 +147,15 @@ impl App {
     /// `app.allow("connect-src", "https://api.example.com")`. `directive` is one of Content-Security-Policy's.
     fn allow(inout self, directive: str, source: str) { self.policy.allow(directive, source) }
 
-    /// Opens the window and answers the page until the app ends. Handlers that still run then are cancelled and have two
+    fn windows(self) -> Windows { Windows(self.link) }
+
+    /// Called when the user wants to close a window, and `false` keeps it open. In a task, so it may take its time.
+    fn on_closing(inout self, may: fn(Window) -> bool) { self.closing = Some(may) }
+
+    /// Goes on when the last window has closed, until `alloy.quit()`.
+    fn stay_open(inout self) { self.stay = true }
+
+    /// Opens the window and answers the page until the app ends: with its last window, or `alloy.quit()`. Handlers that still run then are cancelled and have two
     /// seconds; if one takes longer, the process ends here. Call it from `app_main`, which is on the process's main
     /// thread, where a UI has to be.
     fn run(self) uses threads, ffi {
@@ -120,6 +179,9 @@ fn first_page() -> List[u8] uses ffi {
 
 const HIDDEN: str = "/.alloy/"
 
+/// How long a window waits for its page before it is shown without one.
+const PATIENCE: i64 = 2000
+
 fn drive(app: App, ui: webkitgtk.WebKitGtk) uses threads, ffi {
     let notes = app.link.notes
     let files: Chan[(u64, List[u8])] = Chan.new()
@@ -134,37 +196,211 @@ fn drive(app: App, ui: webkitgtk.WebKitGtk) uses threads, ffi {
             webkitgtk.wake()
         }
     })
-    let secret = webkitgtk.secret()
-    let mut page = session.new(app.api, secret, notes, app.link.credits, webkitgtk.wake)
-    let mut bridge = "(".bytes()
-    bridge.extend(BRIDGE)
-    bridge.extend(")('".bytes())
-    bridge.extend(secret)
-    bridge.extend("')".bytes())
-    ui.open(app.title, app.width, app.height, first_page(), bridge)
-    let mut open = true
-    while open {
+    let mut run = Run(app, List.new(), 0)
+    run.open(ui, app.window)
+    let mut on = true
+    while on {
         ui.turn()
         while let Some(e) = ui.event() {
             match e {
-                engine.Message(id, text) => { page.message(ui, id, text) }
-                engine.Request(id, path, body) => {
-                    if bytes.starts_with(path, HIDDEN.bytes()) {
-                        page.post(ui, id, bytes.slice(path, HIDDEN.len(), path.len()), body)
-                    } else {
-                        files.send((id, path))
+                engine.Message(window, id, text) => {
+                    match run.at(window) {
+                        Some(i) => {
+                            run.pages[i].message(ui, id, text)
+                            run.wanted(ui, i)
+                        }
+                        None => { ui.answer(id, Err("alloy: the window has closed".bytes())) }
                     }
                 }
-                engine.Closed => {
-                    open = false
+                engine.Request(window, id, path, body) => {
+                    if !bytes.starts_with(path, HIDDEN.bytes()) {
+                        files.send((id, path))
+                    } else if let Some(i) = run.at(window) {
+                        run.pages[i].post(ui, id, bytes.slice(path, HIDDEN.len(), path.len()), body)
+                    } else {
+                        ui.serve(id, 403, "text/plain", List.new(), List.new())
+                    }
+                }
+                engine.Closing(window) => {
+                    if let Some(i) = run.at(window) { run.closing(ui, i) }
+                }
+                engine.Quit => {
+                    on = false
                     break
                 }
             }
         }
-        page.notes_in(ui)
+        while let Some(n) = notes.try_recv() { run.note(ui, n) }
+        for i in 0..run.pages.len() {
+            if run.pages[i].open { run.pages[i].settle(ui) }
+        }
+        if !app.stay && !run.any() { on = false }
     }
     files.close()
-    if !page.end(ui) { webkitgtk.leave() }
+    if !session.end(inout run.pages, ui, notes, app.link.credits) { webkitgtk.leave() }
+}
+
+/// The app while it runs, on the main thread.
+type Run = { app: App, pages: List[session.Session], opened: u64 }
+
+fn number(text: List[u8]) -> i32 {
+    if text.len() > 0 && text[0] == 45 { return 0 - number(bytes.slice(text, 1, text.len())) }
+    match bytes.parse_u64(text) {
+        Some(n) => if n < 100000 { n as i32 } else { 0 }
+        None => 0
+    }
+}
+
+impl Run {
+    /// The open window that is `window` to the engine.
+    fn at(self, window: u64) -> Option[usize] {
+        for i in 0..self.pages.len() {
+            if self.pages[i].open && self.pages[i].window == window { return Some(i) }
+        }
+        None
+    }
+
+    fn named(self, name: String) -> Option[usize] {
+        for i in 0..self.pages.len() {
+            if self.pages[i].open && self.pages[i].name == name { return Some(i) }
+        }
+        None
+    }
+
+    fn any(self) -> bool {
+        for i in 0..self.pages.len() {
+            if self.pages[i].open { return true }
+        }
+        false
+    }
+
+    fn open(inout self, ui: webkitgtk.WebKitGtk, options: engine.Options) uses threads, ffi {
+        if let Some(i) = self.named(options.name) {
+            self.show(ui, i)
+            return
+        }
+        let secret = webkitgtk.secret()
+        let mut bridge = "(".bytes()
+        bridge.extend(BRIDGE)
+        bridge.extend(")('".bytes())
+        bridge.extend(secret)
+        bridge.extend(if !options.frame && options.resizable { "', true)".bytes() } else { "', false)".bytes() })
+        let mut url = engine.origin(first_page())
+        let path = options.path.bytes()
+        if path == "/".bytes() || path.len() == 0 { url = first_page() } else { url.extend(bytes.slice(path, if path[0] == 47 { 1 } else { 0 }, path.len())) }
+        let parent = match self.named(options.parent) {
+            Some(i) => self.pages[i].window
+            None => 0
+        }
+        self.opened = self.opened % 65535 + 1
+        let mut page = session.new(self.app.api, options.name, self.opened, secret, self.app.link.notes, webkitgtk.wake)
+        page.window = ui.open(options, parent, url, bridge)
+        page.shown = options.hidden
+        if !options.hidden { page.later(PATIENCE) }
+        self.pages.push(page)
+    }
+
+    fn show(inout self, ui: webkitgtk.WebKitGtk, i: usize) uses ffi {
+        self.pages[i].shown = true
+        self.pages[i].timer.close()
+        ui.change(self.pages[i].window, engine.Visible(true))
+    }
+
+    /// What the page wants of its own window.
+    fn wanted(inout self, ui: webkitgtk.WebKitGtk, i: usize) uses threads, ffi {
+        while self.pages[i].wants.len() > 0 {
+            let words = bytes.split(self.pages[i].wants.remove(0), 32)
+            let window = self.pages[i].window
+            let what = words[0]
+            if what == "ready".bytes() {
+                if !self.pages[i].shown { self.show(ui, i) }
+            } else if what == "minimize".bytes() {
+                ui.change(window, engine.Minimize)
+            } else if what == "maximize".bytes() {
+                ui.change(window, engine.Maximized(!ui.state(window).maximized))
+            } else if what == "drag".bytes() && words.len() == 7 {
+                ui.change(window, engine.Drag(number(words[1]), number(words[2]), number(words[3]), number(words[4]), number(words[5]), number(words[6])))
+            } else if what == "close".bytes() {
+                self.closing(ui, i)
+                return
+            }
+        }
+    }
+
+    fn closing(inout self, ui: webkitgtk.WebKitGtk, i: usize) uses threads, ffi {
+        match self.app.closing {
+            Some(may) => {
+                let window = Window(self.pages[i].name, self.app.link)
+                self.pages[i].ask(|| -> bool { may(window) })
+            }
+            None => { self.close(ui, i) }
+        }
+    }
+
+    fn close(inout self, ui: webkitgtk.WebKitGtk, i: usize) uses ffi {
+        self.pages[i].close(ui)
+        ui.close(self.pages[i].window)
+    }
+
+    /// Something from a task.
+    fn note(inout self, ui: webkitgtk.WebKitGtk, n: session.Note) uses threads, ffi {
+        match n {
+            session.Found(request, f, header) => { ui.serve(request, f.status, f.kind, List[("Content-Security-Policy", header)], f.body) }
+            session.Emitted(name, text) => {
+                let mut to: List[usize] = List.new()
+                for i in 0..self.pages.len() {
+                    if self.pages[i].open && self.pages[i].listening && (name.len() == 0 || self.pages[i].name == name) { to.push(i) }
+                }
+                if to.len() == 0 { self.app.link.credits.send(true) }
+                let one = session.heard(text, to.len(), self.app.link.credits)
+                for i in to { self.pages[i].hear(one) }
+            }
+            session.Open(options) => { self.open(ui, options) }
+            session.Do(name, change) => {
+                if let Some(i) = self.named(name) {
+                    if change == engine.Visible(true) || change == engine.Focus { self.show(ui, i) } else { ui.change(self.pages[i].window, change) }
+                }
+            }
+            session.Close(name) => { if let Some(i) = self.named(name) { self.close(ui, i) } }
+            session.Ask(name, to) => {
+                if let Some(i) = self.named(name) { to.send(ui.state(self.pages[i].window)) }
+                to.close()
+            }
+            session.Answered(key, _, _) => { self.pass(ui, key, n) }
+            session.Posted(key, _, _) => { self.pass(ui, key, n) }
+            session.Item(key, _) => { self.pass(ui, key, n) }
+            session.Ended(key, _) => { self.pass(ui, key, n) }
+            session.Decided(key, yes) => {
+                self.pass(ui, key, n)
+                if yes {
+                    if let Some(i) = self.numbered(key) {
+                        if self.pages[i].open { self.close(ui, i) }
+                    }
+                }
+            }
+            session.Overdue(key) => {
+                self.pass(ui, key, n)
+                if let Some(i) = self.numbered(key) {
+                    if self.pages[i].open && !self.pages[i].shown { self.show(ui, i) }
+                }
+            }
+        }
+    }
+
+    fn numbered(self, key: u64) -> Option[usize] {
+        for i in 0..self.pages.len() {
+            if self.pages[i].first == session.number(key) * 65536 { return Some(i) }
+        }
+        None
+    }
+
+    fn pass(inout self, ui: webkitgtk.WebKitGtk, key: u64, n: session.Note) uses threads, ffi {
+        if let Some(i) = self.numbered(key) {
+            self.pages[i].note(ui, n)
+            // Closed, and its last handler has ended: only now can it go, because dropping a task waits for it.
+            if !self.pages[i].open && self.pages[i].tasks.len() == 0 { self.pages.remove(i) }
+        }
+    }
 }
 
 /// Ends the app: `run` returns.

@@ -19,9 +19,9 @@ import std.task
 import alloy.types
 
 /// One call from the page.
-pub type Call = { gone: atomic.Atomic }
+pub type Call = { gone: atomic.Atomic, window: String }
 
-pub fn call() -> Call { Call(atomic.new(0)) }
+pub fn call(window: String) -> Call { Call(atomic.new(0), window) }
 
 impl Call {
     /// Whether nobody waits for the answer any more: the page cancelled the call, was left, or the app is ending.

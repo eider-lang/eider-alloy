@@ -11,6 +11,7 @@
 //! x<id>                   cancels a call or a stream
 //! e                       the events since the last time: [[name, value], ..]
 //! q                       nobody listens to events any more
+//! w<what>                 about the page's own window: ready, close, minimize, maximize, drag <edge> <button> <x> <y> <x and y of the screen>
 //! ```
 //!
 //! The secret is in the bridge, which only the top page gets. A frame can post messages too, but does not know it.
@@ -19,6 +20,7 @@
 //! Slowness goes back to where the values come from: a stream and the events have credits, one is spent for each
 //! value sent, and it returns when the page has taken the value.
 
+import std.atomic
 import std.bytes
 import alloy.assets
 import alloy.command
@@ -40,33 +42,63 @@ pub type Note =
     | Posted(key: u64, request: u64, answer: Result[List[u8], List[u8]])
     | Item(key: u64, value: List[u8])
     | Ended(key: u64, why: Option[List[u8]])
-    | Emitted(text: List[u8])
+    | Emitted(window: String, text: List[u8])   // "" for all windows
+    | Decided(key: u64, close: bool)
+    | Overdue(key: u64)
+    | Open(options: engine.Options)
+    | Do(window: String, change: engine.Change)
+    | Close(window: String)
+    | Ask(window: String, to: Chan[engine.State])
     | Found(request: u64, file: assets.File, policy: List[u8])
+
+/// An event on its way to `left` windows. The last that takes it gives the credit back.
+pub type Heard = { text: List[u8], left: atomic.Atomic, credits: Chan[bool] }
+
+impl Heard {
+    fn taken(self) {
+        if self.left.sub(1, atomic.SeqCst) == 1 { self.credits.send(true) }
+    }
+}
+
+pub fn heard(text: List[u8], windows: usize, credits: Chan[bool]) -> Heard { Heard(text, atomic.new(windows as i64), credits) }
 
 type Job = { key: u64, name: List[u8], input: List[u8], to: u64, call: command.Call }
 
 type Stream = { key: u64, call: command.Call, credits: Chan[bool], items: List[List[u8]], ended: bool, why: Option[List[u8]], asked: Option[u64] }
 
+/// One window and what its page has going on. It stays after the window has closed, until its handlers have ended.
 pub type Session = {
+    window: u64,
+    name: String,
+    open: bool,
+    shown: bool,
+    asking: bool,
+    wants: List[List[u8]],
+    timer: Chan[bool],
+    first: u64,
     api: command.Api,
     secret: List[u8],
     notes: Chan[Note],
-    credits: Chan[bool],
     wake: fn(),
     page: u64,
     calls: Map[u64, command.Call],
     tasks: Map[u64, Task[()]],
     waiting: List[Job],
     streams: List[Stream],
-    events: List[List[u8]],
+    events: List[Heard],
     listening: bool,
     asked: Option[u64],
 }
 
-/// `notes` and `credits` are shared with the app's events. `wake` is called after a task has sent a note.
-pub fn new(api: command.Api, secret: List[u8], notes: Chan[Note], credits: Chan[bool], wake: fn()) -> Session {
-    Session(api, secret, notes, credits, wake, 0, Map.new(), Map.new(), List.new(), List.new(), List.new(), false, None)
+/// The page of a window that is yet to open. `number` is no other session's, below 65536. `wake` is called after a task
+/// has sent a note.
+pub fn new(api: command.Api, name: String, number: u64, secret: List[u8], notes: Chan[Note], wake: fn()) -> Session {
+    let first = number * 65536
+    Session(0, name, true, false, false, List.new(), Chan.new(), first, api, secret, notes, wake, first, Map.new(), Map.new(), List.new(), List.new(), List.new(), false, None)
 }
+
+/// Which session a note is for: its `number`.
+pub fn number(key: u64) -> u64 { key / 281474976710656 }
 
 pub fn credits() -> Chan[bool] {
     let out: Chan[bool] = Chan.new()
@@ -116,6 +148,9 @@ impl Session {
         } else if kind == 113 { // q
             self.quiet()
             ui.answer(reply, ok)
+        } else if kind == 119 { // w
+            self.wants.push(rest)
+            ui.answer(reply, ok)
         } else if kind == 120 { // x
             if let Some(id) = bytes.parse_u64(rest) { self.cancel(ui, self.key(id)) }
             ui.answer(reply, ok)
@@ -133,7 +168,7 @@ impl Session {
                 Some((id, name, input)) => {
                     let key = self.key(id)
                     if kind == 99 { // c
-                        let job = Job(key, name, input, reply, command.call())
+                        let job = Job(key, name, input, reply, command.call(self.name))
                         if self.tasks.len() < RUNNING {
                             self.start(job)
                         } else if self.waiting.len() < WAITING {
@@ -171,7 +206,7 @@ impl Session {
         let api = self.api
         let notes = self.notes
         let wake = self.wake
-        let call = command.call()
+        let call = command.call(self.name)
         let left = credits()
         self.streams.push(Stream(key, call, left, List.new(), false, None, None))
         self.tasks.insert(key, spawn(|| -> () {
@@ -209,7 +244,7 @@ impl Session {
         let api = self.api
         let notes = self.notes
         let wake = self.wake
-        let call = command.call()
+        let call = command.call(self.name)
         self.calls.insert(key, call)
         self.tasks.insert(key, spawn(|| -> () {
             let none = |b: List[u8]| -> bool { false }
@@ -247,12 +282,12 @@ impl Session {
         if let Some(reply) = self.asked { ui.answer(reply, Ok("[]".bytes())) }
         self.asked = None
         self.quiet()
-        self.page = self.page + 1
+        self.page = self.first + (self.page - self.first + 1) % 65535
     }
 
     fn quiet(inout self) {
         self.listening = false
-        for e in self.events { self.credits.send(true) }
+        for e in self.events { e.taken() }
         self.events = List.new()
     }
 
@@ -261,8 +296,10 @@ impl Session {
         if self.events.len() == 0 { return }
         if let Some(reply) = self.asked {
             self.asked = None
-            ui.answer(reply, Ok(joined(self.events)))
-            for e in self.events { self.credits.send(true) }
+            let mut texts: List[List[u8]] = List.new()
+            for e in self.events { texts.push(e.text) }
+            ui.answer(reply, Ok(joined(texts)))
+            for e in self.events { e.taken() }
             self.events = List.new()
         }
     }
@@ -317,10 +354,12 @@ impl Session {
                     self.streams[i].why = why
                 }
             }
-            Emitted(text) => {
-                if self.listening { self.events.push(text) } else { self.credits.send(true) }
+            Decided(key, close) => {
+                self.tasks.remove(key)
+                self.asking = false
             }
-            Found(request, f, header) => { ui.serve(request, f.status, f.kind, List[("Content-Security-Policy", header)], f.body) }
+            Overdue(key) => { self.tasks.remove(key) }
+            _ => {}
         }
     }
 
@@ -331,9 +370,11 @@ impl Session {
         if self.waiting.len() > 0 && self.tasks.len() < RUNNING { self.start(self.waiting.remove(0)) }
     }
 
-    /// Takes all that tasks have sent, then gives the page what it has asked for, in one piece.
-    fn notes_in[E: engine.Engine](inout self, ui: E) uses threads, ffi {
-        while let Some(n) = self.notes.try_recv() { self.note(ui, n) }
+    /// An event for this window, which listens.
+    fn hear(inout self, e: Heard) { self.events.push(e) }
+
+    /// Gives the page what it has asked for, in one piece. After all notes.
+    fn settle[E: engine.Engine](inout self, ui: E) uses ffi {
         self.tell(ui)
         // from the end: one that is finished is taken out
         let mut i = self.streams.len()
@@ -343,21 +384,68 @@ impl Session {
         }
     }
 
-    /// The window has closed: cancels everything, and waits a while for the handlers. False when some still run.
-    fn end[E: engine.Engine](inout self, ui: E) -> bool uses ffi {
-        self.leave(ui)
-        self.credits.close()
-        let from = ui.now()
-        while self.tasks.len() > 0 {
-            let left = GRACE - (ui.now() - from)
-            if left <= 0 { return false }
-            match self.notes.recv_timeout(left / 1000 + 1) {
-                Some(Answered(key, _, _)) => { self.tasks.remove(key) }
-                Some(Posted(key, _, _)) => { self.tasks.remove(key) }
-                Some(Ended(key, _)) => { self.tasks.remove(key) }
-                _ => {}
-            }
-        }
-        true
+    /// A task of the window itself. Pages have no call with such a number.
+    fn own(self, which: u64) -> u64 { (self.first + 65535) * 4294967296 + which }
+
+    /// Asks the app, in a task, whether the window may close: a `Decided` follows.
+    fn ask(inout self, may: fn() -> bool) uses threads {
+        if self.asking { return }
+        self.asking = true
+        let notes = self.notes
+        let wake = self.wake
+        let key = self.own(1)
+        self.tasks.insert(key, spawn(|| -> () {
+            notes.send(Decided(key, may()))
+            wake()
+        }))
     }
+
+    /// An `Overdue` follows after `ms`, or when `timer` is closed.
+    fn later(inout self, ms: i64) uses threads {
+        let notes = self.notes
+        let wake = self.wake
+        let timer = self.timer
+        let key = self.own(2)
+        self.tasks.insert(key, spawn(|| -> () {
+            let nothing = timer.recv_timeout(ms)
+            notes.send(Overdue(key))
+            wake()
+        }))
+    }
+
+    /// The window has closed.
+    fn close[E: engine.Engine](inout self, ui: E) uses ffi {
+        self.open = false
+        self.timer.close()
+        self.leave(ui)
+    }
+
+    fn forget(inout self, n: Note) {
+        match n {
+            Answered(key, _, _) => { self.tasks.remove(key) }
+            Posted(key, _, _) => { self.tasks.remove(key) }
+            Ended(key, _) => { self.tasks.remove(key) }
+            Decided(key, _) => { self.tasks.remove(key) }
+            Overdue(key) => { self.tasks.remove(key) }
+            _ => {}
+        }
+    }
+}
+
+/// The app ends: cancels everything, and waits a while for the handlers. False when some still run.
+pub fn end[E: engine.Engine](inout pages: List[Session], ui: E, notes: Chan[Note], credits: Chan[bool]) -> bool uses ffi {
+    for i in 0..pages.len() { pages[i].close(ui) }
+    credits.close()
+    let from = ui.now()
+    while true {
+        let mut busy = false
+        for i in 0..pages.len() { busy = busy || pages[i].tasks.len() > 0 }
+        if !busy { return true }
+        let left = GRACE - (ui.now() - from)
+        if left <= 0 { return false }
+        if let Some(n) = notes.recv_timeout(left / 1000 + 1) {
+            for i in 0..pages.len() { pages[i].forget(n) }
+        }
+    }
+    true
 }

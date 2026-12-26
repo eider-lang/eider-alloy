@@ -43,7 +43,7 @@ library() { (cd "$app" && ei build --lib main.ei -o "$out/app") > "$out/build.lo
 # The engine's functions are found while the program runs. The linker has to be told that they will be there: a
 # library with their names and nothing in them stands for them. The program then names libdl.so.2 for it,
 # which every glibc has; `-z lazy` has each looked up at its first call.
-sed -n 's/^ *"\(\(g\|gtk\|webkit\|jsc\|soup\)_[a-z0-9_]*\)",$/.globl \1\n.type \1,%function\n\1:/p' "$here/eider.toml" > "$out/engine.s"
+sed -n 's/^ *"\(\(g\|gdk\|gtk\|webkit\|jsc\|soup\)_[a-z0-9_]*\)",$/.globl \1\n.type \1,%function\n\1:/p' "$here/eider.toml" > "$out/engine.s"
 $cc -shared -nostdlib -Wl,-soname,libdl.so.2 -x assembler "$out/engine.s" -o "$out/engine.so"
 link() { # the program, more options
   to=$1

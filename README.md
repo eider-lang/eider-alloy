@@ -3,7 +3,7 @@
 Desktop apps with a web UI and a native [Eider](https://github.com/klxdev/eider-lang) core, for Linux, macOS and Windows. In the
 family of Tauri and Electron: the page runs in the system's webview, and what it may do is what your Eider code offers it.
 
-**Early: a prototype that opens one window, on Linux only.** macOS and Windows first need Eider itself to run there. The
+**Early: a prototype, on Linux only.** macOS and Windows first need Eider itself to run there. The
 [open issues](https://github.com/klxdev/eider-alloy/issues) are the roadmap.
 iOS and Android are not planned before 1.0.
 
@@ -38,6 +38,7 @@ await alloy.invoke('greet', 42)    // does not compile: the types come from the 
 - Typed commands: arguments, answers and errors are Eider types, checked when a call arrives, and the build writes them as
   TypeScript, so that a page that disagrees with its backend does not compile. Also streams, events, cancelling with an
   `AbortSignal`, and binary data without JSON: [docs/commands.md](docs/commands.md).
+- Several windows, with a title bar of your own if you like, and a word in whether one may close: [docs/windows.md](docs/windows.md).
 - Handlers run beside each other and never on the UI thread, so a slow one freezes nothing.
 - A handler that crashes rejects its call, and the app goes on.
 - The page can call only registered commands, and cannot navigate away from the app.
@@ -80,6 +81,7 @@ sh scripts/web.sh      # each web framework in a real window; needs Node
 sh scripts/web.sh sites     # the static exports
 sh scripts/templates.sh     # each template, from new.sh to a real window
 sh scripts/smoke.sh    # tests/smoke in a real window on a virtual display (Xvfb, dbus-run-session)
+sh scripts/desktop.sh  # the same on a real desktop: a virtual machine with GNOME's window manager (hm)
 ```
 
 [docs/architecture.md](docs/architecture.md) says how the parts fit and why.
