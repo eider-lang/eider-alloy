@@ -18,6 +18,7 @@ trap 'rm -rf "$work"' EXIT
 if [ "${1:-}" = --here ]; then
   from=$(cd "$(dirname "$0")" && pwd -P)
   (cd "$from" && git ls-files -co --exclude-standard | while read -r f; do [ ! -f "$f" ] || echo "$f"; done | tar -cf - -T -) | tar -xf - -C "$work"
+  [ -f "$work/VERSION" ] || die "git cannot list the files of $from"
   v=$(cat "$work/VERSION")
 else
   v=${1:-$(curl -fsSLI -o /dev/null -w '%{url_effective}' "$repo/releases/latest" | sed 's|.*/v||')}

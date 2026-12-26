@@ -58,6 +58,8 @@ jobs:
           curl -fsSL --retry 5 -o /tmp/install.sh "https://raw.githubusercontent.com/klxdev/eider-lang/v$EIDER_VERSION/install.sh"
           sh /tmp/install.sh --version "$EIDER_VERSION" --toolchain-version "$EIDER_VERSION"
           echo "$HOME/.eider/bin" >> "$GITHUB_PATH"
+      # the checkout belongs to another user than the container's; install.sh --here asks git for its files
+      - run: git config --system --add safe.directory "$GITHUB_WORKSPACE"
       - run: sh scripts/${{ matrix.run }}
         env:
           ALLOY_NO_WEBKIT_SANDBOX: 1
