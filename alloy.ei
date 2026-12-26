@@ -343,7 +343,7 @@ fn drive(app: App, ui: webkitgtk.WebKitGtk) uses threads, ffi {
             webkitgtk.wake()
         }
     })
-    let mut run = Run(app, List[session.new(app.api, String.from(""), 0, List.new(), notes, webkitgtk.wake)], 0, 0, Map.new(), Map.new(), 0, 0)
+    let mut run = Run(app, List[session.new(app.api, String.from(""), 0, List.new(), notes, webkitgtk.wake)], 0, 0, Map.new(), Map.new(), 0, 0, false)
     run.pages[0].open = false // no window: it has the tasks that belong to none
     run.settle_in(ui)
     run.open(ui, app.window)
@@ -417,7 +417,7 @@ fn drive(app: App, ui: webkitgtk.WebKitGtk) uses threads, ffi {
 }
 
 /// The app while it runs, on the main thread.
-type Run = { app: App, pages: List[session.Session], opened: u64, tokens: u64, asked: Map[u64, Chan[dialog.Answer]], clips: Map[u64, Chan[List[u8]]], trays: u64, broke: i64 }
+type Run = { app: App, pages: List[session.Session], opened: u64, tokens: u64, asked: Map[u64, Chan[dialog.Answer]], clips: Map[u64, Chan[List[u8]]], trays: u64, broke: i64, themed: bool }
 
 fn number(text: List[u8]) -> i32 {
     if text.len() > 0 && text[0] == 45 { return 0 - number(bytes.slice(text, 1, text.len())) }
@@ -652,6 +652,7 @@ impl Run {
                 if args.part(1) == Some(variant.Text(String.from("color-scheme"))) {
                     let on = args.part(2).unwrap_or(first).bare().int() == Some(1)
                     ui.dark(on)
+                    self.themed = true
                     self.tell_system(system.Dark(on))
                 }
             } else if member == String.from("NameOwnerChanged") {
@@ -778,7 +779,8 @@ impl Run {
                 bus.session().emit(tray.ITEM, "org.kde.StatusNotifierItem", "NewIcon", "()", String.from("()"))
                 bus.session().emit(tray.MENU, "com.canonical.dbusmenu", "LayoutUpdated", "(ui)", "({self.trays}, 0)")
             }
-            session.Dark(on) => { ui.dark(on) }
+            // How it was at the start, unless it has changed since: that came first.
+            session.Dark(on) => { if !self.themed { ui.dark(on) } }
             session.WriteClip(parts) => { ui.write_clip(parts) }
             session.Done(key) => { self.pass(ui, key, n) }
             session.Answered(key, _, _) => { self.pass(ui, key, n) }

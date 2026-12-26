@@ -13,7 +13,9 @@ export ALLOY_TEST_PLACE=$XDG_RUNTIME_DIR/place DBUS_SYSTEM_BUS_ADDRESS=$DBUS_SES
 mkdir -p "$ALLOY_TEST_PLACE/data/applications"
 echo one > "$ALLOY_TEST_PLACE/a b.txt"
 export XDG_DATA_HOME=$ALLOY_TEST_PLACE/data XDG_CONFIG_HOME=$ALLOY_TEST_PLACE/config XDG_CACHE_HOME=$ALLOY_TEST_PLACE/cache XDG_STATE_HOME=$ALLOY_TEST_PLACE/state
-printf password | gnome-keyring-daemon --unlock --control-directory="$XDG_RUNTIME_DIR" --components=secrets > "$XDG_RUNTIME_DIR/keyring.log" 2>&1
+# A copy, because the program itself asks for a right that containers do not give.
+cp "$(command -v gnome-keyring-daemon)" "$XDG_RUNTIME_DIR/keyring"
+printf password | "$XDG_RUNTIME_DIR/keyring" --unlock --control-directory="$XDG_RUNTIME_DIR" --components=secrets > "$XDG_RUNTIME_DIR/keyring.log" 2>&1
 /usr/bin/python3 "$ALLOY_TEST_DESK" 2> "$XDG_RUNTIME_DIR/desk.log" & desk=$!
 sleep 1
 "$ALLOY_TEST_APP"
