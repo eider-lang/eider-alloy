@@ -4,7 +4,6 @@ here=$(cd "$(dirname "$0")/../.." && pwd -P)
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 export EIDER_TOOLCHAIN="$here/target/eider-lang" ALLOY_OUT="$here/target"
-export EIDER_CFLAGS='-Wl,-undefined,dynamic_lookup' # the shared library that `build --lib` also links leaves AppKit's symbols open
 mkdir -p "$T/bin" "$T/home"
 # There is no `eider` for macOS yet: this stands for it.
 cat > "$T/bin/eider" <<'S'

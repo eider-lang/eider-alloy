@@ -32,10 +32,8 @@ pub fn find(dir: String) -> Result[App, String] uses io, fs {
 }
 
 /// Runs a step, and gives what it said when it fails.
-fn step(argv: List[List[u8]], dir: String, log: String) -> Result[bool, String] uses io, fs, net { step_with(argv, dir, log, List.new()) }
-
-fn step_with(argv: List[List[u8]], dir: String, log: String, more: List[(str, String)]) -> Result[bool, String] uses io, fs, net {
-    match run.quiet(argv, dir, log, more) {
+fn step(argv: List[List[u8]], dir: String, log: String) -> Result[bool, String] uses io, fs, net {
+    match run.quiet(argv, dir, log, List.new()) {
         Ok(code) => {
             if code == 0 { return Ok(true) }
             Err(strings.trim_end(fs.read_text(log.bytes()).unwrap_or(String.from("it failed without a word"))))
@@ -79,10 +77,9 @@ pub fn library(a: App) -> Result[String, String] uses io, fs {
 /// Not optimized for development, which is three times as fast to build.
 fn compile(a: App, what: What) -> Result[bool, String] uses io, fs, net {
     let to = "{a.out}/app"
-    let flags = variable("EIDER_CFLAGS")
-    // `eiderc build --lib` takes --no-opt and does not heed it (0.10.8); the flag for the C compiler does it.
-    let more = if what == Dev { List[("EIDER_CFLAGS", "{flags} -O0")] } else { List.new() }
-    step_with(List["eider".bytes(), "eiderc".bytes(), "build".bytes(), "--lib".bytes(), "main.ei".bytes(), "-o".bytes(), to.bytes()], a.dir, "{a.out}/build.log", more)
+    let mut argv = List["eider".bytes(), "eiderc".bytes(), "build".bytes(), "--lib".bytes(), "main.ei".bytes(), "-o".bytes(), to.bytes()]
+    if what == Dev { argv.push("--no-opt".bytes()) } // before Eider 0.10.11 it is not heeded, and the build is only slower
+    step(argv, a.dir, "{a.out}/build.log")
 }
 
 fn changed(path: String) -> i64 uses fs {

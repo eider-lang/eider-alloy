@@ -2,7 +2,7 @@
 
 A first version ([#28](https://github.com/klxdev/eider-alloy/issues/28)), for macOS 11 and later. The smoke test runs on macOS 15 with
 Intel and on macOS 26 with Apple Silicon, with real keys. There is no Eider to download for macOS yet: build it from the source of
-0.10.10 or later, as `.github/workflows/macos.yml` and `tests/macos/smoke.sh` do.
+0.10.11 or later, as `.github/workflows/macos.yml` and `tests/macos/smoke.sh` do.
 
 **Works:** `alloy build`; windows, also without a frame and filling the screen; the app's pages, commands, streams, events and binary data;
 files and scopes; the clipboard; the menu bar, shortcuts and menus at the pointer; dialogs for files and messages.
