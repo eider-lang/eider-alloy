@@ -29,8 +29,18 @@ jobs:
           repository: klxdev/eider-lang
           ref: v0.10.10
           path: target/eider-lang
-      - name: Eider, from its seed
-        run: target/eider-lang/scripts/ei --version
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            target/eider-lang/target/eiderc
+            target/eider-lang/target/eiderc-stage0
+            target/eider-lang/target/eider-pkg
+          key: eider-v0.10.10-${{ matrix.os }}
+      - name: Eider, from its seed or as it was built before
+        run: |
+          cd target/eider-lang
+          for f in eiderc-stage0 eiderc eider-pkg; do [ ! -f target/$f ] || { sleep 1; touch target/$f; }; done # newer than the checkout
+          scripts/ei --version
       - name: A window and its page, from Eider alone
         run: sh tests/macos/window.sh
       - name: The smoke test's app, built by alloy
