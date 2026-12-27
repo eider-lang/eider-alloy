@@ -642,7 +642,7 @@ impl Run {
         }
         if what == "done".bytes() {
             report.end(self.state())
-            webkitgtk.leave_with(if text == "0".bytes() { 0 } else { 1 })
+            webkitgtk.leave_with(if text == "0".bytes() { 0 } else { 3 }) // FAILED in tool/check.ei
         }
     }
 
