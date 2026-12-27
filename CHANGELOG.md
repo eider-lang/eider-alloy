@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.10.8 (2026-12-27)
+
+A first version for macOS.
 
 - `alloy test` says why when the app or its display does not start. It failed without a word.
 - macOS, a first version: windows, commands, files, menus, dialogs and the clipboard work on Apple Silicon and Intel (docs/macos.md).
