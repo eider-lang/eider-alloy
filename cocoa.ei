@@ -106,7 +106,14 @@ export fn on_turning(self: u64, selector: u64, notice: u64) uses ffi {
 /// windowDidEnterFullScreen: and windowDidExitFullScreen:
 export fn on_turned(self: u64, selector: u64, notice: u64) uses ffi {
     comptime if sys.OS == "macos" {
-        let window = objc.get(notice, "object")
+        // The next turn would be refused from in here.
+        let nothing = objc.send_rect(self, "performSelector:withObject:afterDelay:", 0.1, 0.0, 0.0, 0.0, objc.selector("alloyTurned:"), objc.get(notice, "object"), 0)
+    }
+}
+
+/// alloyTurned: the window has filled the screen, or left it, and can do so again.
+export fn on_settled(self: u64, selector: u64, window: u64) uses ffi {
+    comptime if sys.OS == "macos" {
         objc.note(window, "alloy-turning", 0)
         fill(window)
     }
@@ -180,6 +187,7 @@ pub fn load(program: String, forgets: bool) -> Cocoa uses ffi {
         ("windowWillExitFullScreen:", "eider_cocoa__on_turning", "v@:@"),
         ("windowDidEnterFullScreen:", "eider_cocoa__on_turned", "v@:@"),
         ("windowDidExitFullScreen:", "eider_cocoa__on_turned", "v@:@"),
+        ("alloyTurned:", "eider_cocoa__on_settled", "v@:@"),
         ("windowDidFailToEnterFullScreen:", "eider_cocoa__on_not_turned", "v@:@"),
         ("windowDidFailToExitFullScreen:", "eider_cocoa__on_not_turned", "v@:@"),
         ("applicationShouldTerminate:", "eider_cocoa__on_terminate", "Q@:@"),

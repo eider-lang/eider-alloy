@@ -161,6 +161,14 @@
     await alloy.invoke('menu', 'on')
     if (desktop) {
       const act = (what) => alloy.invoke('do', what).then((did) => did.trim())
+      // An answer to a dialog, or that there is none: then it is closed, so that the rest can go on.
+      const said = async (answer) => {
+        const none = {}
+        const got = await Promise.race([answer, pause(9000).then(() => none)])
+        if (got !== none) return got
+        await act('escape-it')
+        return 'no answer'
+      }
       const field = document.body.appendChild(document.createElement('input'))
       field.value = 'typed'
       await act('open')
@@ -168,16 +176,16 @@
       const from = await act('place')
       const chosen = alloy.invoke('choose', from)
       await act('pick')
-      check(`a file is chosen: ${JSON.stringify(await chosen)}`, same(await chosen, [`${from}/one.txt`]))
+      check(`a file is chosen: ${JSON.stringify(await said(chosen))}`, same(await said(chosen), [`${from}/one.txt`]))
       const none = alloy.invoke('choose', from)
       await act('escape')
-      check('or none', same(await none, []))
+      check('or none', same(await said(none), []))
       const saved = alloy.invoke('save', from)
       await act('enter')
-      check(`a name to save under: ${JSON.stringify(await saved)}`, same(await saved, [`${from}/new.txt`]))
+      check(`a name to save under: ${JSON.stringify(await said(saved))}`, same(await said(saved), [`${from}/new.txt`]))
       const answer = alloy.invoke('ask')
       await act('enter2')
-      check('a question: Enter is the last button', (await answer) === 1)
+      check('a question: Enter is the last button', (await said(answer)) === 1)
       if (!mac) { // there Escape is for a button called Cancel
         const away = alloy.invoke('ask')
         await act('escape2')
