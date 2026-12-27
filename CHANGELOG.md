@@ -3,6 +3,7 @@
 ## Unreleased
 
 - `alloy test` says why when the app or its display does not start. It failed without a word.
+- macOS, a first version: windows, commands, files, menus, dialogs and the clipboard work on Apple Silicon and Intel (docs/macos.md).
 - Tested with Eider 0.10.10.
 
 ## 0.10.7 (2026-12-26)

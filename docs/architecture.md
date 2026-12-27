@@ -38,7 +38,7 @@ interface, the trait `Engine` of `engine.ei`: open a window, take a turn of the 
 request. `alloy.ei` knows no toolkit, an engine knows nothing of commands, and an app does not see which engine it got.
 
 What a system has to have for Alloy is an engine, its part of `host.ei` and `system.ei`, and a module like `freedesktop.ei`. Of these
-`alloy.ei` names WebKitGTK in one place, where it loads the engine. `scope.ei`, `update.ei` and `updater.ei` still call Linux by themselves.
+`alloy.ei` names an engine in one place, where it loads it. `scope.ei`, `update.ei` and `updater.ei` call the system by themselves.
 
 One program works with several. It takes one when it starts, by what is installed:
 
@@ -46,7 +46,7 @@ One program works with several. It takes one when it starts, by what is installe
 |---|---|---|
 | `webkitgtk-6.0` | Linux, GTK 4 | works; preferred |
 | `webkit2gtk-4.1` | Linux, GTK 3 | works; when 6.0 is not installed |
-| WKWebView | macOS | [#28](https://github.com/klxdev/eider-alloy/issues/28) |
+| WKWebView | macOS | first version ([macos.md](macos.md), [#28](https://github.com/klxdev/eider-alloy/issues/28)) |
 | WebView2 | Windows | [#29](https://github.com/klxdev/eider-alloy/issues/29) |
 | A pinned engine | all | [#42](https://github.com/klxdev/eider-alloy/issues/42) |
 

@@ -3,7 +3,8 @@
 Desktop apps with a web UI and a native [Eider](https://github.com/klxdev/eider-lang) core, for Linux, macOS and Windows. In the
 family of Tauri and Electron: the page runs in the system's webview, and what it may do is what your Eider code offers it.
 
-**Early: a prototype, on Linux only.** macOS and Windows first need Eider itself to run there. The
+**Early: a prototype, on Linux.** On macOS a first version runs, for those who build Eider there themselves
+([what works](docs/macos.md)). Windows first needs Eider itself to run there. The
 [open issues](https://github.com/klxdev/eider-alloy/issues) are the roadmap.
 iOS and Android are not planned before 1.0.
 

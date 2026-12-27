@@ -1,8 +1,9 @@
-# macOS is not supported yet (#28). Eider has no Mac build either, so it is built from the source of a release.
+# Eider has no Mac build yet, so it is built from the source of a release.
 name: macOS
 on:
   push:
-    branches: [macos-window]
+    branches: [main, macos-window]
+    paths: ['*.ei', eider.toml, 'tool/**', 'tests/smoke/**', 'tests/macos/**', scripts/alloy.sh, .github/workflows/macos.yml]
   workflow_dispatch:
 permissions:
   contents: read

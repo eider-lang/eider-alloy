@@ -2,7 +2,7 @@
 
 ## When not to choose Alloy
 
-- **You need macOS or Windows today.** Alloy runs on Linux only. The others run on all three.
+- **You need macOS or Windows today.** Alloy runs on Linux, and on macOS only as a [first version](macos.md). The others run on all three.
 - **You need phones.** Tauri has them; Alloy does not plan them before 1.0.
 - **The page must look the same everywhere.** Electron brings its own Chromium. Alloy, like Tauri, shows the page in the system's engine.
 - **You need a plugin that exists.** Both others have years of them. Alloy has one, an example.
