@@ -1,8 +1,9 @@
 //! alloy.clib: what the modules that call C share: text and memory, and the queue between GTK's callbacks and the app.
 //!
-//! A pointer is a u64. A callback sees its arguments only, so it puts what it was given into a queue, a GQueue that is its
-//! last argument, and the engine's `event` takes it out: four entries for each, the kind, the window and two pointers.
+//! A pointer is a u64. A callback sees its arguments only, so it puts what it was given into a queue, which
+//! its last argument gives, and the engine's `event` takes it out: four entries for each, the kind, the window and two pointers.
 
+import core.sys
 import std.bytes
 
 pub extern "c" fn memcpy(to: u64, from: List[u8]) -> u64 // a List[u8] is two parameters: where, and how much
@@ -27,7 +28,12 @@ pub extern "c" fn g_queue_push_tail(queue: u64, entry: u64)
 pub extern "c" fn g_signal_connect_data(object: u64, signal: str, call: u64, data: u64, free: u64, flags: i32) -> u64
 pub extern "c" fn g_strndup(text: List[u8]) -> u64
 pub extern "c" fn gdk_display_get_default() -> u64
-pub extern "c" fn getrandom(inout into: List[u8], flags: u32) -> i64
+extern "c" fn getentropy(inout into: List[u8]) -> i32
+extern "c" fn CFArrayCreateMutable(allocator: u64, most: usize, calls: u64) -> u64
+extern "c" fn CFArrayAppendValue(array: u64, value: u64)
+extern "c" fn CFArrayGetCount(array: u64) -> usize
+extern "c" fn CFArrayGetValueAtIndex(array: u64, i: usize) -> u64
+extern "c" fn CFArrayRemoveValueAtIndex(array: u64, i: usize)
 pub extern "c" fn getenv(name: str) -> u64
 pub extern "c" fn gtk_widget_destroy(widget: u64) // GTK 3
 pub extern "c" fn gtk_window_destroy(window: u64) // GTK 4
@@ -76,7 +82,17 @@ pub fn int(at: u64) -> i32 uses ffi {
 pub fn env(name: str) -> List[u8] uses ffi { text(unsafe { getenv(name) }) }
 
 /// The address of a function or a mark of this program, or 0.
-pub fn address(name: str) -> u64 uses ffi { unsafe { dlsym(0, name) } }
+pub fn address(name: str) -> u64 uses ffi {
+    comptime if sys.OS == "macos" { unsafe { dlsym(18446744073709551614, name) } } else { unsafe { dlsym(0, name) } } // RTLD_DEFAULT: -2 or 0
+}
+
+/// `count` bytes, at most 256, that nobody can guess. Empty when the system has none.
+pub fn random(count: usize) -> List[u8] uses ffi {
+    let mut out: List[u8] = List.new()
+    for i in 0..count { out.push(0) }
+    let failed = unsafe { getentropy(inout out) }
+    if failed != 0 { List.new() } else { out }
+}
 
 pub fn say(line: List[u8]) uses ffi {
     let mut out = line.copy()
@@ -87,12 +103,27 @@ pub fn say(line: List[u8]) uses ffi {
 /// The window that `open` has noted on an object of it.
 pub fn window_of(object: u64) -> u64 uses ffi { if object == 0 { 0 } else { unsafe { g_object_get_data(object, "alloy-window") } } }
 
-pub fn put(queue: u64, kind: u64, window: u64, first: u64, second: u64) uses ffi {
-    unsafe { g_queue_push_tail(queue, kind) }
-    unsafe { g_queue_push_tail(queue, window) }
-    unsafe { g_queue_push_tail(queue, first) }
-    unsafe { g_queue_push_tail(queue, second) }
+/// A queue of numbers, for one thread. GLib's, or on macOS an array of CoreFoundation that holds them as they are.
+pub fn queue() -> u64 uses ffi {
+    comptime if sys.OS == "macos" { unsafe { CFArrayCreateMutable(0, 0, 0) } } else { unsafe { g_queue_new() } }
 }
+
+fn add(queue: u64, n: u64) uses ffi {
+    comptime if sys.OS == "macos" { unsafe { CFArrayAppendValue(queue, n) } } else { unsafe { g_queue_push_tail(queue, n) } }
+}
+
+/// The next of the queue; 0 when it is empty.
+pub fn take(queue: u64) -> u64 uses ffi {
+    comptime if sys.OS == "macos" {
+        let left = unsafe { CFArrayGetCount(queue) }
+        if left == 0 { return 0 }
+        let out = unsafe { CFArrayGetValueAtIndex(queue, 0) }
+        unsafe { CFArrayRemoveValueAtIndex(queue, 0) }
+        out
+    } else { unsafe { g_queue_pop_head(queue) } }
+}
+
+pub fn put(queue: u64, kind: u64, window: u64, first: u64, second: u64) uses ffi { for n in List[kind, window, first, second] { add(queue, n) } }
 
 pub fn callback(name: str) -> u64 uses ffi {
     let call = address(name)

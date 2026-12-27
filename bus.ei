@@ -3,6 +3,7 @@
 //! Works once the engine is loaded. Calls wait for the answer, so make them in a task. What others send to the app comes
 //! back as events, through the engine's queue.
 
+import core.sys
 import std.bytes
 import std.utf8
 import alloy.clib
@@ -64,6 +65,7 @@ pub fn session() -> Bus uses ffi { open(2) }
 pub fn system() -> Bus uses ffi { open(1) }
 
 fn open(which: i32) -> Bus uses ffi {
+    comptime if sys.OS == "macos" { return Bus(0) }
     let at = unsafe { g_bus_get_sync(which, 0, 0) }
     if at != 0 { unsafe { g_dbus_connection_set_exit_on_close(at, 0) } }
     Bus(at)

@@ -241,7 +241,7 @@
     const program = (await part('/given/disk'))[2]
     check('a file of the disk', program > 100000)
     check('a part of it from the disk', same(await part('/given/disk', 'bytes=1-3'), [206, `bytes 1-3/${program}`, 3]))
-    check('a file of a scope', (await (await fetch('/given/held')).text()).includes('NAME='))
+    check('a file of a scope', (await (await fetch('/given/held')).text()).match(/NAME=|TZ/) !== null)
     const none = async (path) => (await fetch(path)).status
     check('paths that are not there', same([await none('/given/no'), await none('/given/missing'), await none('/given/trap'), await none('/given/out')], [404, 404, 500, 404]))
     // Refused by the host: this page stays, and its bridge with it.

@@ -267,7 +267,7 @@ fn start(l: Library, forgets: bool) -> WebKitGtk uses ffi {
         out.extend(": no display to open a window on".bytes())
         fail(out)
     }
-    let queue = unsafe { g_queue_new() }
+    let queue = clib.queue()
     for signal in List[2, 15] { let id = unsafe { g_unix_signal_add(signal, clib.callback("eider_webkitgtk__on_stop"), 0) } }
     if host.marked("alloy_dev") { let id = unsafe { g_unix_signal_add(1, clib.callback("eider_webkitgtk__on_news"), queue) } }
     // What holds the pages' storage, when that is not to outlive the app.
@@ -516,11 +516,11 @@ impl engine.Engine for WebKitGtk {
     fn event(self) -> Option[engine.Event] uses ffi {
         let quit = unsafe { g_dataset_id_get_data(g_main_context_default(), g_quark_from_string("alloy-quit")) }
         if quit != 0 { return Some(engine.Quit) }
-        let kind = unsafe { g_queue_pop_head(self.queue) }
+        let kind = clib.take(self.queue)
         if kind == 0 { return None }
-        let window = unsafe { g_queue_pop_head(self.queue) }
-        let first = unsafe { g_queue_pop_head(self.queue) }
-        let second = unsafe { g_queue_pop_head(self.queue) }
+        let window = clib.take(self.queue)
+        let first = clib.take(self.queue)
+        let second = clib.take(self.queue)
         if kind == clib.MESSAGE {
             let message = clib.text(second)
             unsafe { g_free(second) }

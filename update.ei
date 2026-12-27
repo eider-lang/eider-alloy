@@ -18,6 +18,7 @@
 //!
 //! Versions and patches are in alloy.patch. alloy.updater does the rest.
 
+import core.sys
 import std.bytes
 import std.encoding
 import std.strings
@@ -87,20 +88,24 @@ fn value(text: String) -> u64 uses ffi {
 
 /// Whether one of `keys` (32 bytes in base64) has signed `text`.
 pub fn signed(text: List[u8], sign: List[u8], keys: List[String]) -> bool uses ffi {
-    let ready = unsafe { gcry_check_version(0) }
-    let mut good = false
-    let s = value("(sig-val (eddsa (r #{encoding.hex(bytes.slice(sign, 0, 32))}#)(s #{encoding.hex(bytes.slice(sign, 32, 64))}#)))")
-    let d = value("(data (flags eddsa)(hash-algo sha512)(value #{encoding.hex(text)}#))")
-    for k in keys {
-        let raw = encoding.unbase64(k.bytes()).unwrap_or(List.new())
-        if raw.len() != 32 { continue }
-        let key = value("(public-key (ecc (curve Ed25519)(flags eddsa)(q #{encoding.hex(raw)}#)))")
-        if key != 0 && s != 0 && d != 0 && unsafe_verify(s, d, key) { good = true }
-        if key != 0 { unsafe { gcry_sexp_release(key) } }
+    comptime if sys.OS == "macos" {
+        false // not yet: nothing is accepted
+    } else {
+        let ready = unsafe { gcry_check_version(0) }
+        let mut good = false
+        let s = value("(sig-val (eddsa (r #{encoding.hex(bytes.slice(sign, 0, 32))}#)(s #{encoding.hex(bytes.slice(sign, 32, 64))}#)))")
+        let d = value("(data (flags eddsa)(hash-algo sha512)(value #{encoding.hex(text)}#))")
+        for k in keys {
+            let raw = encoding.unbase64(k.bytes()).unwrap_or(List.new())
+            if raw.len() != 32 { continue }
+            let key = value("(public-key (ecc (curve Ed25519)(flags eddsa)(q #{encoding.hex(raw)}#)))")
+            if key != 0 && s != 0 && d != 0 && unsafe_verify(s, d, key) { good = true }
+            if key != 0 { unsafe { gcry_sexp_release(key) } }
+        }
+        if s != 0 { unsafe { gcry_sexp_release(s) } }
+        if d != 0 { unsafe { gcry_sexp_release(d) } }
+        good
     }
-    if s != 0 { unsafe { gcry_sexp_release(s) } }
-    if d != 0 { unsafe { gcry_sexp_release(d) } }
-    good
 }
 
 fn unsafe_verify(s: u64, d: u64, key: u64) -> bool uses ffi { unsafe { gcry_pk_verify(s, d, key) == 0 } }

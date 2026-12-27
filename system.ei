@@ -3,6 +3,7 @@
 //! `let system = app.system()`, for the handlers to use: most of it waits for another program's answer. What a desktop does not
 //! have is an error that says so.
 
+import core.sys
 import std.bytes
 import std.utf8
 import std.serialization
@@ -10,6 +11,7 @@ import json
 import alloy.bus
 import alloy.clib
 import alloy.host
+import alloy.objc
 import alloy.variant
 
 extern "c" fn g_app_info_launch_default_for_uri(uri: u64, context: u64, error: u64) -> i32
@@ -107,10 +109,18 @@ impl System {
     }
 
     fn open_with(self, address: String) -> Result[(), String] uses ffi {
-        let uri = unsafe { g_strndup(address.bytes()) }
-        let done = unsafe { g_app_info_launch_default_for_uri(uri, 0, 0) }
-        unsafe { g_free(uri) }
-        if done == 0 { Err("no program opens {address}") } else { Ok(()) }
+        comptime if sys.OS == "macos" {
+            let pool = objc.pool()
+            let url = objc.send(objc.class("NSURL"), "URLWithString:", objc.string(address.bytes()), 0, 0, 0)
+            let done = url != 0 && objc.is(objc.get(objc.class("NSWorkspace"), "sharedWorkspace"), "openURL:", url)
+            objc.drained(pool)
+            if done { Ok(()) } else { Err("no program opens {address}") }
+        } else {
+            let uri = unsafe { g_strndup(address.bytes()) }
+            let done = unsafe { g_app_info_launch_default_for_uri(uri, 0, 0) }
+            unsafe { g_free(uri) }
+            if done == 0 { Err("no program opens {address}") } else { Ok(()) }
+        }
     }
 
     /// Opens a file in its usual program.
@@ -230,13 +240,20 @@ impl System {
     /// The app's own directories, which may not be there yet: `data` for what the user made, `config` for settings, `cache` for
     /// what can be made again, `state` for logs and the like.
     fn dirs(self) -> Dirs uses ffi {
-        let home = utf8.lossy(host.variable("HOME"))
-        let place = |name: str, usual: str| -> String {
-            let v = host.variable(name)
-            if v.len() > 0 && v[0] == 47 { return "{utf8.lossy(v)}/{self.id}" }
-            "{home}/{usual}/{self.id}"
+        comptime if sys.OS == "macos" {
+            let home = utf8.lossy(host.variable("HOME"))
+            let library = "{home}/Library"
+            let own = "{library}/Application Support/{self.id}"
+            Dirs(own, own, "{library}/Caches/{self.id}", "{own}/State")
+        } else {
+            let home = utf8.lossy(host.variable("HOME"))
+            let place = |name: str, usual: str| -> String {
+                let v = host.variable(name)
+                if v.len() > 0 && v[0] == 47 { return "{utf8.lossy(v)}/{self.id}" }
+                "{home}/{usual}/{self.id}"
+            }
+            Dirs(place("XDG_DATA_HOME", ".local/share"), place("XDG_CONFIG_HOME", ".config"), place("XDG_CACHE_HOME", ".cache"), place("XDG_STATE_HOME", ".local/state"))
         }
-        Dirs(place("XDG_DATA_HOME", ".local/share"), place("XDG_CONFIG_HOME", ".config"), place("XDG_CACHE_HOME", ".cache"), place("XDG_STATE_HOME", ".local/state"))
     }
 
     /// The settings that `save` has written; None the first time. T is a record that derives Serialize and Deserialize; a field
@@ -262,36 +279,44 @@ impl System {
 
     /// Whether the app starts when the user logs in.
     fn autostart(self, on: bool) -> Result[(), String] uses ffi {
-        let mut base = utf8.lossy(host.variable("XDG_CONFIG_HOME"))
-        if base.len() == 0 {
-            let home = utf8.lossy(host.variable("HOME"))
-            base = "{home}/.config"
+        comptime if sys.OS == "macos" {
+            Err(String.from("not on macOS yet"))
+        } else {
+            let mut base = utf8.lossy(host.variable("XDG_CONFIG_HOME"))
+            if base.len() == 0 {
+                let home = utf8.lossy(host.variable("HOME"))
+                base = "{home}/.config"
+            }
+            if !on {
+                let path = unsafe { g_strndup("{base}/autostart/{self.id}.desktop".bytes()) }
+                let gone = unsafe { unlink(path) }
+                unsafe { g_free(path) }
+                return Ok(())
+            }
+            host.put_file("{base}/autostart", "{self.id}.desktop", "[Desktop Entry]\nType=Application\nName={self.name}\nExec=\"{self.program}\"\n".bytes())
         }
-        if !on {
-            let path = unsafe { g_strndup("{base}/autostart/{self.id}.desktop".bytes()) }
-            let gone = unsafe { unlink(path) }
-            unsafe { g_free(path) }
-            return Ok(())
-        }
-        host.put_file("{base}/autostart", "{self.id}.desktop", "[Desktop Entry]\nType=Application\nName={self.name}\nExec=\"{self.program}\"\n".bytes())
     }
 
     /// Makes this the app that opens links like `notes://..`, for this user: they come to `App.on_opened`. A package
     /// does this for all users when it is installed, so this is for apps without one, and for trying it.
     fn open_links(self, scheme: str) -> Result[(), String] uses ffi {
-        let data = utf8.lossy(host.variable("XDG_DATA_HOME"))
-        let home = utf8.lossy(host.variable("HOME"))
-        let dir: String = if data.len() > 0 { "{data}/applications" } else { "{home}/.local/share/applications" }
-        host.put_file(dir, "{self.id}.desktop", "[Desktop Entry]\nType=Application\nName={self.name}\nExec=\"{self.program}\" %u\nMimeType=x-scheme-handler/{scheme};\n".bytes())?
-        let file = unsafe { g_strndup("{self.id}.desktop".bytes()) }
-        let info = unsafe { g_desktop_app_info_new(file) }
-        unsafe { g_free(file) }
-        if info == 0 { return Err("the desktop does not find {dir}/{self.id}.desktop") }
-        let kind = unsafe { g_strndup("x-scheme-handler/{scheme}".bytes()) }
-        let done = unsafe { g_app_info_set_as_default_for_type(info, kind, 0) }
-        unsafe { g_free(kind) }
-        unsafe { g_object_unref(info) }
-        if done == 0 { Err("the desktop did not take {scheme}: for this app") } else { Ok(()) }
+        comptime if sys.OS == "macos" {
+            Err(String.from("not on macOS yet"))
+        } else {
+            let data = utf8.lossy(host.variable("XDG_DATA_HOME"))
+            let home = utf8.lossy(host.variable("HOME"))
+            let dir: String = if data.len() > 0 { "{data}/applications" } else { "{home}/.local/share/applications" }
+            host.put_file(dir, "{self.id}.desktop", "[Desktop Entry]\nType=Application\nName={self.name}\nExec=\"{self.program}\" %u\nMimeType=x-scheme-handler/{scheme};\n".bytes())?
+            let file = unsafe { g_strndup("{self.id}.desktop".bytes()) }
+            let info = unsafe { g_desktop_app_info_new(file) }
+            unsafe { g_free(file) }
+            if info == 0 { return Err("the desktop does not find {dir}/{self.id}.desktop") }
+            let kind = unsafe { g_strndup("x-scheme-handler/{scheme}".bytes()) }
+            let done = unsafe { g_app_info_set_as_default_for_type(info, kind, 0) }
+            unsafe { g_free(kind) }
+            unsafe { g_object_unref(info) }
+            if done == 0 { Err("the desktop did not take {scheme}: for this app") } else { Ok(()) }
+        }
     }
 
     // ---- secrets, in the desktop's keyring
@@ -332,19 +357,35 @@ impl System {
 }
 
 fn uri_of(path: String) -> Result[String, String] uses ffi {
-    let p = unsafe { g_strndup(path.bytes()) }
-    let u = clib.taken(unsafe { g_filename_to_uri(p, 0, 0) })
-    unsafe { g_free(p) }
-    if u.len() == 0 { Err("not a whole path: {path}") } else { Ok(utf8.lossy(u)) }
+    comptime if sys.OS == "macos" {
+        if !bytes.starts_with(path.bytes(), "/".bytes()) { return Err("not a whole path: {path}") }
+        let pool = objc.pool()
+        let out = objc.text(objc.get(objc.send(objc.class("NSURL"), "fileURLWithPath:", objc.string(path.bytes()), 0, 0, 0), "absoluteString"))
+        objc.drained(pool)
+        Ok(utf8.lossy(out))
+    } else {
+        let p = unsafe { g_strndup(path.bytes()) }
+        let u = clib.taken(unsafe { g_filename_to_uri(p, 0, 0) })
+        unsafe { g_free(p) }
+        if u.len() == 0 { Err("not a whole path: {path}") } else { Ok(utf8.lossy(u)) }
+    }
 }
 
 /// The path that a `file://` address is, or what it is otherwise.
 pub fn path_of(address: String) -> String uses ffi {
-    if !bytes.starts_with(address.bytes(), "file://".bytes()) { return address }
-    let u = unsafe { g_strndup(address.bytes()) }
-    let p = clib.taken(unsafe { g_filename_from_uri(u, 0, 0) })
-    unsafe { g_free(u) }
-    if p.len() == 0 { address } else { utf8.lossy(p) }
+    comptime if sys.OS == "macos" {
+        if !bytes.starts_with(address.bytes(), "file://".bytes()) { return address }
+        let pool = objc.pool()
+        let out = objc.text(objc.get(objc.send(objc.class("NSURL"), "URLWithString:", objc.string(address.bytes()), 0, 0, 0), "path"))
+        objc.drained(pool)
+        if out.len() == 0 { address } else { utf8.lossy(out) }
+    } else {
+        if !bytes.starts_with(address.bytes(), "file://".bytes()) { return address }
+        let u = unsafe { g_strndup(address.bytes()) }
+        let p = clib.taken(unsafe { g_filename_from_uri(u, 0, 0) })
+        unsafe { g_free(u) }
+        if p.len() == 0 { address } else { utf8.lossy(p) }
+    }
 }
 
 const SECRETS: str = "org.freedesktop.secrets"

@@ -14,6 +14,7 @@
 //! build wrote (alloy.assets). Arguments and answers are Eider types that derive `Serialize`, `Deserialize` and
 //! `Typed` (alloy.types), and the page gets their TypeScript.
 
+import core.sys
 import std.atomic
 import std.bytes
 import std.serialization
@@ -21,6 +22,7 @@ import std.task
 import std.strings
 import std.utf8
 import alloy.assets
+import alloy.cocoa
 import alloy.command
 import alloy.dialog
 import alloy.engine
@@ -340,7 +342,10 @@ impl App {
         if host.marked("alloy_types") {
             host.print_last(self.api.typescript().bytes())
         }
-        let ui = webkitgtk.load(self.id, self.desk.program, self.forgets)
+        comptime if sys.OS == "macos" { self.show(cocoa.load(self.desk.program, self.forgets)) } else { self.show(webkitgtk.load(self.id, self.desk.program, self.forgets)) }
+    }
+
+    fn show[E: engine.Engine](self, ui: E) uses threads, ffi {
         if handed_over(self, ui) { host.leave() } // at once: tasks that the app has started would hold it
         self.link.ready.store(1, atomic.SeqCst)
         drive(self, ui)

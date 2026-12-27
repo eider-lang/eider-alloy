@@ -5,6 +5,7 @@
 //! `trying <starts> <version>`, or `bad <version>` for one that was taken back and is not tried again. A new version is
 //! accepted when its first page has loaded. When it has started three times without that, the fourth start brings the old one back.
 
+import core.sys
 import std.bytes
 import std.strings
 import std.utf8
@@ -85,31 +86,35 @@ pub fn up(program: String) uses ffi {
 
 /// What is at `url`, no more than `most` bytes.
 fn fetch(url: String, most: u64) -> Result[List[u8], String] uses ffi {
-    let at = unsafe { g_strndup(url.bytes()) }
-    let message = unsafe { soup_message_new("GET", at) }
-    unsafe { g_free(at) }
-    if message == 0 { return Err("{url} is no address") }
-    let session = unsafe { soup_session_new() }
-    let stream = unsafe { soup_session_send(session, message, 0, 0) }
-    let status = unsafe { soup_message_get_status(message) }
-    let mut out: List[u8] = List.new()
-    let mut why = String.from("")
-    if stream == 0 { why = "{url} cannot be reached" } else if status != 200 { why = "{url} answers {status}" }
-    while why.len() == 0 {
-        let data = unsafe { g_input_stream_read_bytes(stream, 65536, 0, 0) }
-        if data == 0 {
-            why = "{url} broke off"
-            break
+    comptime if sys.OS == "macos" {
+        Err(String.from("there are no updates on macOS yet"))
+    } else {
+        let at = unsafe { g_strndup(url.bytes()) }
+        let message = unsafe { soup_message_new("GET", at) }
+        unsafe { g_free(at) }
+        if message == 0 { return Err("{url} is no address") }
+        let session = unsafe { soup_session_new() }
+        let stream = unsafe { soup_session_send(session, message, 0, 0) }
+        let status = unsafe { soup_message_get_status(message) }
+        let mut out: List[u8] = List.new()
+        let mut why = String.from("")
+        if stream == 0 { why = "{url} cannot be reached" } else if status != 200 { why = "{url} answers {status}" }
+        while why.len() == 0 {
+            let data = unsafe { g_input_stream_read_bytes(stream, 65536, 0, 0) }
+            if data == 0 {
+                why = "{url} broke off"
+                break
+            }
+            let some = clib.unpacked(data)
+            if some.len() == 0 { break }
+            out.extend(some)
+            if out.len() as u64 > most { why = "{url} is larger than it should be" }
         }
-        let some = clib.unpacked(data)
-        if some.len() == 0 { break }
-        out.extend(some)
-        if out.len() as u64 > most { why = "{url} is larger than it should be" }
+        if stream != 0 { unsafe { g_object_unref(stream) } }
+        unsafe { g_object_unref(message) }
+        unsafe { g_object_unref(session) }
+        if why.len() > 0 { Err(why) } else { Ok(out) }
     }
-    if stream != 0 { unsafe { g_object_unref(stream) } }
-    unsafe { g_object_unref(message) }
-    unsafe { g_object_unref(session) }
-    if why.len() > 0 { Err(why) } else { Ok(out) }
 }
 
 /// Whether the program loads on this system and is this version. It answers before any code of the app runs (alloy.start).

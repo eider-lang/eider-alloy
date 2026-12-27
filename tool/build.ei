@@ -4,6 +4,7 @@
 //! thread, and a UI has to be on it. It is not linked with GTK or WebKit, and building it does not need them: it loads the engine that
 //! is installed where it runs (webkitgtk.ei).
 
+import core.sys
 import std.bytes
 import std.env
 import std.fd
@@ -106,29 +107,62 @@ fn quoted(text: String) -> String {
     out
 }
 
+/// Whether functions with this beginning are those of macOS.
+fn mac(start: str) -> bool { start == "objc_" || start == "class_" || start == "sel_" || start == "CF" }
+
 /// The engine's functions are found while the program runs. The linker has to be told that they will be there: a library with their
 /// names and nothing in them stands for them. The program then names libdl.so.2 for it, which every glibc has; `-z lazy` has
 /// each looked up at its first call. app.s is what the program knows about itself.
 fn prepare(a: App) -> Result[bool, String] uses io, fs, net {
     let from = library(a)?
-    let mut text = String.from("")
+    let mut names: List[String] = List.new()
     let table = fs.read_text("{from}/eider.toml".bytes())?
     for line in strings.lines(table) {
         if let Some(rest) = strings.strip_prefix(strings.trim(line), "\"") {
             let name = strings.trim_suffix(rest, "\",")
-            for p in List["g_", "gcry_", "gdk_", "gtk_", "webkit_", "jsc_", "soup_"] {
-                if strings.starts_with(name, p) { text.append(".globl {name}\n.type {name},%function\n{name}:\n") }
+            for p in List["g_", "gcry_", "gdk_", "gtk_", "webkit_", "jsc_", "soup_", "objc_", "class_", "sel_", "CF"] {
+                if strings.starts_with(name, p) && (sys.OS != "macos" || !mac(p)) { names.push(name) }
             }
         }
     }
+    if sys.OS == "macos" { return prepare_mac(a, names) }
+    let mut text = String.from("")
+    for name in names { text.append(".globl {name}\n.type {name},%function\n{name}:\n") }
     let wrote = fs.write_text("{a.out}/engine.s".bytes(), text)?
     let about = quoted("{a.about.id}\n{a.about.version}\n{a.about.name}")
     let wrote2 = fs.write_text("{a.out}/app.s".bytes(), ".section .rodata\n.globl alloy_about\nalloy_about:\n.asciz {about}\n.section .note.GNU-stack,\"\",%progbits\n")?
     step(List[cc().bytes(), "-shared".bytes(), "-nostdlib".bytes(), "-Wl,-soname,libdl.so.2".bytes(), "-x".bytes(), "assembler".bytes(), "engine.s".bytes(), "-o".bytes(), "engine.so".bytes()], a.out, "{a.out}/link.log")
 }
 
+/// macOS: what `prepare` and `link` are there. Its linker takes no name on trust, so the program has the names of the Linux engine in it; to call one
+/// would end it, and nothing does (alloy.host). Three of GLib's that all modules use are C's own there, in other words.
+fn prepare_mac(a: App, names: List[String]) -> Result[bool, String] uses fs {
+    let arm = sys.ARCH == "aarch64"
+    let go = if arm { "b" } else { "jmp" }
+    let one = if arm { "mov x1, #1" } else { "movl $1, %esi" }
+    let mut text = ".text\n.p2align 2\n.globl _g_free\n_g_free: {go} _free\n.globl _g_strndup\n_g_strndup: {go} _strndup\n.globl _g_malloc0\n_g_malloc0:\n{one}\n{go} _calloc\n"
+    for n in names { if n != String.from("g_free") && n != String.from("g_strndup") && n != String.from("g_malloc0") { text.append(".globl _{n}\n_{n}:\n") } }
+    text.push_str(if arm { "brk #1\n" } else { "ud2\n" })
+    let wrote = fs.write_text("{a.out}/engine.s".bytes(), text)?
+    let about = quoted("{a.about.id}\n{a.about.version}\n{a.about.name}")
+    fs.write_text("{a.out}/app.s".bytes(), ".text\n.p2align 2\n.globl _alloy_app_main\n_alloy_app_main: {go} _eider_app_main\n.section __TEXT,__const\n.globl _alloy_about\n_alloy_about:\n.asciz {about}\n")?
+    Ok(true)
+}
+
+fn link_mac(a: App, to: String, mark: str) -> Result[bool, String] uses io, fs, net {
+    let mut argv = List[cc().bytes(), "-o".bytes(), to.bytes(), "-Wl,-e,_eider_alloy__start,-u,_eider_app_main,-u,_eider_alloy__start".bytes(), "libapp.a".bytes(), "app.s".bytes(), "engine.s".bytes()]
+    for flag in strings.fields(variable("CFLAGS")) { argv.push(flag.bytes()) }
+    if mark.len() > 0 { argv.push("-Wl,-alias,_eider_app_main,_{mark}".bytes()) }
+    for f in List["AppKit", "WebKit"] {
+        argv.push("-framework".bytes())
+        argv.push(f.bytes())
+    }
+    step(argv, a.out, "{a.out}/link.log")
+}
+
 /// `mark` is a name that the program finds in itself (webkitgtk.marked).
 fn link(a: App, to: String, mark: str) -> Result[bool, String] uses io, fs, net {
+    if sys.OS == "macos" { return link_mac(a, to, mark) }
     let mut argv = List[cc().bytes(), "-pie".bytes(), "-o".bytes(), to.bytes(), "-Wl,-u,eider_app_main,-u,eider_alloy__start".bytes(), "libapp.a".bytes(), "app.s".bytes(), "engine.so".bytes()]
     for flag in strings.fields(variable("CFLAGS")) { argv.push(flag.bytes()) }
     argv.push("-Wl,--defsym=main=eider_alloy__start,--defsym=alloy_app_main=eider_app_main,-z,lazy,--export-dynamic-symbol=alloy_about".bytes())

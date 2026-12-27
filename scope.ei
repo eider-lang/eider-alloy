@@ -6,19 +6,26 @@
 //! ```
 //!
 //! Whatever the name says, nothing outside is reached: not by `..`, not by a whole path, not by a link, and not by a link
-//! that somebody puts there in between, because the kernel checks while it opens (Linux 5.6, openat2). An app that has no
+//! that somebody puts there in between, because the kernel checks while it opens (Linux 5.6, openat2; on macOS 11 O_NOFOLLOW_ANY,
+//! with which it follows no link at all, not even to a place inside). An app that has no
 //! `fs` in its functions can only use files this way, and the compiler holds it to that.
 
+import core.sys
 import std.bytes
 import std.utf8
 import alloy.assets
 import alloy.clib
+import alloy.host
 
 extern "c" fn syscall(number: i64, dir: i64, name: u64, how: u64, size: usize) -> i64
 extern "c" fn open(path: u64, flags: i32, mode: i32) -> i32
 extern "c" fn openat(dir: i32, name: u64, flags: i32, mode: i32) -> i32
 extern "c" fn close(file: i32) -> i32
 extern "c" fn read(file: i32, inout into: List[u8]) -> i64
+extern "c" fn fdopendir(file: i32) -> u64
+extern "c" fn readdir(dir: u64) -> u64
+extern "c" fn closedir(dir: u64) -> i32
+extern "c" fn mkstempsat_np(dir: i32, name: u64, end: i32) -> i32 // macOS
 extern "c" fn fsync(file: i32) -> i32
 extern "c" fn renameat(from: i32, old: u64, to: i32, new: u64) -> i32
 extern "c" fn unlinkat(dir: i32, name: u64, flags: i32) -> i32
@@ -29,6 +36,7 @@ extern "c" fn g_dir_close(dir: u64)
 
 const OPENAT2: i64 = 437
 const CLOEXEC: i32 = 524288
+const FOLDER: i32 = 65536 // O_DIRECTORY
 const NONBLOCK: i32 = 2048 // a pipe holds up nobody
 const CREATE: i32 = 193    // for writing, and it must not be there
 /// RESOLVE_BENEATH and RESOLVE_NO_MAGICLINKS.
@@ -50,22 +58,56 @@ pub fn of_file(path: String) -> (Scope, String) {
 
 pub fn close_it(file: i32) uses ffi { let done = unsafe { close(file) } }
 
+fn cloexec() -> i32 { comptime if sys.OS == "macos" { 16777216 } else { CLOEXEC } }
+
+/// Makes and opens a file for this user alone. On macOS the system fills in the X of its name.
+fn new_file(dir: i32, name: u64) -> i32 uses ffi {
+    comptime if sys.OS == "macos" { unsafe { mkstempsat_np(dir, name, 0) } } else { unsafe { openat(dir, name, CREATE + CLOEXEC, 384) } }
+}
+
+/// macOS: the names in an open directory, which this closes. An entry is a struct with the name at 21.
+fn listed(dir: i32) -> Result[List[String], String] uses ffi {
+    let all = unsafe { fdopendir(dir) }
+    if all == 0 {
+        close_it(dir)
+        return Err(String.from("cannot list it"))
+    }
+    let mut out: List[String] = List.new()
+    while true {
+        let one = unsafe { readdir(all) }
+        if one == 0 { break }
+        let name = utf8.lossy(clib.text(one + 21))
+        if name != String.from(".") && name != String.from("..") { out.push(name) }
+    }
+    let done = unsafe { closedir(all) }
+    Ok(out)
+}
+
 impl Scope {
     /// Makes the root and what is above it, for this user alone, if it is not there.
     fn create(self) -> Result[(), String] uses ffi {
-        let at = unsafe { g_strndup(self.root.bytes()) }
-        let made = unsafe { g_mkdir_with_parents(at, 448) }
-        unsafe { g_free(at) }
-        if made == 0 { Ok(()) } else { Err("cannot make {self.root}") }
+        if host.folder(self.root) { Ok(()) } else { Err("cannot make {self.root}") }
     }
 
     /// Opens `name` below the root: 0 for reading.
     fn open(self, name: String, flags: i32) -> Result[i32, String] uses ffi {
         let refused: Result[i32, String] = Err("cannot open {name}")
         let at = unsafe { g_strndup(self.root.bytes()) }
-        let root = unsafe { open(at, CLOEXEC, 0) }
+        let root = unsafe { open(at, cloexec(), 0) }
         unsafe { g_free(at) }
         if root < 0 { return refused }
+        comptime if sys.OS == "macos" {
+            let n = name.bytes()
+            let mut leaves = n.len() > 0 && n[0] == 47
+            for part in bytes.split(n, 47) { if part == "..".bytes() { leaves = true } }
+            let text = unsafe { g_strndup(if n.len() == 0 { ".".bytes() } else { n }) }
+            // O_NOFOLLOW_ANY, O_CLOEXEC and O_NONBLOCK, and what macOS has for O_DIRECTORY.
+            let how = if flags == FOLDER { 553648132 + 1048576 } else { 553648132 }
+            let file = if leaves { 0 - 1 } else { unsafe { openat(root, text, how, 0) } }
+            unsafe { g_free(text) }
+            close_it(root)
+            return if file < 0 { refused } else { Ok(file) }
+        }
         let all = flags + CLOEXEC + NONBLOCK
         let mut how: List[u8] = List.new()
         let mut rest = all as u64
@@ -99,7 +141,7 @@ impl Scope {
             Some(i) => bytes.slice(n, 0, if i == 0 { 1 } else { i })
             None => List.new()
         }
-        Ok((self.open(utf8.lossy(before), 65536)?, last)) // O_DIRECTORY
+        Ok((self.open(utf8.lossy(before), FOLDER)?, last))
     }
 
     fn read(self, name: String) -> Result[List[u8], String] uses ffi {
@@ -124,13 +166,11 @@ impl Scope {
     fn write(self, name: String, data: List[u8]) -> Result[(), String] uses ffi {
         let failed: Result[(), String] = Err("cannot write {name}")
         let (dir, last) = self.parent(name)?
-        let mut some: List[u8] = List[0 as u8, 0, 0, 0, 0, 0, 0, 0]
-        let got = unsafe { getrandom(inout some, 0) }
         let mut fresh = ".alloy-".bytes()
-        for b in some { fresh.push(97 + b % 26) }
+        comptime if sys.OS == "macos" { fresh.extend("XXXXXXXX".bytes()) } else { for b in clib.random(8) { fresh.push(97 + b % 26) } }
         let new = unsafe { g_strndup(fresh) }
         let old = unsafe { g_strndup(last) }
-        let file = unsafe { openat(dir, new, CREATE + CLOEXEC, 384) }
+        let file = new_file(dir, new)
         let mut ok = file >= 0
         let mut from: usize = 0
         while ok && from < data.len() {
@@ -173,7 +213,8 @@ impl Scope {
 
     /// The names in a directory, in no order. "" is the root.
     fn list(self, name: String) -> Result[List[String], String] uses ffi {
-        let dir = self.open(name, 65536)?
+        let dir = self.open(name, FOLDER)?
+        comptime if sys.OS == "macos" { return listed(dir) }
         let at = unsafe { g_strndup("/proc/self/fd/{dir}".bytes()) }
         let all = unsafe { g_dir_open(at, 0, 0) }
         unsafe { g_free(at) }

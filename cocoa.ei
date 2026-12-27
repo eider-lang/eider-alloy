@@ -1,0 +1,396 @@
+//! alloy.cocoa: WKWebView in a window of AppKit as an engine (alloy.engine), on macOS 11 and later. Early (#28): a window with its page,
+//! commands, files and the clipboard. Not yet: menus, dialogs, dropped files.
+//!
+//! AppKit and WebKit call the `export fn`s below on the main thread, as the methods of one object. As on Linux they only put what they were
+//! given into the queue (alloy.clib), and `event` takes it out. The queue is also filled while AppKit waits for the user, so each of them
+//! wakes `turn`.
+
+import core.sys
+import std.bytes
+import std.utf8
+import alloy.assets
+import alloy.clib
+import alloy.dialog
+import alloy.engine
+import alloy.host
+import alloy.menu
+import alloy.objc
+import alloy.scope
+
+extern "c" fn _Block_copy(block: u64) -> u64
+extern "c" fn _Block_release(block: u64)
+
+/// What the methods need, kept beside this class.
+fn shared(name: str) -> u64 uses ffi { objc.noted(objc.class("NSObject"), name) }
+fn share(name: str, value: u64) uses ffi { objc.note(objc.class("NSObject"), name, value) }
+
+fn put(kind: u64, window: u64, first: u64, second: u64) uses ffi {
+    clib.put(shared("alloy-queue"), kind, window, first, second)
+    host.wake()
+}
+
+// ---- called by AppKit and WebKit
+
+/// userContentController:didReceiveScriptMessage:replyHandler:
+export fn on_message(self: u64, selector: u64, controller: u64, message: u64, reply: u64) uses ffi {
+    comptime if sys.OS == "macos" {
+        put(clib.MESSAGE, objc.get(objc.get(message, "webView"), "window"), unsafe { _Block_copy(reply) }, unsafe { g_strndup(objc.text(objc.get(message, "body"))) })
+    }
+}
+
+/// webView:startURLSchemeTask:
+export fn on_request(self: u64, selector: u64, view: u64, task: u64) uses ffi {
+    comptime if sys.OS == "macos" {
+        objc.tell(shared("alloy-tasks"), "addObject:", task)
+        put(clib.FILE, objc.get(view, "window"), objc.get(task, "retain"), objc.get(objc.get(objc.get(task, "request"), "HTTPBody"), "retain"))
+    }
+}
+
+/// webView:stopURLSchemeTask: an answer to it would now end the program.
+export fn on_stop(self: u64, selector: u64, view: u64, task: u64) uses ffi {
+    comptime if sys.OS == "macos" { objc.tell(shared("alloy-tasks"), "removeObject:", task) }
+}
+
+/// windowShouldClose: The window stays: the app closes it.
+export fn on_close(self: u64, selector: u64, window: u64) -> i32 uses ffi {
+    comptime if sys.OS == "macos" { put(clib.CLOSING, window, 0, 0) }
+    0
+}
+
+/// webViewWebContentProcessDidTerminate:
+export fn on_broken(self: u64, selector: u64, view: u64) uses ffi {
+    comptime if sys.OS == "macos" { put(clib.BROKEN, objc.get(view, "window"), 0, 0) }
+}
+
+/// webView:decidePolicyForNavigationAction:decisionHandler: The page and its frames stay on the app's own page: anything else would get the
+/// bridge too.
+export fn on_policy(self: u64, selector: u64, view: u64, action: u64, decide: u64) uses ffi {
+    comptime if sys.OS == "macos" {
+        let to = objc.text(objc.get(objc.get(objc.get(action, "request"), "URL"), "absoluteString"))
+        let ours = objc.get(action, "targetFrame") != 0 && bytes.starts_with(to, clib.text(shared("alloy-origin")))
+        objc.call_number(decide, if ours { 1 } else { 0 })
+    }
+}
+
+/// applicationShouldTerminate: The app ends in order, by itself.
+export fn on_terminate(self: u64, selector: u64, app: u64) -> i32 uses ffi {
+    comptime if sys.OS == "macos" { host.quit() }
+    0
+}
+
+/// canBecomeKeyWindow: a window without a title bar takes no keys otherwise.
+export fn on_key(self: u64, selector: u64) -> i32 { 1 }
+
+// ---- the engine
+
+pub type Cocoa = { app: u64, queue: u64, object: u64, forgets: bool }
+
+pub fn load(program: String, forgets: bool) -> Cocoa uses ffi {
+    let pool = objc.pool()
+    host.mark("alloy-program", unsafe { g_strndup(program.bytes()) })
+    let queue = clib.queue()
+    share("alloy-queue", queue)
+    share("alloy-tasks", objc.new("NSMutableSet"))
+    let kind = objc.define("AlloyObject", "NSObject", List[
+        ("userContentController:didReceiveScriptMessage:replyHandler:", "eider_cocoa__on_message", "v@:@@@?"),
+        ("webView:startURLSchemeTask:", "eider_cocoa__on_request", "v@:@@"),
+        ("webView:stopURLSchemeTask:", "eider_cocoa__on_stop", "v@:@@"),
+        ("windowShouldClose:", "eider_cocoa__on_close", "c@:@"),
+        ("webViewWebContentProcessDidTerminate:", "eider_cocoa__on_broken", "v@:@"),
+        ("webView:decidePolicyForNavigationAction:decisionHandler:", "eider_cocoa__on_policy", "v@:@@@?"),
+        ("applicationShouldTerminate:", "eider_cocoa__on_terminate", "Q@:@"),
+    ])
+    let window = objc.define("AlloyWindow", "NSWindow", List[("canBecomeKeyWindow", "eider_cocoa__on_key", "c@:"), ("canBecomeMainWindow", "eider_cocoa__on_key", "c@:")])
+    let object = objc.get(objc.get(kind, "alloc"), "init")
+    let app = objc.get(objc.class("NSApplication"), "sharedApplication")
+    objc.tell(app, "setActivationPolicy:", 0) // in the Dock, with a menu bar
+    objc.tell(app, "setDelegate:", object)
+    objc.tell(app, "finishLaunching", 0)
+    objc.drained(pool)
+    Cocoa(app, queue, object, forgets)
+}
+
+fn view_of(window: u64) -> u64 uses ffi { objc.get(window, "contentView") }
+
+/// The names of a media type for the clipboard.
+fn pasteboard(kind: String) -> u64 uses ffi {
+    let k = kind.bytes()
+    let name = if bytes.starts_with(k, "text/plain".bytes()) { "public.utf8-plain-text".bytes() } else if k == "text/html".bytes() { "public.html".bytes() } else if k == "image/png".bytes() { "public.png".bytes() } else { k }
+    objc.string(name)
+}
+
+impl engine.Engine for Cocoa {
+    fn open(self, options: engine.Options, parent: u64, url: List[u8], bridge: List[u8]) -> u64 uses ffi {
+        let pool = objc.pool()
+        let config = objc.new("WKWebViewConfiguration")
+        let scripts = objc.get(config, "userContentController")
+        if self.forgets { objc.tell(config, "setWebsiteDataStore:", objc.get(objc.class("WKWebsiteDataStore"), "nonPersistentDataStore")) }
+        let a = objc.send(config, "setURLSchemeHandler:forURLScheme:", self.object, objc.string("alloy".bytes()), 0, 0)
+        let b = objc.send(scripts, "addScriptMessageHandlerWithReply:contentWorld:name:", self.object, objc.get(objc.class("WKContentWorld"), "pageWorld"), objc.string("alloy".bytes()), 0)
+        // At the start of the document, in the top frame.
+        let early = objc.send(objc.get(objc.class("WKUserScript"), "alloc"), "initWithSource:injectionTime:forMainFrameOnly:", objc.string(bridge), 0, 1, 0)
+        objc.tell(scripts, "addUserScript:", early)
+        objc.tell(early, "release", 0)
+        share("alloy-origin", unsafe { g_strndup(engine.origin(url)) }) // the same for all windows
+
+        // Titled, closable, can be minimized, resizable.
+        let mut style: u64 = 0
+        if options.frame { style = 7 }
+        if options.resizable { style = style + 8 }
+        let (w, h) = (options.width as f64, options.height as f64)
+        let window = objc.send_rect(objc.get(objc.class("AlloyWindow"), "alloc"), "initWithContentRect:styleMask:backing:defer:", 0.0, 0.0, w, h, style, 2, 0)
+        objc.tell(window, "setReleasedWhenClosed:", 0)
+        let view = objc.send_rect(objc.get(objc.class("WKWebView"), "alloc"), "initWithFrame:configuration:", 0.0, 0.0, w, h, config, 0, 0)
+        objc.tell(config, "release", 0)
+        objc.tell(view, "setNavigationDelegate:", self.object)
+        if host.marked("alloy_dev") && objc.is(view, "respondsToSelector:", objc.selector("setInspectable:")) { objc.tell(view, "setInspectable:", 1) } // macOS 13.3
+        objc.tell(window, "setContentView:", view)
+        objc.tell(view, "release", 0) // the window has it
+        objc.tell(window, "setDelegate:", self.object)
+        objc.tell(window, "makeFirstResponder:", view)
+        if options.min_width > 0 || options.min_height > 0 { objc.send_pair(window, "setContentMinSize:", options.min_width as f64, options.min_height as f64) }
+        objc.tell(window, "center", 0)
+        objc.note(window, "alloy-parent", parent)
+        self.change(window, engine.Title(options.title))
+        if options.maximized { self.change(window, engine.Maximized(true)) }
+        if options.fullscreen { self.change(window, engine.Fullscreen(true)) }
+        let address = objc.send(objc.class("NSURL"), "URLWithString:", objc.string(url), 0, 0, 0)
+        objc.tell(view, "loadRequest:", objc.send(objc.class("NSURLRequest"), "requestWithURL:", address, 0, 0, 0))
+        objc.drained(pool)
+        window
+    }
+
+    fn change(self, window: u64, change: engine.Change) uses ffi {
+        let pool = objc.pool()
+        match change {
+            engine.Title(t) => { objc.tell(window, "setTitle:", objc.string(t.bytes())) }
+            engine.Size(w, h) => { objc.send_pair(window, "setContentSize:", w as f64, h as f64) }
+            engine.Maximized(on) => { if objc.is(window, "isZoomed", 0) != on { objc.tell(window, "zoom:", 0) } }
+            engine.Fullscreen(on) => { if full(window) != on { objc.tell(window, "toggleFullScreen:", 0) } }
+            engine.Minimize => { objc.tell(window, "miniaturize:", 0) }
+            engine.Visible(on) => {
+                if on {
+                    let parent = objc.noted(window, "alloy-parent")
+                    if parent != 0 { let above = objc.send(parent, "addChildWindow:ordered:", window, 1, 0, 0) }
+                    self.change(window, engine.Focus)
+                } else { objc.tell(window, "orderOut:", 0) }
+            }
+            engine.Focus => {
+                objc.tell(self.app, "activateIgnoringOtherApps:", 1)
+                objc.tell(window, "makeKeyAndOrderFront:", 0)
+            }
+            engine.Edit(what) => {
+                let action = if what == "Undo" { "undo:" } else if what == "Redo" { "redo:" } else if what == "Cut" { "cut:" } else if what == "Copy" { "copy:" } else if what == "Paste" { "paste:" } else { "selectAll:" }
+                let done = objc.send(self.app, "sendAction:to:from:", objc.selector(action), 0, 0, 0)
+            }
+            // The edges need nothing: AppKit has them itself, on a window without a frame too.
+            engine.Drag(edge, button, x, y, a, b) => { if edge < 0 { objc.tell(window, "performWindowDragWithEvent:", objc.get(self.app, "currentEvent")) } }
+        }
+        objc.drained(pool)
+    }
+
+    fn state(self, window: u64) -> engine.State uses ffi {
+        let pool = objc.pool()
+        let size = objc.numbers(objc.send(view_of(window), "valueForKey:", objc.string("frame".bytes()), 0, 0, 0), 4)
+        let out = engine.State(size[2], size[3], objc.is(window, "isZoomed", 0), full(window), objc.is(window, "isVisible", 0), objc.is(window, "isKeyWindow", 0))
+        objc.drained(pool)
+        out
+    }
+
+    fn displays(self) -> List[engine.Display] uses ffi {
+        let pool = objc.pool()
+        let all = objc.get(objc.class("NSScreen"), "screens")
+        let mut out: List[engine.Display] = List.new()
+        let mut top = 0 // AppKit counts from the bottom of the first screen
+        for i in 0..objc.get(all, "count") {
+            let one = objc.send(all, "objectAtIndex:", i, 0, 0, 0)
+            let at = objc.numbers(objc.send(one, "valueForKey:", objc.string("frame".bytes()), 0, 0, 0), 4)
+            if i == 0 { top = at[3] }
+            let scale = objc.get(objc.send(one, "valueForKey:", objc.string("backingScaleFactor".bytes()), 0, 0, 0), "integerValue")
+            out.push(engine.Display(utf8.lossy(objc.text(objc.get(one, "localizedName"))), at[0], top - at[1] - at[3], at[2], at[3], scale as i32))
+        }
+        objc.drained(pool)
+        out
+    }
+
+    fn set_menu(self, window: u64, items: List[menu.Item]) {}
+    fn mark(self, window: u64, id: String, enabled: Option[bool], checked: Option[bool]) {}
+    fn popup(self, window: u64, items: List[menu.Item]) {}
+
+    /// Not there yet: as if the user had closed it at once.
+    fn ask(self, window: u64, token: u64, what: dialog.Request) uses ffi {
+        host.complain(String.from("alloy: there are no dialogs on macOS yet"))
+        put(clib.CHOSE, token, 0, 0)
+    }
+
+    fn read_clip(self, token: u64, kind: String) uses ffi {
+        let pool = objc.pool()
+        let found = objc.send(objc.get(objc.class("NSPasteboard"), "generalPasteboard"), "dataForType:", pasteboard(kind), 0, 0, 0)
+        put(clib.CLIP, token, objc.get(found, "retain"), 0)
+        objc.drained(pool)
+    }
+
+    fn write_clip(self, parts: List[(String, List[u8])]) uses ffi {
+        let pool = objc.pool()
+        let board = objc.get(objc.class("NSPasteboard"), "generalPasteboard")
+        objc.tell(board, "clearContents", 0)
+        for (kind, data) in parts { let done = objc.send(board, "setData:forType:", objc.data(data), pasteboard(kind), 0, 0) }
+        objc.drained(pool)
+    }
+
+    fn reload(self, window: u64, safe: bool) uses ffi { objc.tell(view_of(window), "reload", 0) }
+
+    fn evaluate(self, window: u64, script: List[u8]) uses ffi {
+        let pool = objc.pool()
+        let nothing = objc.send(view_of(window), "evaluateJavaScript:completionHandler:", objc.string(script), 0, 0, 0)
+        objc.drained(pool)
+    }
+
+    fn dark(self, on: bool) uses ffi {
+        let pool = objc.pool()
+        let name = objc.string(if on { "NSAppearanceNameDarkAqua".bytes() } else { "NSAppearanceNameAqua".bytes() })
+        objc.tell(self.app, "setAppearance:", objc.send(objc.class("NSAppearance"), "appearanceNamed:", name, 0, 0, 0))
+        objc.drained(pool)
+    }
+
+    fn close(self, window: u64) uses ffi {
+        let pool = objc.pool()
+        let view = view_of(window)
+        objc.tell(view, "stopLoading", 0)
+        objc.tell(view, "setNavigationDelegate:", 0)
+        objc.tell(window, "setDelegate:", 0)
+        objc.tell(window, "setContentView:", 0) // with it goes the page
+        objc.tell(window, "close", 0)
+        objc.tell(window, "release", 0)
+        objc.drained(pool)
+    }
+
+    fn outside(self) -> u64 { self.queue }
+
+    fn turn(self) uses ffi {
+        let pool = objc.pool()
+        let forever = objc.get(objc.class("NSDate"), "distantFuture")
+        let every: u64 = 18446744073709551615
+        let event = objc.send(self.app, "nextEventMatchingMask:untilDate:inMode:dequeue:", every, forever, objc.string("kCFRunLoopDefaultMode".bytes()), 1)
+        if event != 0 { objc.tell(self.app, "sendEvent:", event) }
+        objc.drained(pool)
+    }
+
+    fn event(self) -> Option[engine.Event] uses ffi {
+        if host.quitting() { return Some(engine.Quit) }
+        let kind = clib.take(self.queue)
+        if kind == 0 { return None }
+        let window = clib.take(self.queue)
+        let first = clib.take(self.queue)
+        let second = clib.take(self.queue)
+        if kind == clib.MESSAGE { return Some(engine.Message(window, first, clib.taken(second))) }
+        if kind == clib.FILE {
+            let pool = objc.pool()
+            let request = objc.get(first, "request")
+            let mut path = objc.text(objc.get(objc.get(request, "URL"), "absoluteString"))
+            let origin = engine.origin(path)
+            path = bytes.slice(path, origin.len() - 1, path.len())
+            for end in List[35 as u8, 63] { if let Some(i) = bytes.find_byte(path, end, 0) { path = bytes.slice(path, 0, i) } } // # and ?
+            let range = objc.text(objc.send(request, "valueForHTTPHeaderField:", objc.string("Range".bytes()), 0, 0, 0))
+            objc.drained(pool)
+            return Some(engine.Request(window, first, path, second, range))
+        }
+        if kind == clib.CHOSE { return Some(engine.Answered(window, dialog.Answer(0 - 1, List.new()))) }
+        if kind == clib.CLIP {
+            if first == 0 { return Some(engine.Clip(window, None)) }
+            let out = objc.contents(first)
+            objc.tell(first, "release", 0)
+            return Some(engine.Clip(window, Some(out)))
+        }
+        if kind == clib.BROKEN { return Some(engine.Broken(window)) }
+        Some(engine.Closing(window))
+    }
+
+    fn answer(self, message: u64, answer: Result[List[u8], List[u8]]) uses ffi {
+        let pool = objc.pool()
+        match answer {
+            Ok(b) => { objc.call_with(message, objc.string(b)) }
+            Err(why) => { objc.call_failed(message, objc.string(why)) }
+        }
+        unsafe { _Block_release(message) }
+        objc.drained(pool)
+    }
+
+    fn serve(self, request: u64, status: i32, kind: str, headers: List[(str, List[u8])], body: List[u8]) uses ffi {
+        let pool = objc.pool()
+        serve_data(request, status, kind, headers, objc.data(body))
+        objc.drained(pool)
+    }
+
+    fn serve_file(self, request: u64, what: assets.Answer, headers: List[(str, List[u8])], range: List[u8]) uses ffi {
+        let mut path: List[u8] = List.new()
+        let mut name = String.from("")
+        let mut held: i32 = 0 - 1
+        match what {
+            assets.Disk(at) => {
+                path = at.bytes()
+                name = at
+            }
+            assets.Held(file, called) => {
+                path = "/dev/fd/{file}".bytes()
+                name = called
+                held = file
+            }
+            assets.Bytes(kind, body) => {}
+        }
+        let pool = objc.pool()
+        // 1: mapped, not read, where that is safe.
+        let all = if path.len() == 0 { 0 as u64 } else { objc.send(objc.class("NSData"), "dataWithContentsOfFile:options:error:", objc.string(path), 1, 0, 0) }
+        if held >= 0 { scope.close_it(held) }
+        if all == 0 { serve_data(request, 404, "text/plain; charset=utf-8", headers, objc.data("not found".bytes())) } else {
+            let size = objc.get(all, "length")
+            let kind = assets.content_type(name.bytes())
+            let mut head = headers.copy()
+            head.push(("Accept-Ranges", "bytes".bytes()))
+            match assets.range(range, size) {
+                assets.Whole => { serve_data(request, 200, kind, head, all) }
+                assets.Beyond => {
+                    head.push(("Content-Range", "bytes */{size}".bytes()))
+                    serve_data(request, 416, kind, head, objc.data(List.new()))
+                }
+                assets.Part(start, end) => {
+                    let last = end - 1
+                    head.push(("Content-Range", "bytes {start}-{last}/{size}".bytes()))
+                    serve_data(request, 206, kind, head, objc.send(all, "subdataWithRange:", start, end - start, 0, 0))
+                }
+            }
+        }
+        objc.drained(pool)
+    }
+
+    fn read(self, body: u64) -> List[u8] uses ffi {
+        if body == 0 { return List.new() }
+        let out = objc.contents(body)
+        objc.tell(body, "release", 0)
+        out
+    }
+
+    fn now(self) -> i64 uses ffi { host.now() }
+}
+
+fn full(window: u64) -> bool uses ffi { objc.get(window, "styleMask") / 16384 % 2 == 1 }
+
+fn serve_data(task: u64, status: i32, kind: str, headers: List[(str, List[u8])], data: u64) uses ffi {
+    let tasks = shared("alloy-tasks")
+    if objc.is(tasks, "containsObject:", task) { // else the page has given up on it
+        objc.tell(tasks, "removeObject:", task)
+        let head = objc.lent(objc.new("NSMutableDictionary"))
+        let set = |name: str, value: List[u8]| -> () { let nothing = objc.send(head, "setObject:forKey:", objc.string(value), objc.string(name.bytes()), 0, 0) }
+        for (name, value) in headers { set(name, value) }
+        set("Content-Type", kind.bytes())
+        let size = objc.get(data, "length")
+        set("Content-Length", "{size}".bytes())
+        let url = objc.get(objc.get(task, "request"), "URL")
+        let response = objc.send(objc.get(objc.class("NSHTTPURLResponse"), "alloc"), "initWithURL:statusCode:HTTPVersion:headerFields:", url, status as u64, objc.string("HTTP/1.1".bytes()), head)
+        objc.tell(task, "didReceiveResponse:", response)
+        objc.tell(task, "didReceiveData:", data)
+        objc.tell(task, "didFinish", 0)
+        objc.tell(response, "release", 0)
+    }
+    objc.tell(task, "release", 0)
+}

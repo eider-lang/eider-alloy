@@ -33,3 +33,5 @@ jobs:
         run: target/eider-lang/scripts/ei --version
       - name: A window and its page, from Eider alone
         run: sh tests/macos/window.sh
+      - name: The smoke test's app, built by alloy
+        run: sh tests/macos/smoke.sh

@@ -1,11 +1,13 @@
 //! alloy.host: the process, and what the app's core needs of the system before there is a window: files, time, its own program.
 //! With alloy.freedesktop and the engine it is what a system has to have for Alloy (#28).
 //!
-//! On Linux it is GLib, which `begin` loads and every engine there needs.
+//! On Linux it is GLib, which `begin` loads and every engine there needs; on macOS Foundation, and what C has there.
 
+import core.sys
 import std.bytes
 import std.utf8
 import alloy.clib
+import alloy.objc
 
 extern "c" fn _exit(code: i32)
 extern "c" fn execv(path: u64, words: u64) -> i32
@@ -20,6 +22,14 @@ extern "c" fn g_file_set_contents(path: u64, text: List[u8], error: u64) -> i32
 extern "c" fn g_main_context_wakeup(context: u64)
 extern "c" fn getpid() -> i32
 extern "c" fn readlink(path: str, inout to: List[u8]) -> i64
+extern "c" fn _NSGetArgc() -> u64
+extern "c" fn _NSGetArgv() -> u64
+extern "c" fn clock_gettime_nsec_np(clock: i32) -> u64
+extern "c" fn gmtime(seconds: u64) -> u64
+extern "c" fn proc_pidpath(process: i32, inout path: List[u8]) -> i32 // macOS
+extern "c" fn realpath(path: u64, into: u64) -> u64
+extern "c" fn strftime(inout into: List[u8], format: str, time: u64) -> usize
+extern "c" fn time(into: u64) -> i64
 pub extern "c" fn dlopen(name: str, flags: i32) -> u64
 pub extern "c" fn g_dataset_id_get_data(at: u64, key: u32) -> u64
 pub extern "c" fn g_file_test(path: u64, what: i32) -> i32
@@ -40,17 +50,15 @@ pub fn about() -> List[String] uses ffi {
 }
 
 /// Microseconds since some start.
-pub fn now() -> i64 uses ffi { unsafe { g_get_monotonic_time() } }
+pub fn now() -> i64 uses ffi { comptime if sys.OS == "macos" { unsafe { (clock_gettime_nsec_np(8) / 1000) as i64 } } else { unsafe { g_get_monotonic_time() } } }
 
 /// A variable of the environment, empty without one.
 pub fn variable(name: str) -> List[u8] uses ffi { clib.env(name) }
 
 /// Text that nobody can guess.
 pub fn secret() -> List[u8] uses ffi {
-    let mut raw: List[u8] = List.new()
-    for i in 0..16 { raw.push(0) }
-    let got = unsafe { getrandom(inout raw, 0) }
-    if got != 16 { complain(String.from("alloy: the system gives no random numbers"))
+    let raw = clib.random(16)
+    if raw.len() != 16 { complain(String.from("alloy: the system gives no random numbers"))
         unsafe { _exit(1) } }
     bytes.hex(raw)
 }
@@ -89,20 +97,55 @@ pub fn leave() uses ffi {
 /// Before everything else. The program's file, as it was when it started; and GLib, so that the app can use `alloy.system`
 /// before its engine is loaded. Without GLib there is no engine either, and `load` says so.
 pub fn begin() -> String uses ffi {
-    let library = unsafe { dlopen("libgio-2.0.so.0", 257) }
+    comptime if sys.OS == "macos" {
+        program(pid())
+    } else {
+        let library = unsafe { dlopen("libgio-2.0.so.0", 257) }
+        let mut path: List[u8] = List.new()
+        for i in 0..4096 { path.push(0) }
+        let size = unsafe { readlink("/proc/self/exe", inout path) }
+        utf8.lossy(bytes.slice(path, 0, if size > 0 { size as usize } else { 0 }))
+    }
+}
+
+/// macOS: the program that a process runs, empty when there is none of this number.
+fn program(process: i32) -> String uses ffi {
     let mut path: List[u8] = List.new()
     for i in 0..4096 { path.push(0) }
-    let size = unsafe { readlink("/proc/self/exe", inout path) }
+    let size = unsafe { proc_pidpath(process, inout path) }
     utf8.lossy(bytes.slice(path, 0, if size > 0 { size as usize } else { 0 }))
+}
+
+/// Makes a directory and those above it, for this user alone. Whether it is there now.
+pub fn folder(path: String) -> bool uses ffi {
+    comptime if sys.OS == "macos" {
+        let pool = objc.pool()
+        let made = objc.send(objc.get(objc.class("NSFileManager"), "defaultManager"), "createDirectoryAtPath:withIntermediateDirectories:attributes:error:", objc.string(path.bytes()), 1, 0, 0) % 256
+        objc.drained(pool)
+        made != 0
+    } else {
+        let at = unsafe { g_strndup(path.bytes()) }
+        let made = unsafe { g_mkdir_with_parents(at, 448) }
+        unsafe { g_free(at) }
+        made == 0
+    }
 }
 
 /// What the program was started with, after its own name.
 pub fn words() -> List[String] uses ffi {
-    let mut out: List[String] = List.new()
-    for w in bytes.split(file(String.from("/proc/self/cmdline")), 0) { out.push(utf8.lossy(w)) }
-    if out.len() > 0 { out.remove(0) }
-    if out.len() > 0 { let end = out.pop() } // after the last zero
-    out
+    comptime if sys.OS == "macos" {
+        let count = clib.int(unsafe { _NSGetArgc() })
+        let all = clib.pointer(unsafe { _NSGetArgv() }, 0)
+        let mut out: List[String] = List.new()
+        for i in 1..count { out.push(utf8.lossy(clib.text(clib.pointer(all, i as u64)))) }
+        out
+    } else {
+        let mut out: List[String] = List.new()
+        for w in bytes.split(file(String.from("/proc/self/cmdline")), 0) { out.push(utf8.lossy(w)) }
+        if out.len() > 0 { out.remove(0) }
+        if out.len() > 0 { let end = out.pop() } // after the last zero
+        out
+    }
 }
 
 /// The same for a program in another directory: a file that is there gets its whole path.
@@ -110,16 +153,21 @@ pub fn whole(word: String) -> String uses ffi {
     let b = word.bytes()
     if b.len() == 0 || b[0] == 45 { return word }
     let at = unsafe { g_strndup(b) }
-    let there = unsafe { g_file_test(at, 16) }
     let mut out = word.copy()
-    if there != 0 { out = utf8.lossy(clib.taken(unsafe { g_canonicalize_filename(at, 0) })) }
+    comptime if sys.OS == "macos" {
+        let full = clib.taken(unsafe { realpath(at, 0) })
+        if full.len() > 0 { out = utf8.lossy(full) }
+    } else {
+        let there = unsafe { g_file_test(at, 16) }
+        if there != 0 { out = utf8.lossy(clib.taken(unsafe { g_canonicalize_filename(at, 0) })) }
+    }
     unsafe { g_free(at) }
     out
 }
 
-/// Eider has no globals: what the process knows about itself is kept beside GLib's own.
-pub fn mark(name: str, value: u64) uses ffi { unsafe { g_dataset_id_set_data_full(g_main_context_default(), g_quark_from_string(name), value, 0) } }
-fn marked_as(name: str) -> u64 uses ffi { unsafe { g_dataset_id_get_data(g_main_context_default(), g_quark_from_string(name)) } }
+/// Eider has no globals: what the process knows about itself is kept beside GLib's own, or beside a class.
+pub fn mark(name: str, value: u64) uses ffi { comptime if sys.OS == "macos" { objc.note(objc.class("NSObject"), name, value) } else { unsafe { g_dataset_id_set_data_full(g_main_context_default(), g_quark_from_string(name), value, 0) } } }
+fn marked_as(name: str) -> u64 uses ffi { comptime if sys.OS == "macos" { objc.noted(objc.class("NSObject"), name) } else { unsafe { g_dataset_id_get_data(g_main_context_default(), g_quark_from_string(name)) } } }
 
 /// Has `again` start the program anew once the app has ended.
 pub fn then() uses ffi { mark("alloy-again", 1) }
@@ -148,52 +196,89 @@ pub fn again() uses ffi {
     clib.say("alloy: the program did not start again".bytes())
 }
 
-/// Makes `turn` return, from any thread, once the engine is loaded.
-pub fn wake() uses ffi { unsafe { g_main_context_wakeup(0) } }
-
-/// Ends the app, from any thread. Eider has no globals, so the mark is kept beside GLib's own.
-pub fn quit() uses ffi {
-    unsafe { g_dataset_id_set_data_full(g_main_context_default(), g_quark_from_string("alloy-quit"), 1, 0) }
-    unsafe { g_main_context_wakeup(0) }
+/// An event of our own, which `turn` waits for: other ones than AppKit's do not end its wait.
+fn post() uses ffi {
+    let pool = objc.pool()
+    // 15: defined by the app. It has no window and no time, and the rest of it says nothing.
+    let event = objc.send(objc.class("NSEvent"), "otherEventWithType:location:modifierFlags:timestamp:windowNumber:context:subtype:data1:data2:", 15, 0, 0, 0)
+    let nothing = objc.send(objc.get(objc.class("NSApplication"), "sharedApplication"), "postEvent:atStart:", event, 0, 0, 0)
+    objc.drained(pool)
 }
+
+/// Makes `turn` return, from any thread, once the engine is loaded.
+pub fn wake() uses ffi { comptime if sys.OS == "macos" { post() } else { unsafe { g_main_context_wakeup(0) } } }
+
+/// Ends the app, from any thread.
+pub fn quit() uses ffi {
+    mark("alloy-quit", 1)
+    wake()
+}
+
+/// Whether `quit` was called.
+pub fn quitting() -> bool uses ffi { marked_as("alloy-quit") != 0 }
 
 /// What a file has; empty when it is not there.
 pub fn file(path: String) -> List[u8] uses ffi {
-    let at = unsafe { g_strndup(path.bytes()) }
-    let into = unsafe { g_malloc0(16) }
-    let ok = unsafe { g_file_get_contents(at, into, into + 8, 0) }
-    unsafe { g_free(at) }
-    let mut out: List[u8] = List.new()
-    if ok != 0 {
-        let text = clib.pointer(into, 0)
-        out = clib.copied(text, clib.pointer(into, 1) as usize)
-        unsafe { g_free(text) }
+    comptime if sys.OS == "macos" {
+        let pool = objc.pool()
+        let out = objc.contents(objc.send(objc.class("NSData"), "dataWithContentsOfFile:", objc.string(path.bytes()), 0, 0, 0))
+        objc.drained(pool)
+        out
+    } else {
+        let at = unsafe { g_strndup(path.bytes()) }
+        let into = unsafe { g_malloc0(16) }
+        let ok = unsafe { g_file_get_contents(at, into, into + 8, 0) }
+        unsafe { g_free(at) }
+        let mut out: List[u8] = List.new()
+        if ok != 0 {
+            let text = clib.pointer(into, 0)
+            out = clib.copied(text, clib.pointer(into, 1) as usize)
+            unsafe { g_free(text) }
+        }
+        unsafe { g_free(into) }
+        out
     }
-    unsafe { g_free(into) }
-    out
 }
 
 /// Writes a file, and makes its directory: the file has what it had or all of `text`, never a part. Without std.fs, whose
 /// capability every app would have to grant.
 pub fn put_file(dir: String, name: String, text: List[u8]) -> Result[(), String] uses ffi {
-    let d = unsafe { g_strndup(dir.bytes()) }
-    let f = unsafe { g_strndup("{dir}/{name}".bytes()) }
-    let made = unsafe { g_mkdir_with_parents(d, 448) }
-    let wrote = unsafe { g_file_set_contents(f, text, 0) }
-    unsafe { g_free(d) }
-    unsafe { g_free(f) }
-    if wrote == 0 { Err("cannot write {dir}/{name}") } else { Ok(()) }
+    comptime if sys.OS == "macos" {
+        let made = folder(dir)
+        let pool = objc.pool()
+        let wrote = objc.send(objc.data(text), "writeToFile:atomically:", objc.string("{dir}/{name}".bytes()), 1, 0, 0) % 256
+        objc.drained(pool)
+        if wrote == 0 { Err("cannot write {dir}/{name}") } else { Ok(()) }
+    } else {
+        let d = unsafe { g_strndup(dir.bytes()) }
+        let f = unsafe { g_strndup("{dir}/{name}".bytes()) }
+        let made = unsafe { g_mkdir_with_parents(d, 448) }
+        let wrote = unsafe { g_file_set_contents(f, text, 0) }
+        unsafe { g_free(d) }
+        unsafe { g_free(f) }
+        if wrote == 0 { Err("cannot write {dir}/{name}") } else { Ok(()) }
+    }
 }
 
 /// The time, for people and in order: 2026-12-26T09:30:00Z.
 pub fn stamp() -> String uses ffi {
-    let t = unsafe { g_date_time_new_now_utc() }
-    let out = utf8.lossy(clib.taken(unsafe { g_date_time_format(t, "%Y-%m-%dT%H:%M:%SZ") }))
-    unsafe { g_date_time_unref(t) }
-    out
+    comptime if sys.OS == "macos" {
+        let at = unsafe { g_malloc0(8) }
+        let same = unsafe { time(at) }
+        let mut out: List[u8] = List.new()
+        for i in 0..32 { out.push(0) }
+        let size = unsafe { strftime(inout out, "%Y-%m-%dT%H:%M:%SZ", gmtime(at)) }
+        unsafe { g_free(at) }
+        utf8.lossy(bytes.slice(out, 0, size))
+    } else {
+        let t = unsafe { g_date_time_new_now_utc() }
+        let out = utf8.lossy(clib.taken(unsafe { g_date_time_format(t, "%Y-%m-%dT%H:%M:%SZ") }))
+        unsafe { g_date_time_unref(t) }
+        out
+    }
 }
 
 pub fn pid() -> i32 uses ffi { unsafe { getpid() } }
 
 /// Whether the process of this number runs.
-pub fn alive(number: String) -> bool uses ffi { file("/proc/{number}/stat").len() > 0 }
+pub fn alive(number: String) -> bool uses ffi { comptime if sys.OS == "macos" { program(bytes.parse_u64(number.bytes()).unwrap_or(0) as i32).len() > 0 } else { file("/proc/{number}/stat").len() > 0 } }
