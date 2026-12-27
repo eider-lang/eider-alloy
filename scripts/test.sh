@@ -20,8 +20,8 @@ fail=0
 for f in tests/*.ei examples/*/tests/*.ei; do
   [ -f "$f" ] && [ -f "${f%.ei}.out" ] || continue
   flags=
-  # an app finds GLib when it runs; a test that calls it is linked with it
-  if grep -q "^// links GLib" "$f"; then flags="-Wl,--no-as-needed -l:libglib-2.0.so.0 -l:libgobject-2.0.so.0"; fi
+  # an app finds GLib when it runs; a test that calls it is linked with it. What macOS has instead stays open: nothing calls it here.
+  if grep -q "^// links GLib" "$f"; then flags="-Wl,--unresolved-symbols=ignore-all,--no-as-needed -l:libglib-2.0.so.0 -l:libgobject-2.0.so.0"; fi
   if grep -q "^// links gcrypt" "$f"; then flags="$flags -l:libgcrypt.so.20"; fi
   got=$(EIDER_CFLAGS=$flags; export EIDER_CFLAGS; ei run "$f" 2>&1 < /dev/null)
   if [ "$got" = "$(cat "${f%.ei}.out")" ]; then echo "ok   $f"; else echo "FAIL $f"; echo "$got" | diff "${f%.ei}.out" - | head -10; fail=1; fi
