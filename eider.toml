@@ -302,6 +302,7 @@ symbols = [
     "objc_getAssociatedObject",
     "objc_getClass",
     "objc_msgSend",
+    "objc_msgSendSuper",
     "objc_registerClassPair",
     "objc_setAssociatedObject",
     "open",

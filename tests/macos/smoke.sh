@@ -20,11 +20,35 @@ chmod +x "$T/bin/eider"
 PATH=$T/bin:$PATH; export PATH
 sh "$here/scripts/alloy.sh" build "$here/tests/smoke" || { cat "$here"/target/smoke.build/*.log; exit 1; }
 ls -l "$here/target/smoke"
-HOME=$T/home "$here/target/smoke" > "$T/out" 2> "$T/err" & pid=$!
+# The user: does what the app asks for in the file did/do, with real keys, and says so in a file of that name (scripts/window.sh).
+mkdir "$T/did"
+keys() { osascript -e "tell application \"System Events\" to $1"; }
+user() {
+  last=
+  while sleep 0.1; do
+    what=$(cat "$T/did/do" 2>/dev/null)
+    [ "$what" != "$last" ] || continue
+    last=$what did=done
+    case $what in
+      place) mkdir "$T/files"; echo one > "$T/files/one.txt"; echo two > "$T/files/two.dat"; did=$(cd "$T/files" && pwd -P) ;;
+      open) sleep 0.5; keys 'keystroke "o" using command down' ;;
+      pick) sleep 2; keys 'key code 125'; sleep 0.5; keys 'key code 36' ;;
+      enter*) sleep 2; keys 'key code 36' ;;
+      escape*) sleep 2; keys 'key code 53' ;;
+      paste) sleep 0.3; keys 'keystroke "a" using command down'; sleep 0.2; keys 'keystroke "v" using command down'; sleep 0.5 ;;
+      paste-elsewhere) did=$(LC_CTYPE=en_US.UTF-8 pbpaste) ;;
+      copy-elsewhere) printf 'from elsewhere' | pbcopy ;;
+      first) echo done > "$T/did/first"; sleep 2; keys 'key code 125'; sleep 0.3; keys 'key code 36' ;;
+    esac
+    echo "$did" > "$T/did/$what"
+  done
+}
+user 2> "$T/user.log" & user=$!
+ALLOY_TEST_DESKTOP=$T/did HOME=$T/home "$here/target/smoke" > "$T/out" 2> "$T/err" & pid=$!
 ( sleep 90; kill $pid 2>/dev/null && echo "FAIL not done in 90 seconds" >> "$T/out" ) & watch=$!
 wait $pid; code=$?
-kill $watch 2>/dev/null
-cat "$T/out"; echo "-- its errors"; tail -40 "$T/err"
+kill $watch $user 2>/dev/null
+cat "$T/out"; echo "-- its errors"; tail -40 "$T/err"; cat "$T/user.log"
 if [ $code != 0 ]; then # where it was
   sleep 5; for f in "$HOME"/Library/Logs/DiagnosticReports/smoke*.ips; do [ -f "$f" ] && head -c 6000 "$f"; done
 fi

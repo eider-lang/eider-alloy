@@ -83,6 +83,39 @@ pub fn gtk_key(key: List[u8]) -> Option[List[u8]] {
     Some(out)
 }
 
+/// A shortcut as AppKit takes it: a sign, and the keys that are held with it as a mask. None when it is not one.
+pub fn mac_key(key: List[u8]) -> Option[(List[u8], u64)] {
+    let words = bytes.split(key, 43)
+    let mut held: u64 = 0
+    for i in 0..words.len() {
+        let w = lower(words[i])
+        if i + 1 == words.len() {
+            if w.len() == 1 { return Some((w, held)) }
+            return match mac_named(w) {
+                Some(sign) => Some((sign, held))
+                None => None
+            }
+        }
+        let one: u64 = if w == "cmdorctrl".bytes() || w == "cmd".bytes() || w == "super".bytes() { 1048576 } else if w == "alt".bytes() || w == "option".bytes() { 524288 } else if w == "ctrl".bytes() || w == "control".bytes() { 262144 } else if w == "shift".bytes() { 131072 } else { 0 }
+        if one == 0 { return None }
+        held = held + one
+    }
+    None
+}
+
+fn mac_named(w: List[u8]) -> Option[List[u8]] {
+    for (name, sign) in List[("plus", 43 as u8), ("enter", 13), ("return", 13), ("escape", 27), ("esc", 27), ("tab", 9), ("space", 32), ("backspace", 8)] { if w == name.bytes() { return Some(List[sign]) } }
+    // AppKit's signs for the others are U+F700 and on.
+    for (name, at) in List[("up", 0 as u64), ("down", 1), ("left", 2), ("right", 3), ("insert", 39), ("delete", 40), ("home", 41), ("end", 43), ("pageup", 44), ("pagedown", 45)] { if w == name.bytes() { return Some(private(at)) } }
+    if w.len() > 1 && w[0] == 102 {
+        if let Some(f) = bytes.parse_u64(bytes.slice(w, 1, w.len())) { if f >= 1 && f <= 24 { return Some(private(3 + f)) } }
+    }
+    None
+}
+
+/// U+F700 + n in UTF-8.
+fn private(n: u64) -> List[u8] { List[239 as u8, 156, (128 + n) as u8] }
+
 fn lower(b: List[u8]) -> List[u8] {
     let mut out: List[u8] = List.new()
     for c in b { out.push(if c >= 65 && c <= 90 { c + 32 } else { c }) }

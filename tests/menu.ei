@@ -1,4 +1,4 @@
-// Shortcuts as GTK writes them.
+// Shortcuts as GTK writes them, and as AppKit takes them.
 import core.sys
 import alloy.menu
 
@@ -7,6 +7,10 @@ fn main() uses io {
         match menu.gtk_key(k.bytes()) {
             Some(g) => { print("{k} {sys.to_string(g)}") }
             None => { print("{k} refused") }
+        }
+        match menu.mac_key(k.bytes()) {
+            Some((sign, held)) => { print("  mac {sign} {held}") }
+            None => { print("  mac refused") }
         }
     }
 }

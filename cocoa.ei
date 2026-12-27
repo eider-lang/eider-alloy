@@ -1,5 +1,5 @@
 //! alloy.cocoa: WKWebView in a window of AppKit as an engine (alloy.engine), on macOS 11 and later. Early (#28): a window with its page,
-//! commands, files and the clipboard. Not yet: menus, dialogs, dropped files.
+//! commands, files, menus and dialogs. While a menu is open or the user drags an edge of a window, AppKit does not return to `turn`, and commands wait.
 //!
 //! AppKit and WebKit call the `export fn`s below on the main thread, as the methods of one object. As on Linux they only put what they were
 //! given into the queue (alloy.clib), and `event` takes it out. The queue is also filled while AppKit waits for the user, so each of them
@@ -8,6 +8,7 @@
 import core.sys
 import std.bytes
 import std.utf8
+import alloy.appkit
 import alloy.assets
 import alloy.clib
 import alloy.dialog
@@ -78,6 +79,81 @@ export fn on_terminate(self: u64, selector: u64, app: u64) -> i32 uses ffi {
     0
 }
 
+/// alloyChosen: an entry of a menu.
+export fn on_chosen(self: u64, selector: u64, entry: u64) uses ffi {
+    comptime if sys.OS == "macos" {
+        let mut window = shared("alloy-popup")
+        if window == 0 { window = objc.get(objc.get(objc.class("NSApplication"), "sharedApplication"), "keyWindow") }
+        let id = objc.text(objc.get(entry, "representedObject"))
+        if window == 0 && id == "alloy:quit".bytes() { host.quit() }
+        put(clib.MENU, window, unsafe { g_strndup(id) }, 0)
+    }
+}
+
+/// windowDidBecomeKey: the bar on the screen is that of the window in front.
+export fn on_front(self: u64, selector: u64, notice: u64) uses ffi {
+    comptime if sys.OS == "macos" {
+        let bar = objc.noted(objc.get(notice, "object"), "alloy-menu")
+        if bar != 0 { objc.tell(objc.get(objc.class("NSApplication"), "sharedApplication"), "setMainMenu:", bar) }
+    }
+}
+
+/// windowWillEnterFullScreen: and windowWillExitFullScreen:
+export fn on_turning(self: u64, selector: u64, notice: u64) uses ffi {
+    comptime if sys.OS == "macos" { objc.note(objc.get(notice, "object"), "alloy-turning", 1) }
+}
+
+/// windowDidEnterFullScreen: and windowDidExitFullScreen:
+export fn on_turned(self: u64, selector: u64, notice: u64) uses ffi {
+    comptime if sys.OS == "macos" {
+        let window = objc.get(notice, "object")
+        objc.note(window, "alloy-turning", 0)
+        fill(window)
+    }
+}
+
+/// windowDidFailToEnterFullScreen: and windowDidFailToExitFullScreen:
+export fn on_not_turned(self: u64, selector: u64, window: u64) uses ffi {
+    comptime if sys.OS == "macos" {
+        objc.note(window, "alloy-turning", 0)
+        objc.note(window, "alloy-wants", 0)
+    }
+}
+
+/// The block of a dialog, with what the user did.
+export fn on_dialog(block: u64, code: u64) uses ffi {
+    comptime if sys.OS == "macos" {
+        let about = objc.carries(block)
+        put(clib.CHOSE, clib.pointer(about, 0), clib.pointer(about, 1), code)
+        unsafe { g_free(about) }
+    }
+}
+
+/// draggingEntered: and draggingUpdated: with files it is a copy for us, and all else is the page's.
+export fn on_drag(self: u64, selector: u64, drag: u64) -> u64 uses ffi {
+    comptime if sys.OS == "macos" {
+        if objc.get(appkit.carried(drag), "count") > 0 { return 1 }
+        objc.above(self, "draggingUpdated:", drag)
+    } else { 0 }
+}
+
+/// prepareForDragOperation:
+export fn on_ready(self: u64, selector: u64, drag: u64) -> i32 uses ffi {
+    comptime if sys.OS == "macos" {
+        if objc.get(appkit.carried(drag), "count") > 0 || objc.above(self, "prepareForDragOperation:", drag) % 256 != 0 { 1 } else { 0 }
+    } else { 0 }
+}
+
+/// performDragOperation:
+export fn on_drop(self: u64, selector: u64, drag: u64) -> i32 uses ffi {
+    comptime if sys.OS == "macos" {
+        let files = appkit.carried(drag)
+        if objc.get(files, "count") == 0 { return if objc.above(self, "performDragOperation:", drag) % 256 != 0 { 1 } else { 0 } }
+        put(clib.DROP, objc.get(self, "window"), objc.get(files, "retain"), 0)
+        1
+    } else { 0 }
+}
+
 /// canBecomeKeyWindow: a window without a title bar takes no keys otherwise.
 export fn on_key(self: u64, selector: u64) -> i32 { 1 }
 
@@ -98,13 +174,30 @@ pub fn load(program: String, forgets: bool) -> Cocoa uses ffi {
         ("windowShouldClose:", "eider_cocoa__on_close", "c@:@"),
         ("webViewWebContentProcessDidTerminate:", "eider_cocoa__on_broken", "v@:@"),
         ("webView:decidePolicyForNavigationAction:decisionHandler:", "eider_cocoa__on_policy", "v@:@@@?"),
+        ("alloyChosen:", "eider_cocoa__on_chosen", "v@:@"),
+        ("windowDidBecomeKey:", "eider_cocoa__on_front", "v@:@"),
+        ("windowWillEnterFullScreen:", "eider_cocoa__on_turning", "v@:@"),
+        ("windowWillExitFullScreen:", "eider_cocoa__on_turning", "v@:@"),
+        ("windowDidEnterFullScreen:", "eider_cocoa__on_turned", "v@:@"),
+        ("windowDidExitFullScreen:", "eider_cocoa__on_turned", "v@:@"),
+        ("windowDidFailToEnterFullScreen:", "eider_cocoa__on_not_turned", "v@:@"),
+        ("windowDidFailToExitFullScreen:", "eider_cocoa__on_not_turned", "v@:@"),
         ("applicationShouldTerminate:", "eider_cocoa__on_terminate", "Q@:@"),
     ])
     let window = objc.define("AlloyWindow", "NSWindow", List[("canBecomeKeyWindow", "eider_cocoa__on_key", "c@:"), ("canBecomeMainWindow", "eider_cocoa__on_key", "c@:")])
+    let view = objc.define("AlloyView", "WKWebView", List[
+        ("draggingEntered:", "eider_cocoa__on_drag", "Q@:@"),
+        ("draggingUpdated:", "eider_cocoa__on_drag", "Q@:@"),
+        ("prepareForDragOperation:", "eider_cocoa__on_ready", "c@:@"),
+        ("performDragOperation:", "eider_cocoa__on_drop", "c@:@"),
+    ])
     let object = objc.get(objc.get(kind, "alloc"), "init")
     let app = objc.get(objc.class("NSApplication"), "sharedApplication")
     objc.tell(app, "setActivationPolicy:", 0) // in the Dock, with a menu bar
     objc.tell(app, "setDelegate:", object)
+    let bar = appkit.bar(List.new(), object)
+    objc.tell(app, "setMainMenu:", bar)
+    share("alloy-bar", bar) // of a window without one
     objc.tell(app, "finishLaunching", 0)
     objc.drained(pool)
     Cocoa(app, queue, object, forgets)
@@ -140,7 +233,7 @@ impl engine.Engine for Cocoa {
         let (w, h) = (options.width as f64, options.height as f64)
         let window = objc.send_rect(objc.get(objc.class("AlloyWindow"), "alloc"), "initWithContentRect:styleMask:backing:defer:", 0.0, 0.0, w, h, style, 2, 0)
         objc.tell(window, "setReleasedWhenClosed:", 0)
-        let view = objc.send_rect(objc.get(objc.class("WKWebView"), "alloc"), "initWithFrame:configuration:", 0.0, 0.0, w, h, config, 0, 0)
+        let view = objc.send_rect(objc.get(objc.class(if options.files { "AlloyView" } else { "WKWebView" }), "alloc"), "initWithFrame:configuration:", 0.0, 0.0, w, h, config, 0, 0)
         objc.tell(config, "release", 0)
         objc.tell(view, "setNavigationDelegate:", self.object)
         if host.marked("alloy_dev") && objc.is(view, "respondsToSelector:", objc.selector("setInspectable:")) { objc.tell(view, "setInspectable:", 1) } // macOS 13.3
@@ -151,6 +244,7 @@ impl engine.Engine for Cocoa {
         if options.min_width > 0 || options.min_height > 0 { objc.send_pair(window, "setContentMinSize:", options.min_width as f64, options.min_height as f64) }
         objc.tell(window, "center", 0)
         objc.note(window, "alloy-parent", parent)
+        objc.note(window, "alloy-menu", shared("alloy-bar"))
         self.change(window, engine.Title(options.title))
         if options.maximized { self.change(window, engine.Maximized(true)) }
         if options.fullscreen { self.change(window, engine.Fullscreen(true)) }
@@ -166,13 +260,17 @@ impl engine.Engine for Cocoa {
             engine.Title(t) => { objc.tell(window, "setTitle:", objc.string(t.bytes())) }
             engine.Size(w, h) => { objc.send_pair(window, "setContentSize:", w as f64, h as f64) }
             engine.Maximized(on) => { if objc.is(window, "isZoomed", 0) != on { objc.tell(window, "zoom:", 0) } }
-            engine.Fullscreen(on) => { if full(window) != on { objc.tell(window, "toggleFullScreen:", 0) } }
+            engine.Fullscreen(on) => {
+                objc.note(window, "alloy-wants", if on { 1 } else { 2 })
+                fill(window)
+            }
             engine.Minimize => { objc.tell(window, "miniaturize:", 0) }
             engine.Visible(on) => {
                 if on {
                     let parent = objc.noted(window, "alloy-parent")
                     if parent != 0 { let above = objc.send(parent, "addChildWindow:ordered:", window, 1, 0, 0) }
                     self.change(window, engine.Focus)
+                    fill(window)
                 } else { objc.tell(window, "orderOut:", 0) }
             }
             engine.Focus => {
@@ -213,14 +311,56 @@ impl engine.Engine for Cocoa {
         out
     }
 
-    fn set_menu(self, window: u64, items: List[menu.Item]) {}
-    fn mark(self, window: u64, id: String, enabled: Option[bool], checked: Option[bool]) {}
-    fn popup(self, window: u64, items: List[menu.Item]) {}
+    fn set_menu(self, window: u64, items: List[menu.Item]) uses ffi {
+        let pool = objc.pool()
+        let before = objc.noted(window, "alloy-menu")
+        let bar = appkit.bar(items, self.object)
+        objc.note(window, "alloy-menu", bar)
+        if objc.is(window, "isKeyWindow", 0) { objc.tell(self.app, "setMainMenu:", bar) }
+        if before != shared("alloy-bar") { objc.tell(before, "release", 0) }
+        objc.drained(pool)
+    }
 
-    /// Not there yet: as if the user had closed it at once.
+    fn mark(self, window: u64, id: String, enabled: Option[bool], checked: Option[bool]) uses ffi {
+        let pool = objc.pool()
+        let entry = appkit.entry(objc.noted(window, "alloy-menu"), id.bytes())
+        if let Some(on) = enabled { objc.tell(entry, "setEnabled:", if on { 1 } else { 0 }) }
+        if let Some(on) = checked { objc.tell(entry, "setState:", if on { 1 } else { 0 }) }
+        objc.drained(pool)
+    }
+
+    /// Returns when the menu is closed.
+    fn popup(self, window: u64, items: List[menu.Item]) uses ffi {
+        let pool = objc.pool()
+        let one = objc.lent(appkit.menu_of(List.new(), items, self.object))
+        let view = view_of(window)
+        let at = objc.numbers(objc.send(window, "valueForKey:", objc.string("mouseLocationOutsideOfEventStream".bytes()), 0, 0, 0), 2)
+        let height = objc.numbers(objc.send(view, "valueForKey:", objc.string("frame".bytes()), 0, 0, 0), 4)[3]
+        share("alloy-popup", window) // whose it is
+        let chosen = objc.send_rect(one, "popUpMenuPositioningItem:atLocation:inView:", at[0] as f64, (height - at[1]) as f64, 0.0, 0.0, 0, view, 0) // the page counts from the top
+        share("alloy-popup", 0)
+        objc.drained(pool)
+    }
+
+    /// Choosing files does not hold up the app, and a message neither when it has a window to hang on.
     fn ask(self, window: u64, token: u64, what: dialog.Request) uses ffi {
-        host.complain(String.from("alloy: there are no dialogs on macOS yet"))
-        put(clib.CHOSE, token, 0, 0)
+        let pool = objc.pool()
+        let above = if window != 0 && objc.is(window, "isVisible", 0) { window } else { 0 }
+        match what {
+            dialog.Choose(f) => {
+                let about = clib.numbers(List[token, 0])
+                let panel = appkit.choose(above, f, objc.block("eider_cocoa__on_dialog", about))
+                let same = unsafe { memcpy(about + 8, clib.raw(panel)) }
+            }
+            dialog.Show(m) => {
+                let alert = appkit.show(m)
+                if above != 0 {
+                    let done = objc.block("eider_cocoa__on_dialog", clib.numbers(List[token, alert]))
+                    let nothing = objc.send(alert, "beginSheetModalForWindow:completionHandler:", above, done, 0, 0)
+                } else { put(clib.CHOSE, token, alert, objc.get(alert, "runModal")) }
+            }
+        }
+        objc.drained(pool)
     }
 
     fn read_clip(self, token: u64, kind: String) uses ffi {
@@ -256,6 +396,11 @@ impl engine.Engine for Cocoa {
     fn close(self, window: u64) uses ffi {
         let pool = objc.pool()
         let view = view_of(window)
+        let bar = objc.noted(window, "alloy-menu")
+        if bar != shared("alloy-bar") {
+            if objc.get(self.app, "mainMenu") == bar { objc.tell(self.app, "setMainMenu:", shared("alloy-bar")) }
+            objc.tell(bar, "release", 0)
+        }
         objc.tell(view, "stopLoading", 0)
         objc.tell(view, "setNavigationDelegate:", 0)
         objc.tell(window, "setDelegate:", 0)
@@ -295,13 +440,15 @@ impl engine.Engine for Cocoa {
             objc.drained(pool)
             return Some(engine.Request(window, first, path, second, range))
         }
-        if kind == clib.CHOSE { return Some(engine.Answered(window, dialog.Answer(0 - 1, List.new()))) }
+        if kind == clib.CHOSE { return Some(engine.Answered(window, appkit.answered(first, second))) }
         if kind == clib.CLIP {
             if first == 0 { return Some(engine.Clip(window, None)) }
             let out = objc.contents(first)
             objc.tell(first, "release", 0)
             return Some(engine.Clip(window, Some(out)))
         }
+        if kind == clib.MENU { return Some(engine.Menu(window, utf8.lossy(clib.taken(first)))) }
+        if kind == clib.DROP { return Some(engine.Dropped(window, appkit.dropped(first))) }
         if kind == clib.BROKEN { return Some(engine.Broken(window)) }
         Some(engine.Closing(window))
     }
@@ -371,6 +518,18 @@ impl engine.Engine for Cocoa {
     }
 
     fn now(self) -> i64 uses ffi { host.now() }
+}
+
+/// Has the window fill the screen or not, as was wanted last. It takes a second, in which AppKit heeds no other wish, and a window that is not
+/// shown cannot do it: then this is called again.
+fn fill(window: u64) uses ffi {
+    let wants = objc.noted(window, "alloy-wants")
+    if wants == 0 || objc.noted(window, "alloy-turning") != 0 || !objc.is(window, "isVisible", 0) { return }
+    objc.note(window, "alloy-wants", 0)
+    if full(window) != (wants == 1) {
+        objc.note(window, "alloy-turning", 1)
+        objc.tell(window, "toggleFullScreen:", 0)
+    }
 }
 
 fn full(window: u64) -> bool uses ffi { objc.get(window, "styleMask") / 16384 % 2 == 1 }

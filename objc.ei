@@ -11,6 +11,7 @@ extern "c" fn objc_getClass(name: str) -> u64
 extern "c" fn sel_registerName(name: str) -> u64
 extern "c" fn objc_allocateClassPair(parent: u64, name: str, extra: usize) -> u64
 extern "c" fn objc_registerClassPair(class: u64)
+extern "c" fn objc_msgSendSuper(object: u64, selector: u64, argument: u64) -> u64
 extern "c" fn class_addMethod(class: u64, selector: u64, call: u64, types: str) -> i32
 extern "c" fn objc_autoreleasePoolPush() -> u64
 extern "c" fn objc_autoreleasePoolPop(pool: u64)
@@ -100,6 +101,20 @@ pub fn define(name: str, parent: str, methods: List[(str, str, str)]) -> u64 use
     unsafe { objc_registerClassPair(made) }
     made
 }
+
+/// What the class above ours does for a method that ours has too.
+pub fn above(object: u64, name: str, a: u64) -> u64 uses ffi {
+    let pair = clib.numbers(List[object, get(get(object, "class"), "superclass")])
+    let out = unsafe { objc_msgSendSuper(pair, sel_registerName(name), a) }
+    unsafe { g_free(pair) }
+    out
+}
+
+/// A block for a method that calls it when it has finished: `body` is an `export fn` that gets the block first, in which `carries` finds `value`. It is
+/// a struct: a class, flags (1 << 28: it is never copied), the function, and a description, which is only a size here. Whoever has
+/// got it may look at it later, so it stays until the program ends.
+pub fn block(body: str, value: u64) -> u64 uses ffi { clib.numbers(List[clib.address("_NSConcreteGlobalBlock"), 268435456, clib.callback(body), clib.numbers(List[0, 40]), value]) }
+pub fn carries(block: u64) -> u64 uses ffi { clib.pointer(block, 4) }
 
 // A block that WebKit gives, to be called once, is C's struct with a function in it, which Eider cannot call. Foundation can: its
 // `enumerate` methods call a block with an element first.

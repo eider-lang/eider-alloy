@@ -1,0 +1,163 @@
+//! alloy.appkit: menus, dialogs and dropped files on macOS, for alloy.cocoa.
+
+import std.bytes
+import std.utf8
+import alloy.clib
+import alloy.dialog
+import alloy.menu
+import alloy.objc
+
+// ---- menus
+
+/// A menu of AppKit, ours to release. `object` gets what is chosen, as `alloyChosen:` with the entry.
+pub fn menu_of(title: List[u8], items: List[menu.Item], object: u64) -> u64 uses ffi {
+    let out = objc.send(objc.get(objc.class("NSMenu"), "alloc"), "initWithTitle:", objc.string(title), 0, 0, 0)
+    objc.tell(out, "setAutoenablesItems:", 0)
+    for one in items { add(out, one, object) }
+    out
+}
+
+fn add(to: u64, one: menu.Item, object: u64) uses ffi {
+    match one {
+        menu.Line => { objc.tell(to, "addItem:", objc.get(objc.class("NSMenuItem"), "separatorItem")) }
+        menu.Sub(label, items) => {
+            let inner = menu_of(label.bytes(), items, object)
+            let entry = objc.send(to, "addItemWithTitle:action:keyEquivalent:", objc.string(label.bytes()), 0, objc.string(List.new()), 0)
+            objc.tell(entry, "setSubmenu:", inner)
+            objc.tell(inner, "release", 0)
+        }
+        menu.Entry(id, label, key, enabled, checked) => {
+            let entry = place(to, label.bytes(), key.bytes(), id.bytes(), object)
+            objc.tell(entry, "setEnabled:", if enabled { 1 } else { 0 })
+            objc.tell(entry, "setState:", if checked == Some(true) { 1 } else { 0 })
+        }
+        menu.Standard(what) => {
+            let (label, key, does) = menu.standard(what)
+            let mut plain: List[u8] = List.new()
+            for c in label.bytes() { if c != 95 { plain.push(c) } } // GTK marks a letter with _
+            let entry = place(to, plain, key.bytes(), "alloy:{what}".bytes(), object)
+        }
+    }
+}
+
+fn place(to: u64, label: List[u8], key: List[u8], id: List[u8], object: u64) -> u64 uses ffi {
+    let (sign, with) = menu.mac_key(key).unwrap_or((List.new(), 0))
+    let entry = objc.send(to, "addItemWithTitle:action:keyEquivalent:", objc.string(label), objc.selector("alloyChosen:"), objc.string(sign), 0)
+    objc.tell(entry, "setKeyEquivalentModifierMask:", with)
+    objc.tell(entry, "setTarget:", object)
+    objc.tell(entry, "setRepresentedObject:", objc.string(id))
+    entry
+}
+
+fn has_edit(items: List[menu.Item]) -> bool {
+    for one in items {
+        match one {
+            menu.Standard(what) => { if what == "copy" { return true } }
+            menu.Sub(label, inner) => { if has_edit(inner) { return true } }
+            _ => {}
+        }
+    }
+    false
+}
+
+/// The bar of the screen while a window of the app is in front: first the app's own menu, which every Mac program has, then the app's. Without an
+/// Edit menu the keys for copy and paste would do nothing, so there is always one.
+pub fn bar(items: List[menu.Item], object: u64) -> u64 uses ffi {
+    let mut all: List[menu.Item] = List[menu.sub("App", List[menu.quit()])] // macOS puts the program's name there
+    for one in items { all.push(one) }
+    if !has_edit(items) { all.push(menu.edit()) }
+    menu_of(List.new(), all, object)
+}
+
+/// The entry of a menu, or of one in it, with this id; or 0.
+pub fn entry(in_menu: u64, id: List[u8]) -> u64 uses ffi {
+    let all = objc.get(in_menu, "itemArray")
+    for i in 0..objc.get(all, "count") {
+        let one = objc.send(all, "objectAtIndex:", i, 0, 0, 0)
+        let inner = objc.get(one, "submenu")
+        if inner != 0 {
+            let found = entry(inner, id)
+            if found != 0 { return found }
+        } else if objc.text(objc.get(one, "representedObject")) == id { return one }
+    }
+    0
+}
+
+// ---- dialogs
+
+/// What `answered` is given is a panel for files, or a message with so many buttons.
+pub fn choose(window: u64, f: dialog.Files, done: u64) -> u64 uses ffi {
+    let save = f.action == dialog.Save
+    let panel = if save { objc.get(objc.class("NSSavePanel"), "savePanel") } else { objc.get(objc.class("NSOpenPanel"), "openPanel") }
+    objc.tell(panel, "retain", 0)
+    objc.tell(panel, "setMessage:", objc.string(f.title.bytes())) // the title is not shown any more
+    objc.tell(panel, "setCanCreateDirectories:", 1)
+    if f.folder.len() > 0 { objc.tell(panel, "setDirectoryURL:", objc.send(objc.class("NSURL"), "fileURLWithPath:", objc.string(f.folder.bytes()), 0, 0, 0)) }
+    if save { objc.tell(panel, "setNameFieldStringValue:", objc.string(f.name.bytes())) } else {
+        objc.tell(panel, "setAllowsMultipleSelection:", if f.many { 1 } else { 0 })
+        objc.tell(panel, "setCanChooseDirectories:", if f.action == dialog.Folder { 1 } else { 0 })
+        objc.tell(panel, "setCanChooseFiles:", if f.action == dialog.Folder { 0 } else { 1 })
+    }
+    // macOS has no choice of filters: a file that fits one of them can be chosen.
+    let ends = objc.lent(objc.new("NSMutableArray"))
+    let mut every = f.filters.len() == 0
+    for (name, patterns) in f.filters {
+        for p in patterns {
+            let b = p.bytes()
+            if b.len() > 2 && bytes.starts_with(b, "*.".bytes()) && b[2] != 42 { objc.tell(ends, "addObject:", objc.string(bytes.slice(b, 2, b.len()))) } else { every = true }
+        }
+    }
+    if !every { objc.tell(panel, "setAllowedFileTypes:", ends) }
+    if window == 0 { objc.tell(panel, "beginWithCompletionHandler:", done) } else { let nothing = objc.send(panel, "beginSheetModalForWindow:completionHandler:", window, done, 0, 0) }
+    panel
+}
+
+pub fn show(m: dialog.Message) -> u64 uses ffi {
+    let alert = objc.new("NSAlert")
+    objc.tell(alert, "setMessageText:", objc.string(m.text.bytes()))
+    objc.tell(alert, "setInformativeText:", objc.string(m.detail.bytes()))
+    let count = m.buttons.len()
+    for i in 0..count { // the first that is added is on the right, and what Enter does
+        let button = objc.send(alert, "addButtonWithTitle:", objc.string(m.buttons[count - 1 - i].bytes()), 0, 0, 0)
+    }
+    alert
+}
+
+/// The answer of a dialog that `choose` or `show` gave, which this releases. `code` is what AppKit says of it.
+pub fn answered(d: u64, code: u64) -> dialog.Answer uses ffi {
+    let pool = objc.pool()
+    let mut out = dialog.Answer(0 - 1, List.new())
+    if objc.is(d, "isKindOfClass:", objc.class("NSAlert")) {
+        let count = objc.get(objc.get(d, "buttons"), "count")
+        if code >= 1000 && code < 1000 + count { out.button = (count - 1 - (code - 1000)) as i32 }
+    } else if code == 1 {
+        out.button = 0
+        if objc.is(d, "isKindOfClass:", objc.class("NSOpenPanel")) { out.paths = paths(objc.get(d, "URLs")) } else { out.paths.push(utf8.lossy(objc.text(objc.get(objc.get(d, "URL"), "path")))) }
+    }
+    objc.tell(d, "release", 0)
+    objc.drained(pool)
+    out
+}
+
+fn paths(urls: u64) -> List[String] uses ffi {
+    let mut out: List[String] = List.new()
+    for i in 0..objc.get(urls, "count") { out.push(utf8.lossy(objc.text(objc.get(objc.send(urls, "objectAtIndex:", i, 0, 0, 0), "path")))) }
+    out
+}
+
+// ---- dropped files
+
+/// The files that a drag over a window has, as an NSArray of NSURL, which may be empty.
+pub fn carried(drag: u64) -> u64 uses ffi {
+    let only = objc.send(objc.class("NSDictionary"), "dictionaryWithObject:forKey:", objc.send(objc.class("NSNumber"), "numberWithBool:", 1, 0, 0, 0), objc.string("NSPasteboardURLReadingFileURLsOnlyKey".bytes()), 0, 0)
+    objc.send(objc.get(drag, "draggingPasteboard"), "readObjectsForClasses:options:", objc.send(objc.class("NSArray"), "arrayWithObject:", objc.class("NSURL"), 0, 0, 0), only, 0, 0)
+}
+
+/// The paths of what `carried` gave, once: it was kept for this.
+pub fn dropped(urls: u64) -> List[String] uses ffi {
+    let pool = objc.pool()
+    let out = paths(urls)
+    objc.tell(urls, "release", 0)
+    objc.drained(pool)
+    out
+}

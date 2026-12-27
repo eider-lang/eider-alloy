@@ -118,6 +118,7 @@
     await alloy.invoke('make', { Size: { width: 500, height: 350 } })
     await becomes('it takes another size', (s) => s.width === 500 && s.height === 350)
     const desktop = await alloy.invoke('desktop')
+    const mac = navigator.platform.startsWith('Mac') // whose user in tests/macos/smoke.sh has no pointer
     await alloy.invoke('make', { Maximize: { on: true } })
     if (desktop) await becomes('it is maximized', (s) => s.maximized && s.width > 900)
     await alloy.invoke('make', { Maximize: { on: false } })
@@ -135,7 +136,7 @@
     await becomes('it closes', (s) => s === null)
     await alloy.invoke('open', false)
     check('it opens again, without a frame', (await alloy.invoke('heard')) === 'second: loaded')
-    if (desktop) {
+    if (desktop && !mac) {
       const moved = await alloy.invoke('do', 'drag')
       check(`the user drags it by its own title bar: ${moved}`, moved.startsWith('moved'))
       await alloy.invoke('do', 'close')
@@ -177,9 +178,11 @@
       const answer = alloy.invoke('ask')
       await act('enter2')
       check('a question: Enter is the last button', (await answer) === 1)
-      const away = alloy.invoke('ask')
-      await act('escape2')
-      check('or it is closed', (await away) === -1)
+      if (!mac) { // there Escape is for a button called Cancel
+        const away = alloy.invoke('ask')
+        await act('escape2')
+        check('or it is closed', (await away) === -1)
+      }
       field.focus()
       await act('paste')
       check(`the shortcut pastes: ${field.value}`, field.value.includes('é copied'))
@@ -187,12 +190,17 @@
       check('another program gets the text', (await act('paste-elsewhere')) === 'é copied')
       await act('copy-elsewhere')
       check('and gives it', (await text('text/plain')) === 'from elsewhere')
-      await act('drop')
-      const dropped = await alloy.invoke('heard')
-      check(`a dropped file comes with its path: ${dropped}`, dropped === `file ${from}/one.txt`)
-      await act('point')
-      await alloy.invoke('menu', 'popup')
-      await act('first')
+      if (mac) {
+        await act('first') // in a moment: an open menu holds up commands
+        await alloy.invoke('menu', 'popup')
+      } else {
+        await act('drop')
+        const dropped = await alloy.invoke('heard')
+        check(`a dropped file comes with its path: ${dropped}`, dropped === `file ${from}/one.txt`)
+        await act('point')
+        await alloy.invoke('menu', 'popup')
+        await act('first')
+      }
       check('a menu at the pointer', (await alloy.invoke('heard')) === 'menu here in main')
     } else {
       await alloy.invoke('menu', 'popup')

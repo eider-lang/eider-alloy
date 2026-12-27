@@ -1,11 +1,22 @@
 CmdOrCtrl+O <Control>o
+  mac [111] 1048576
 Ctrl+Shift+S <Control><Shift>s
+  mac [115] 393216
 Alt+F4 <Alt>F4
+  mac [239, 156, 135] 524288
 F25 refused
+  mac refused
 Super+Enter <Super>Return
+  mac [13] 1048576
 Ctrl+Plus <Control>plus
+  mac [43] 262144
 Ctrl+- <Control>minus
+  mac [45] 262144
 Hyper+A refused
+  mac refused
 Ctrl+ refused
+  mac refused
  refused
+  mac refused
 é refused
+  mac refused

@@ -146,6 +146,26 @@ pub const BUS: u64 = 8
 pub const BROKEN: u64 = 9
 pub const NEWS: u64 = 10
 
+/// The eight bytes of a number, as the processor has them.
+pub fn raw(number: u64) -> List[u8] {
+    let mut out: List[u8] = List.new()
+    let mut n = number
+    for i in 0..8 {
+        out.push((n % 256) as u8)
+        n = n / 256
+    }
+    out
+}
+
+/// Memory of our own with these numbers in it, eight bytes for each.
+pub fn numbers(all: List[u64]) -> u64 uses ffi {
+    let mut out: List[u8] = List.new()
+    for one in all { out.extend(raw(one)) }
+    let at = unsafe { g_malloc0(out.len()) }
+    let same = unsafe { memcpy(at, out) }
+    at
+}
+
 /// The pointer in entry `i` of an array of them.
 pub fn pointer(array: u64, i: u64) -> u64 uses ffi {
     let b = copied(array + i * 8, 8)
