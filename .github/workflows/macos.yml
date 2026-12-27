@@ -1,4 +1,4 @@
-# macOS is not supported yet (#28). Eider for it is the branch macos-ci of eider-lang.
+# macOS is not supported yet (#28). Eider has no Mac build either, so it is built from the source of a release.
 name: macOS
 on:
   push:
@@ -27,7 +27,7 @@ jobs:
         with:
           persist-credentials: false
           repository: klxdev/eider-lang
-          ref: macos-ci
+          ref: v0.10.10
           path: target/eider-lang
       - name: Eider, from its seed
         run: target/eider-lang/scripts/ei --version
