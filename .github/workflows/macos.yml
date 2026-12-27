@@ -1,0 +1,35 @@
+# macOS is not supported yet (#28). Eider for it is the branch macos-ci of eider-lang.
+name: macOS
+on:
+  push:
+    branches: [macos-window]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  window:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    env:
+      EIDER_LLVM_LTO: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          repository: klxdev/eider-lang
+          ref: macos-ci
+          path: target/eider-lang
+      - name: Eider, from its seed
+        run: target/eider-lang/scripts/ei --version
+      - name: A window and its page, from Eider alone
+        run: sh tests/macos/window.sh
