@@ -8,7 +8,7 @@ Most of what follows keeps the first from doing the work of the second.
 | Who | What they try | What stops it | Tested by |
 |---|---|---|---|
 | **Text that becomes a script** in the page | Run code, send data away | The Content-Security-Policy that goes with every file: only the app's own scripts, no `eval`, no requests to elsewhere ([web.md](web.md#what-a-page-may-do)) | `scripts/smoke.sh` |
-| **The same, when it does run** | Call the app's commands | It can call what its window was granted, and no more: `app.grant`, below. Arguments are checked against their types | `scripts/smoke.sh`, `tests/command.ei` |
+| **The same, when it does run** | Call the app's commands | It can call what its window was granted, and no more: `app.grant`, below. Arguments are checked against their types | `scripts/smoke.sh`, `tests/session.ei` |
 | **A frame** in the page, from anywhere | Call the app's commands | The bridge is in the top page only, and each message carries a secret that a frame does not know | `scripts/smoke.sh` |
 | **A page from elsewhere** | Take the place of the app's page | The window stays on the app's own address; new windows are refused | `scripts/smoke.sh` |
 | **A name of a file** from the page | Reach files that the app did not mean | `alloy.scope`, below | `tests/scope.ei` |

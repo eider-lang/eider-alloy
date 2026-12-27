@@ -1,18 +1,16 @@
 #!/bin/sh
-# Web frameworks in Alloy: builds each app of tests/web/apps with the framework's own tools, puts it into
-# an Alloy program, and uses it in a real window with each installed engine (tests/web/check.js). Then
-# hot reload: a development build shows a Vite dev server, a source file changes, and the page has to follow
-# without loading again.
+# What the tools of the web write: builds each app of tests/web with its framework's own tools, puts it into an Alloy
+# program, and uses it in a real window (tests/web/check.js). Of each kind of output there is one: Vite's (React), the Angular CLI's, and
+# the static exports of sites/. The other frameworks on Vite are tested as templates (scripts/templates.sh). Then hot reload: a
+# development build shows a Vite dev server, a source file changes, and the page has to follow without loading again.
 #
-#   sh scripts/web.sh                all of apps/
-#   sh scripts/web.sh sites          all of sites/: the static exports of frameworks that have a server
+#   sh scripts/web.sh                all of them
 #   sh scripts/web.sh react next     only these
 #
 # Needs Node and npm, and what scripts/window.sh needs. ALLOY_JOBS: how many at a time (default 4).
 here=$(cd "$(dirname "$0")/.." && pwd -P)
 web=$here/tests/web
-all=${*:-html react vue solid svelte preact lit angular}
-[ "$all" != sites ] || all="next nuxt sveltekit solidstart astro"
+all=${*:-react angular next nuxt sveltekit solidstart astro}
 export NEXT_TELEMETRY_DISABLED=1 NUXT_TELEMETRY_DISABLED=1 ASTRO_TELEMETRY_DISABLED=1
 . "$here/scripts/window.sh"
 engines=
@@ -39,8 +37,6 @@ build() {
   if [ "$1" = angular ]; then # with its own command, not Vite's
     (cd "$web/apps/angular" && npm ci --no-audit --no-fund --loglevel error && npx ng build --output-path "$p/angular") > "$T/$1.log" 2>&1 || { cat "$T/$1.log"; echo "FAIL $1: ng build"; return 1; }
     cp -r "$p/angular/browser/." "$web/apps/image.svg" "$p/web/"
-  elif [ "$1" = html ]; then
-    cp "$web"/apps/html/* "$web"/apps/*.css "$web"/apps/image.svg "$web/check.js" "$p/web/"
   elif [ -d "$web/sites/$1" ]; then
     d=$here/target/sites/$1
     mkdir -p "$d/shared" "$d/public" "$d/static"
@@ -70,7 +66,9 @@ use_jobs=${ALLOY_JOBS:-4}
 for a in $all; do start build "$a"; done; finish
 ALLOY_JOBS=$use_jobs
 [ $fail = 0 ] || exit 1
-for a in $all; do for e in $engines; do start use "$a" "$e"; done; done; finish
+# React on each engine, the others on the first: what differs between them is what their tools write.
+first=${engines# } first=${first%% *}
+for a in $all; do for e in $engines; do [ "$a" != react ] && [ "$e" != "$first" ] || start use "$a" "$e"; done; done; finish
 
 # Hot reload, on the first engine: it is the frameworks' and Vite's work, and Alloy has to let it through.
 mkdir -p "$here/target/web/web-dev/web"
@@ -90,19 +88,12 @@ hot() { # app, port
     for i in $(seq 100); do grep -q '^ready$' "$T/$1-hot/out" 2>/dev/null && break; sleep 0.1; done
     for f in "$src/$1"/App.*; do sed 's/Title A/Title B/' "$f" > "$T/$1.new" && cat "$T/$1.new" > "$f"; done
   ) &
-  e=${engines# }
-  ALLOY_DEV_URL=http://127.0.0.1:$2/ in_window "$1-hot" "$here/target/web-dev" "${e%% *}" "${e%% *}"
+  ALLOY_DEV_URL=http://127.0.0.1:$2/ in_window "$1-hot" "$here/target/web-dev" "$first" "$first"
   r=$?
   kill "$server"
   [ $r = 0 ] && echo "ok   $1 hot reload" || { cat "$T/$1-hot/out" "$T/$1.vite"; }
   return $r
 }
-port=${ALLOY_PORT:-5180}
-for a in $all; do
-  case $a in react | vue | solid | svelte | preact) ;; *) continue ;; esac # html and lit have none; the others have servers of their own
-  port=$((port + 1))
-  start hot "$a" $port
-done
-finish
+case " $all " in *" react "*) hot react "${ALLOY_PORT:-5181}" || fail=1 ;; esac
 [ $fail = 0 ] && echo "ALL OK"
 exit $fail

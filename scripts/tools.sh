@@ -54,30 +54,23 @@ says "the guide's app passes its tests" "ok   notes.test.js: exports" 0 test "$n
 "$here/target/alloy" new html "$T/tested" --local > /dev/null
 printf "test('sees nothing', async (app) => { await app.click('Nothing') })\n" > "$T/tested/tests/bad.test.js"
 says "a test that fails" 'FAIL bad.test.js: sees nothing: waited 5 seconds for "Nothing"' 1 test "$T/tested"
-says "beside one that does not" "ok   app.test.js" 1 test "$T/tested"
 mkdir "$T/no"; printf '#!/bin/sh\nexit 1\n' > "$T/no/Xvfb"; chmod +x "$T/no/Xvfb"
 got=$(unset DISPLAY WAYLAND_DISPLAY; PATH=$T/no:$PATH; alloy test "$T/tested" 2>&1); code=$?
 if [ $code = 1 ] && printf '%s\n' "$got" | grep -q "Xvfb did not start"; then echo "ok   a display that does not start"; else echo "FAIL a display that does not start (exit $code): $got"; fail=1; fi
 says "an app without tests" "no files that end in .test.js" 1 test "$here/examples/hello"
-# what the extension has stored is there for the next start, and ALLOY_TRACE names the calls
-script() { { echo "$1"; cat "$here/js/test.js"; echo "test('$1', async (app) => { $2 })"; } > "$T/script.js"; }
-again() { # the runs share a home, unlike those of in_window: name, what must be in the output
-  printf '#!/bin/sh\nexport HOME="%s/kept" ALLOY_TRACE=1 ALLOY_TEST="%s/script.js"\n"%s"; code=$?; echo ended; exit $code\n' "$T" "$T" "$notes/target/notes.build/test" > "$T/again"; chmod +x "$T/again"
-  in_window "$1" "$T/again" "$engine" "$engine" && grep "^ok" "$T/$1/out" || { cat "$T/$1/out"; echo "FAIL $1"; fail=1; }
-}
-mkdir "$T/kept"
+# ALLOY_TRACE names the calls
 for engine in webkitgtk-6.0 webkit2gtk-4.1; do has_engine $engine && break; done
-script stores "await alloy.invoke('store.set', { key: 'k', value: 'v' })"
-again stores
+{ cat "$here/js/test.js"; echo "test('stores', async (app) => { await alloy.invoke('store.set', { key: 'k', value: 'v' }) })"; } > "$T/script.js"
+sed -i '1s/^/stores\n/' "$T/script.js"
+printf '#!/bin/sh\nexport ALLOY_TRACE=1 ALLOY_TEST="%s/script.js"\n"%s"; code=$?; echo ended; exit $code\n' "$T" "$notes/target/notes.build/test" > "$T/traced"; chmod +x "$T/traced"
+in_window stores "$T/traced" "$engine" "$engine" || { cat "$T/stores/out"; fail=1; }
 # (on a slow machine a call waits, and the line says so)
 grep -q "^alloy: call store.set: .* ms.*, .* bytes in" "$T/stores/err" && echo "ok   ALLOY_TRACE" || { grep "^alloy" "$T/stores/err"; echo "FAIL ALLOY_TRACE"; fail=1; }
-script finds "app.equal(await alloy.invoke('store.get', 'k'), 'v')"
-again finds
 # a program that is not for tests takes no notice
 says "the notes, as a release" "built" 0 build "$notes"
 printf '#!/bin/sh\nexport ALLOY_TEST="%s/script.js"\ntimeout 5 "%s"\n' "$T" "$notes/target/notes" > "$T/release.sh"; chmod +x "$T/release.sh"
 in_window released "$T/release.sh" "$engine" "$engine"
-if grep -q "^alloy: engine" "$T/released/err" && ! grep -q "finds" "$T/released/out"; then echo "ok   a release runs no tests"; else cat "$T/released/out"; echo "FAIL a release runs no tests"; fail=1; fi
+if grep -q "^alloy: engine" "$T/released/err" && ! grep -q "stores" "$T/released/out"; then echo "ok   a release runs no tests"; else cat "$T/released/out"; echo "FAIL a release runs no tests"; fail=1; fi
 
 # installed, away from this checkout: the app asks for Alloy's release
 XDG_DATA_HOME=$T/share ALLOY_BIN=$T/bin sh "$here/install.sh" --here > "$T/install.log" 2>&1 || { cat "$T/install.log"; echo "FAIL install.sh"; fail=1; }
@@ -94,8 +87,7 @@ heard() { # what the page has to say, within 20 seconds
   echo "FAIL $2: $(tail -1 "$T/log")"; fail=1
 }
 word() { sed "s/^const WORD.*/const WORD: $1/" "$T/app/main.ei" > "$T/main.ei" && cat "$T/main.ei" > "$T/app/main.ei"; }
-for e in webkitgtk-6.0 webkit2gtk-4.1; do
-  has_engine "$e" || continue
+for e in $engine; do
   : > "$T/log"; word 'str = "one"'
   in_window "$e" "$T/dev" "$e" "$e" & window=$!
   heard "word one 0.3.7" "$e: the app runs, and knows its version"

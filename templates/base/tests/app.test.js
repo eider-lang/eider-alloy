@@ -4,3 +4,9 @@ test('greets', async (app) => {
   await app.click('Greet')
   await app.see('Hello, Ada.')
 })
+
+test('says why it does not', async (app) => {
+  await app.type('Name', '')
+  await app.click('Greet')
+  await app.see('Type a name first.')
+})

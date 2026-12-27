@@ -25,27 +25,29 @@ beside it, before it runs `npm run build`. The templates have it. [commands.md](
 
 ## What is tested
 
-`scripts/web.sh` builds the same small app with each, and uses it in a real window, with WebKitGTK 6.0 and 4.1:
+Each has a template but Angular, and `scripts/templates.sh` makes an app of each template, checks its types, builds it and uses it in a real window: it
+renders, a field is typed into, and a command's answer and its error show.
 
-| | Version | Built app | Hot reload |
-|---|---|---|---|
-| Plain HTML and JavaScript, no build | | yes | |
-| React | 19.3 | yes | yes |
-| Vue | 3.5 | yes | yes |
-| Solid | 2.0 (with vite-plugin-solid 3.0.0-next) | yes | yes |
-| Svelte | 5.63 | yes | yes |
-| Preact | 11.3 | yes | yes |
-| Lit | 3.3 | yes | not tested |
-| Angular | 22 | yes | not tested |
+| | Version |
+|---|---|
+| Plain HTML and JavaScript, no build | |
+| React | 19.3 |
+| Vue | 3.5 |
+| Solid | 2.0 (with vite-plugin-solid 3.0.0-next) |
+| Svelte | 5.63 |
+| Preact | 11.3 |
+| Lit | 3.3 |
+| Angular | 22 |
 
-For each: rendering, state, typing into a field, a command's answer and its error, a component with its own style sheet that loads
-when it is needed, an image, and a route of the browser that survives a reload, with localStorage. Linux only so far.
+What the tools write is tested by `scripts/web.sh`, with one app for Vite (React, with WebKitGTK 6.0 and 4.1) and one for Angular: a component with its own style
+sheet that loads when it is needed, an image, and a route of the browser that survives a reload. Hot reload is Vite's, and is tested with
+React. Linux only so far.
 
 Solid 2 has no released Vite plugin yet: 3.0.0-next is the only one that supports it.
 
 ### Frameworks with a server
 
-There is no server in an app, so these need their static export: every page rendered in the build. `scripts/web.sh sites` tests that the
+There is no server in an app, so these need their static export: every page rendered in the build. `scripts/web.sh` tests that the
 same way, plus a second page:
 
 | | Version | Export | Directory |
