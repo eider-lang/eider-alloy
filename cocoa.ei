@@ -162,7 +162,8 @@ export fn on_drop(self: u64, selector: u64, drag: u64) -> i32 uses ffi {
 }
 
 /// canBecomeKeyWindow: a window without a title bar takes no keys otherwise.
-export fn on_key(self: u64, selector: u64) -> i32 { 1 }
+/// isRunning: `turn` stands for the application's own loop. A file dialog no longer answers after its "go to folder" if this says no.
+export fn on_yes(self: u64, selector: u64) -> i32 { 1 }
 
 // ---- the engine
 
@@ -192,7 +193,7 @@ pub fn load(program: String, forgets: bool) -> Cocoa uses ffi {
         ("windowDidFailToExitFullScreen:", "eider_cocoa__on_not_turned", "v@:@"),
         ("applicationShouldTerminate:", "eider_cocoa__on_terminate", "Q@:@"),
     ])
-    let window = objc.define("AlloyWindow", "NSWindow", List[("canBecomeKeyWindow", "eider_cocoa__on_key", "c@:"), ("canBecomeMainWindow", "eider_cocoa__on_key", "c@:")])
+    let window = objc.define("AlloyWindow", "NSWindow", List[("canBecomeKeyWindow", "eider_cocoa__on_yes", "c@:"), ("canBecomeMainWindow", "eider_cocoa__on_yes", "c@:")])
     let view = objc.define("AlloyView", "WKWebView", List[
         ("draggingEntered:", "eider_cocoa__on_drag", "Q@:@"),
         ("draggingUpdated:", "eider_cocoa__on_drag", "Q@:@"),
@@ -200,7 +201,7 @@ pub fn load(program: String, forgets: bool) -> Cocoa uses ffi {
         ("performDragOperation:", "eider_cocoa__on_drop", "c@:@"),
     ])
     let object = objc.get(objc.get(kind, "alloc"), "init")
-    let app = objc.get(objc.class("NSApplication"), "sharedApplication")
+    let app = objc.get(objc.define("AlloyApplication", "NSApplication", List[("isRunning", "eider_cocoa__on_yes", "c@:")]), "sharedApplication")
     objc.tell(app, "setActivationPolicy:", 0) // in the Dock, with a menu bar
     objc.tell(app, "setDelegate:", object)
     let bar = appkit.bar(List.new(), object)
@@ -467,7 +468,7 @@ impl engine.Engine for Cocoa {
             Ok(b) => { objc.call_with(message, objc.string(b)) }
             Err(why) => { objc.call_failed(message, objc.string(why)) }
         }
-        unsafe { _Block_release(message) }
+        comptime if sys.OS == "macos" { unsafe { _Block_release(message) } }
         objc.drained(pool)
     }
 

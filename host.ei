@@ -110,10 +110,13 @@ pub fn begin() -> String uses ffi {
 
 /// macOS: the program that a process runs, empty when there is none of this number.
 fn program(process: i32) -> String uses ffi {
-    let mut path: List[u8] = List.new()
-    for i in 0..4096 { path.push(0) }
-    let size = unsafe { proc_pidpath(process, inout path) }
-    utf8.lossy(bytes.slice(path, 0, if size > 0 { size as usize } else { 0 }))
+    // Without optimization all functions are linked, also those that are never called: on Linux this one must not name macOS's.
+    comptime if sys.OS == "macos" {
+        let mut path: List[u8] = List.new()
+        for i in 0..4096 { path.push(0) }
+        let size = unsafe { proc_pidpath(process, inout path) }
+        utf8.lossy(bytes.slice(path, 0, if size > 0 { size as usize } else { 0 }))
+    } else { String.from("") }
 }
 
 /// Makes a directory and those above it, for this user alone. Whether it is there now.
