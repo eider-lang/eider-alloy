@@ -13,8 +13,6 @@ pub extern "c" fn g_bytes_get_data(bytes: u64, size: u64) -> u64
 pub extern "c" fn g_bytes_get_size(bytes: u64) -> usize
 pub extern "c" fn g_bytes_new(bytes: List[u8]) -> u64
 pub extern "c" fn g_bytes_unref(bytes: u64)
-pub extern "c" fn g_file_get_contents(path: u64, text: u64, size: u64, error: u64) -> i32
-pub extern "c" fn g_file_set_contents(path: u64, text: List[u8], error: u64) -> i32
 pub extern "c" fn g_mkdir_with_parents(path: u64, mode: i32) -> i32
 pub extern "c" fn unlink(path: u64) -> i32
 pub extern "c" fn g_free(memory: u64)
@@ -123,32 +121,4 @@ pub fn pointer(array: u64, i: u64) -> u64 uses ffi {
     let mut out: u64 = 0
     for k in 0..b.len() { out = out * 256 + b[7 - k] as u64 }
     out
-}
-
-/// What a file has; empty when it is not there.
-pub fn file(path: String) -> List[u8] uses ffi {
-    let at = unsafe { g_strndup(path.bytes()) }
-    let into = unsafe { g_malloc0(16) }
-    let ok = unsafe { g_file_get_contents(at, into, into + 8, 0) }
-    unsafe { g_free(at) }
-    let mut out: List[u8] = List.new()
-    if ok != 0 {
-        let text = pointer(into, 0)
-        out = copied(text, pointer(into, 1) as usize)
-        unsafe { g_free(text) }
-    }
-    unsafe { g_free(into) }
-    out
-}
-
-/// Writes a file, and makes its directory: the file has what it had or all of `text`, never a part. Without std.fs, whose
-/// capability every app would have to grant.
-pub fn put_file(dir: String, name: String, text: List[u8]) -> Result[(), String] uses ffi {
-    let d = unsafe { g_strndup(dir.bytes()) }
-    let f = unsafe { g_strndup("{dir}/{name}".bytes()) }
-    let made = unsafe { g_mkdir_with_parents(d, 448) }
-    let wrote = unsafe { g_file_set_contents(f, text, 0) }
-    unsafe { g_free(d) }
-    unsafe { g_free(f) }
-    if wrote == 0 { Err("cannot write {dir}/{name}") } else { Ok(()) }
 }

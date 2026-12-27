@@ -21,11 +21,11 @@ import std.task
 import std.strings
 import std.utf8
 import alloy.assets
-import alloy.bus
-import alloy.clib
 import alloy.command
 import alloy.dialog
 import alloy.engine
+import alloy.freedesktop
+import alloy.host
 import alloy.menu
 import alloy.policy
 import alloy.report
@@ -34,7 +34,6 @@ import alloy.system
 import alloy.tray
 import alloy.types
 import alloy.updater
-import alloy.variant
 import alloy.webkitgtk
 
 const BRIDGE: List[u8] = comptime embed("js/bridge.js")
@@ -54,10 +53,10 @@ pub type App = { id: String, desk: Desk, window: engine.Options, web: List[u8], 
 
 /// An app whose first window shows `index.html` of `web`: a directory packed with `comptime embed_dir(..)`.
 pub fn app(title: str, web: List[u8]) -> App uses ffi {
-    let program = webkitgtk.begin()
+    let program = host.begin()
     let path = program.bytes()
     let name = bytes.slice(path, bytes.rfind_byte(path, 47).unwrap_or(0) + 1, path.len())
-    let about = webkitgtk.about()
+    let about = host.about()
     let link = Link(Chan.new(), session.credits(), atomic.new(0))
     let mut api = command.new()
     api.crashed = Some(|name: List[u8], why: String| -> () { link.tell(session.Reported("handler", utf8.lossy(name), why)) })
@@ -193,7 +192,7 @@ impl Link {
         self.wake()
     }
     fn wake(self) uses ffi {
-        if self.ready.load(atomic.SeqCst) != 0 { webkitgtk.wake() }
+        if self.ready.load(atomic.SeqCst) != 0 { host.wake() }
     }
 }
 
@@ -313,14 +312,14 @@ impl App {
     }
 
     /// The desktop's services (alloy.system), for the handlers to use. After `id` has been set.
-    fn system(self) -> system.System uses ffi { system.System(self.id, self.window.title, self.desk.program, webkitgtk.about()[1]) }
+    fn system(self) -> system.System uses ffi { system.System(self.id, self.window.title, self.desk.program, host.about()[1]) }
 
     /// New versions of the app (alloy.updater), from a directory of a web server that `alloy release` writes: `url` ends with a slash. `keys` are the public
     /// keys that `alloy key` has printed; an update needs one of them. After `id` has been set.
     fn updates(self, url: str, keys: List[str]) -> updater.Updates uses ffi {
         let mut all: List[String] = List.new()
         for k in keys { all.push(String.from(k)) }
-        updater.Updates(String.from(url), all, String.from("stable"), self.id, webkitgtk.about()[1], self.desk.program)
+        updater.Updates(String.from(url), all, String.from("stable"), self.id, host.about()[1], self.desk.program)
     }
 
     fn menus(self) -> Menus { Menus(self.link) }
@@ -338,63 +337,36 @@ impl App {
     /// thread, where a UI has to be.
     fn run(self) uses threads, ffi {
         self.check_grants()
-        if webkitgtk.marked("alloy_types") {
-            webkitgtk.print_last(self.api.typescript().bytes())
+        if host.marked("alloy_types") {
+            host.print_last(self.api.typescript().bytes())
         }
         let ui = webkitgtk.load(self.id, self.desk.program, self.forgets)
-        if handed_over(self, ui) { webkitgtk.leave() } // at once: tasks that the app has started would hold it
+        if handed_over(self, ui) { host.leave() } // at once: tasks that the app has started would hold it
         self.link.ready.store(1, atomic.SeqCst)
         drive(self, ui)
-        webkitgtk.again()
+        host.again()
     }
 }
 
 /// Where the window begins: the app's own files, or in a development build the dev server that ALLOY_DEV_URL names.
 fn first_page() -> List[u8] uses ffi {
-    if webkitgtk.marked("alloy_dev") {
-        let dev = webkitgtk.variable("ALLOY_DEV_URL")
+    if host.marked("alloy_dev") {
+        let dev = host.variable("ALLOY_DEV_URL")
         if dev.len() > 0 { return dev }
     }
     "alloy://app/".bytes()
 }
 
-const ONCE: str = "org.freedesktop.Application"
-const ONCE_XML: str = "<node><interface name='org.freedesktop.Application'><method name='Activate'><arg type='a{{sv}}' direction='in'/></method><method name='Open'><arg type='as' direction='in'/><arg type='a{{sv}}' direction='in'/></method><method name='ActivateAction'><arg type='s' direction='in'/><arg type='av' direction='in'/><arg type='a{{sv}}' direction='in'/></method></interface></node>"
-const WATCHER: str = "org.kde.StatusNotifierWatcher"
-const DBUS: str = "org.freedesktop.DBus"
-
-/// Where an app is on D-Bus: `/org/example/notes`.
-fn place(id: String) -> String {
-    let mut out = "/".bytes()
-    for c in id.bytes() { out.push(if c == 46 { 47 } else if c == 45 { 95 } else { c }) }
-    utf8.lossy(out)
-}
-
 /// Whether the app runs already, and has been told what this start was for.
-fn handed_over(app: App, ui: webkitgtk.WebKitGtk) -> bool uses ffi {
+fn handed_over[E: engine.Engine](app: App, ui: E) -> bool uses ffi {
     if app.desk.opened.is_none() { return false }
     if bytes.find_byte(app.id.bytes(), 46, 0).is_none() { panic("alloy: on_opened needs an app.id like org.example.notes") }
-    let b = bus.session()
-    // First the object, then the name: who finds the name can call.
-    if !b.offer(place(app.id), ONCE_XML, ONCE, ui.queue) { return false }
-    let own = b.call(DBUS, String.from("/org/freedesktop/DBus"), String.from(DBUS), String.from("RequestName"), "(su)", "({variant.quote(app.id)}, uint32 4)")
-    match own {
-        Ok(v) => { if v != String.from("(3,)") { return false } }
-        Err(why) => { return false }
-    }
-    let to = app.id
-    // This one's own object has the same path, but the name leads to the other.
-    let told = b.call_named(to, place(app.id), String.from(ONCE), String.from("Open"), "(asa{{sv}})", "({variant.texts(given())}, @a{{sv}} {{}})")
-    match told {
-        Ok(v) => {}
-        Err(why) => { webkitgtk.complain("alloy: the app runs already, but does not answer: {why}") }
-    }
-    true
+    freedesktop.handed_over(app.id, given(), ui.outside())
 }
 
 fn given() -> List[String] uses ffi {
     let mut out: List[String] = List.new()
-    for w in webkitgtk.words() { out.push(webkitgtk.whole(w)) }
+    for w in host.words() { out.push(host.whole(w)) }
     out
 }
 
@@ -406,7 +378,7 @@ const PATIENCE: i64 = 2000
 /// Microseconds that the window's own thread may be busy before ALLOY_TRACE says so.
 const BUSY: i64 = 50000
 
-fn drive(app: App, ui: webkitgtk.WebKitGtk) uses threads, ffi {
+fn drive[E: engine.Engine](app: App, ui: E) uses threads, ffi {
     let notes = app.link.notes
     let files: Chan[(u64, List[u8], List[u8])] = Chan.new()
     // One task finds all files: each task gets a copy of what it uses, and here that is the whole web directory.
@@ -417,24 +389,24 @@ fn drive(app: App, ui: webkitgtk.WebKitGtk) uses threads, ffi {
             let f = assets.find(web, path)
             let page = if f.kind == assets.HTML { f.body } else { List.new() }
             notes.send(session.Found(id, f, rules.header(page), range))
-            webkitgtk.wake()
+            host.wake()
         }
     })
     let state = app.system().dirs().state
     if report.begin(state) { notes.send(session.Reported("app", String.from(""), String.from("it did not close in order the last time"))) }
-    let mut run = Run(app, List[session.new(app.api, String.from(""), 0, List.new(), notes, webkitgtk.wake)], 0, 0, Map.new(), Map.new(), 0, 0, false, false, List.new(), webkitgtk.variable("ALLOY_TRACE").len() > 0)
+    let mut run = Run(app, List[session.new(app.api, String.from(""), 0, List.new(), notes, host.wake)], 0, 0, Map.new(), Map.new(), 0, 0, false, false, List.new(), host.variable("ALLOY_TRACE").len() > 0)
     run.pages[0].open = false // no window: it has the tasks that belong to none
     run.settle_in(ui)
     run.open(ui, app.window)
     let mut on = true
-    let mut began = webkitgtk.now()
+    let mut began = host.now()
     while on {
         if run.tracing {
-            let busy = webkitgtk.now() - began
-            if busy > BUSY { clib.say("alloy: the window's own thread was busy for {ms(busy)} ms".bytes()) }
+            let busy = host.now() - began
+            if busy > BUSY { host.complain("alloy: the window's own thread was busy for {ms(busy)} ms") }
         }
         ui.turn()
-        began = webkitgtk.now()
+        began = host.now()
         while let Some(e) = ui.event() {
             match e {
                 engine.Message(window, id, text) => {
@@ -486,7 +458,7 @@ fn drive(app: App, ui: webkitgtk.WebKitGtk) uses threads, ffi {
                 engine.News => {
                     let mut script = OVERLAY.copy()
                     script.extend("(".bytes())
-                    script.extend(command.encode(utf8.lossy(clib.file(utf8.lossy(webkitgtk.variable("ALLOY_DEV_ERROR"))))).unwrap_or("''".bytes()))
+                    script.extend(command.encode(utf8.lossy(host.file(utf8.lossy(host.variable("ALLOY_DEV_ERROR"))))).unwrap_or("''".bytes()))
                     script.extend(")".bytes())
                     for i in 0..run.pages.len() { if run.pages[i].open { ui.evaluate(run.pages[i].window, script) } }
                 }
@@ -507,7 +479,7 @@ fn drive(app: App, ui: webkitgtk.WebKitGtk) uses threads, ffi {
     for i in 0..run.pages.len() { if run.pages[i].open { run.remember(ui, i) } }
     for (token, to) in run.asked { to.close() }
     for (token, to) in run.clips { to.close() }
-    if !session.end(inout run.pages, ui, notes, app.link.credits) { webkitgtk.leave() }
+    if !session.end(inout run.pages, ui, notes, app.link.credits) { host.leave() }
 }
 
 /// The app while it runs, on the main thread.
@@ -544,12 +516,12 @@ impl Run {
         false
     }
 
-    fn open(inout self, ui: webkitgtk.WebKitGtk, options: engine.Options) uses threads, ffi {
+    fn open[E: engine.Engine](inout self, ui: E, options: engine.Options) uses threads, ffi {
         if let Some(i) = self.named(options.name) {
             self.show(ui, i)
             return
         }
-        let secret = webkitgtk.secret()
+        let secret = host.secret()
         let mut bridge = "(".bytes()
         bridge.extend(BRIDGE)
         bridge.extend(")('".bytes())
@@ -563,12 +535,12 @@ impl Run {
             None => 0
         }
         self.opened = self.opened % 65535 + 1
-        let mut page = session.new(self.app.for_window(options.name), options.name, self.opened, secret, self.app.link.notes, webkitgtk.wake)
-        if self.tracing { page.clock = Some(webkitgtk.now) }
+        let mut page = session.new(self.app.for_window(options.name), options.name, self.opened, secret, self.app.link.notes, host.wake)
+        if self.tracing { page.clock = Some(host.now) }
         let mut wanted = options.copy()
         wanted.files = self.app.files.is_some()
-        if options.remember || webkitgtk.marked("alloy_dev") {
-            for line in bytes.split(clib.file("{self.state()}/windows"), 10) {
+        if options.remember || host.marked("alloy_dev") {
+            for line in bytes.split(host.file("{self.state()}/windows"), 10) {
                 if let Some((name, width, height, full)) = size_in(line) {
                     if name == options.name {
                         wanted.width = width
@@ -582,12 +554,12 @@ impl Run {
         page.menu = options.menu && options.frame
         if page.menu && self.app.menu.len() > 0 { ui.set_menu(page.window, self.app.menu) }
         page.shown = options.hidden
-        page.remember = options.remember || webkitgtk.marked("alloy_dev") // `alloy dev` starts the app again and again
+        page.remember = options.remember || host.marked("alloy_dev") // `alloy dev` starts the app again and again
         if !options.hidden { page.later(PATIENCE) }
         self.pages.push(page)
     }
 
-    fn show(inout self, ui: webkitgtk.WebKitGtk, i: usize) uses ffi {
+    fn show[E: engine.Engine](inout self, ui: E, i: usize) uses ffi {
         self.pages[i].shown = true
         self.pages[i].timer.close()
         ui.change(self.pages[i].window, engine.Visible(true))
@@ -607,7 +579,7 @@ impl Run {
             }
             if i == 0 || !self.pages[i].api.may(prefix) {
                 notes.send(session.Found(request, assets.File(403, text, "alloy: this window may not read it: app.grant".bytes()), header, List.new()))
-                webkitgtk.wake()
+                host.wake()
                 return true
             }
             self.pages[i].work(|| -> () {
@@ -633,7 +605,7 @@ impl Run {
 
     /// What js/test.js has to say.
     fn tested(inout self, what: List[u8], text: List[u8]) uses ffi {
-        if what == "line".bytes() { webkitgtk.print(text) }
+        if what == "line".bytes() { host.print(text) }
         if what == "answer".bytes() {
             let lines = bytes.split(text, 10)
             let mut paths: List[String] = List.new()
@@ -642,12 +614,12 @@ impl Run {
         }
         if what == "done".bytes() {
             report.end(self.state())
-            webkitgtk.leave_with(if text == "0".bytes() { 0 } else { 3 }) // FAILED in tool/check.ei
+            host.leave_with(if text == "0".bytes() { 0 } else { 3 }) // FAILED in tool/check.ei
         }
     }
 
     /// What the page wants of its own window.
-    fn wanted(inout self, ui: webkitgtk.WebKitGtk, i: usize) uses threads, ffi {
+    fn wanted[E: engine.Engine](inout self, ui: E, i: usize) uses threads, ffi {
         while self.pages[i].wants.len() > 0 {
             let words = bytes.split(self.pages[i].wants.remove(0), 32)
             let window = self.pages[i].window
@@ -655,14 +627,14 @@ impl Run {
             if what == "ready".bytes() {
                 if !self.pages[i].shown { self.show(ui, i) }
                 updater.up(self.app.desk.program)
-                if webkitgtk.marked("alloy_test") && !self.testing && self.pages[i].name == String.from("main") {
+                if host.marked("alloy_test") && !self.testing && self.pages[i].name == String.from("main") {
                     self.testing = true
-                    let text = clib.file(utf8.lossy(webkitgtk.variable("ALLOY_TEST")))
+                    let text = host.file(utf8.lossy(host.variable("ALLOY_TEST")))
                     ui.evaluate(window, script_of(text, self.pages[i].secret))
                 }
             } else if what == "fault".bytes() && words.len() == 2 {
                 self.report(report.Report("page", self.pages[i].name, utf8.lossy(assets.decode(words[1]))))
-            } else if what == "test".bytes() && words.len() == 3 && webkitgtk.marked("alloy_test") {
+            } else if what == "test".bytes() && words.len() == 3 && host.marked("alloy_test") {
                 self.tested(words[1], assets.decode(words[2]))
             } else if what == "minimize".bytes() {
                 ui.change(window, engine.Minimize)
@@ -678,7 +650,7 @@ impl Run {
     }
 
     /// An entry of a menu: Alloy does the standard ones.
-    fn chosen(inout self, ui: webkitgtk.WebKitGtk, i: usize, id: String) uses threads, ffi {
+    fn chosen[E: engine.Engine](inout self, ui: E, i: usize, id: String) uses threads, ffi {
         let text = id.bytes()
         if !bytes.starts_with(text, "alloy:".bytes()) {
             if let Some(run) = self.app.chosen {
@@ -689,7 +661,7 @@ impl Run {
         }
         let what = bytes.slice(text, 6, text.len())
         if what == "quit".bytes() {
-            webkitgtk.quit()
+            host.quit()
         } else if what == "close".bytes() {
             self.closing(ui, i)
         } else {
@@ -702,7 +674,7 @@ impl Run {
         }
     }
 
-    fn closing(inout self, ui: webkitgtk.WebKitGtk, i: usize) uses threads, ffi {
+    fn closing[E: engine.Engine](inout self, ui: E, i: usize) uses threads, ffi {
         match self.app.closing {
             Some(may) => {
                 let window = Window(self.pages[i].name, self.app.link)
@@ -715,13 +687,13 @@ impl Run {
     fn state(self) -> String uses ffi { self.app.system().dirs().state }
 
     /// Writes how large a window is, among those of the others.
-    fn remember(self, ui: webkitgtk.WebKitGtk, i: usize) uses ffi {
+    fn remember[E: engine.Engine](self, ui: E, i: usize) uses ffi {
         if !self.pages[i].remember { return }
         let now = ui.state(self.pages[i].window)
         if now.fullscreen { return }
         let mut out: List[u8] = List.new()
         let mut before = (0, 0)
-        for line in bytes.split(clib.file("{self.state()}/windows"), 10) {
+        for line in bytes.split(host.file("{self.state()}/windows"), 10) {
             if let Some((name, width, height, full)) = size_in(line) {
                 if name == self.pages[i].name { before = (width, height) } else {
                     out.extend(line)
@@ -733,60 +705,35 @@ impl Run {
         let (w, h) = if now.maximized && before.0 > 0 { before } else if now.maximized { (self.app.window.width, self.app.window.height) } else { (now.width, now.height) }
         let m = if now.maximized { 1 } else { 0 }
         out.extend("{w} {h} {m} {self.pages[i].name}\n".bytes())
-        let kept = clib.put_file(self.state(), String.from("windows"), out)
+        let kept = host.put_file(self.state(), String.from("windows"), out)
     }
 
     /// Runs something that belongs to no window.
     fn work(inout self, run: fn()) uses threads { self.pages[0].work(run) }
 
     /// Makes the app known to the desktop. What waits for an answer is done in a task.
-    fn settle_in(inout self, ui: webkitgtk.WebKitGtk) uses threads, ffi {
-        let session_bus = bus.session()
-        let q = ui.queue
+    fn settle_in[E: engine.Engine](inout self, ui: E) uses threads, ffi {
         if let Some(take) = self.app.desk.opened {
             let words = given()
             if words.len() > 0 { self.work(|| -> () { take(words) }) }
         }
-        if self.app.desk.noticed.is_some() {
-            session_bus.listen("org.freedesktop.Notifications", "org.freedesktop.Notifications", "ActionInvoked", "", q)
-        }
-        if self.app.desk.changed.is_some() {
-            bus.system().listen("org.freedesktop.login1", "org.freedesktop.login1.Manager", "PrepareForSleep", "", q)
-            session_bus.listen("org.freedesktop.ScreenSaver", "org.freedesktop.ScreenSaver", "ActiveChanged", "", q)
-            session_bus.listen("org.gnome.ScreenSaver", "org.gnome.ScreenSaver", "ActiveChanged", "", q)
-        }
-        session_bus.listen("org.freedesktop.portal.Desktop", "org.freedesktop.portal.Settings", "SettingChanged", "org.freedesktop.appearance", q)
         let s = self.app.system()
+        for one in freedesktop.begin(s, self.wants(), ui.outside()) { self.work(one) }
         let notes = self.app.link.notes
-        let wants = self.app.desk.shortcuts.len() > 0
-        if wants {
-            session_bus.listen("org.freedesktop.portal.Desktop", "org.freedesktop.portal.Request", "Response", "", q)
-            session_bus.listen("org.freedesktop.portal.Desktop", "org.freedesktop.portal.GlobalShortcuts", "Activated", "", q)
-        }
         self.work(|| -> () {
-            if wants {
-                s.introduce()
-                if let Err(why) = s.want_shortcuts() { webkitgtk.complain("alloy: {why}") }
-            }
             if let Some(on) = s.theme().dark {
                 notes.send(session.Dark(on))
-                webkitgtk.wake()
+                host.wake()
             }
         })
-        if self.app.desk.tray.is_some() {
-            session_bus.listen(DBUS, DBUS, "NameOwnerChanged", WATCHER, q)
-            let a = session_bus.offer(String.from(tray.ITEM), tray.ITEM_XML, "org.kde.StatusNotifierItem", q)
-            let b = session_bus.offer(String.from(tray.MENU), tray.MENU_XML, "com.canonical.dbusmenu", q)
-            self.enter_tray()
-        }
     }
 
-    fn enter_tray(inout self) uses threads, ffi {
-        let b = bus.session()
-        self.work(|| -> () {
-            // Without a tray this fails, and is done again when there is one.
-            let r = b.call(WATCHER, String.from("/StatusNotifierWatcher"), String.from(WATCHER), String.from("RegisterStatusNotifierItem"), "(s)", "({variant.quote(b.name())},)")
-        })
+    /// What the app wants to hear of from the desktop.
+    fn wants(self) -> freedesktop.Wants {
+        let desk = self.app.desk
+        let mut keys: List[(String, String, String)] = List.new()
+        for k in desk.shortcuts { keys.push((k.id, k.what, k.keys)) }
+        freedesktop.Wants(desk.noticed.is_some(), desk.changed.is_some(), keys, desk.tray.is_some())
     }
 
     fn tell_system(inout self, c: system.Change) uses threads {
@@ -801,70 +748,34 @@ impl Run {
         None
     }
 
-    /// A call or a signal over D-Bus.
-    fn heard(inout self, ui: webkitgtk.WebKitGtk, said: engine.Said) uses threads, ffi {
-        let args = variant.parse(said.args.bytes()).unwrap_or(variant.Items(List.new()))
-        let first = args.part(0).unwrap_or(variant.Int(0))
-        let member = said.member
-        if said.id == 0 {
-            if member == String.from("ActionInvoked") {
-                let number = first.int().unwrap_or(0)
-                let action = args.part(1).unwrap_or(first).text().unwrap_or(String.from(""))
-                if let Some(take) = self.app.desk.noticed { self.work(|| -> () { take(number, action) }) }
-            } else if member == String.from("Response") {
-                if strings.ends_with(said.path, "/alloy_session") && first.int() == Some(0) {
-                    let session = args.part(1).unwrap_or(first).get("session_handle").unwrap_or(first).bare().text().unwrap_or(String.from(""))
-                    let mut all: List[(String, String, String)] = List.new()
-                    for k in self.app.desk.shortcuts { all.push((k.id, k.what, k.keys)) }
-                    let s = self.app.system()
-                    self.work(|| -> () { if let Err(why) = s.bind_shortcuts(session, all) { webkitgtk.complain("alloy: no global shortcuts: {why}") } })
-                }
-            } else if member == String.from("Activated") {
-                let id = args.part(1).unwrap_or(first).text().unwrap_or(String.from(""))
-                for k in self.app.desk.shortcuts { if k.id == id { self.work(k.run) } }
-            } else if member == String.from("PrepareForSleep") {
-                self.tell_system(if first == variant.Bool(true) { system.Sleep } else { system.Wake })
-            } else if member == String.from("ActiveChanged") {
-                self.tell_system(if first == variant.Bool(true) { system.Lock } else { system.Unlock })
-            } else if member == String.from("SettingChanged") {
-                if args.part(1) == Some(variant.Text(String.from("color-scheme"))) {
-                    let on = args.part(2).unwrap_or(first).bare().int() == Some(1)
-                    ui.dark(on)
-                    self.themed = true
-                    self.tell_system(system.Dark(on))
-                }
-            } else if member == String.from("NameOwnerChanged") {
-                if args.part(2) != Some(variant.Text(String.from(""))) { self.enter_tray() }
-            }
-            return
+    /// Something from the desktop.
+    fn heard[E: engine.Engine](inout self, ui: E, said: engine.Said) uses threads, ffi {
+        let what = match freedesktop.heard(self.app.system(), self.wants(), self.app.desk.tray, self.trays, said) {
+            Some(w) => w
+            None => { return }
         }
-        if said.path == place(self.app.id) {
-            if member == String.from("Open") || member == String.from("Activate") {
+        match what {
+            freedesktop.Opened(words) => {
                 if let Some(i) = self.front() { self.show(ui, i) }
-                let mut words: List[String] = List.new()
-                if member == String.from("Open") { for w in first.all() { words.push(system.path_of(w.text().unwrap_or(String.from("")))) } }
                 if let Some(take) = self.app.desk.opened { self.work(|| -> () { take(words) }) }
             }
-            if said.member == String.from("Get") || said.member == String.from("GetAll") { bus.refuse(said.id, "no properties") } else { bus.answer(said.id, "()", String.from("()")) }
-            return
-        }
-        if let Some(t) = self.app.desk.tray {
-            let reply = if said.path == String.from(tray.ITEM) { tray.item(t, self.app.id, member, said.args) } else { tray.menu_call(t, self.trays, member, said.args) }
-            match reply {
-                Some(r) => {
-                    bus.answer(said.id, r.kind, r.text)
-                    if r.chosen.len() > 0 { self.from_tray(ui, r.chosen) }
+            freedesktop.Noticed(number, action) => { if let Some(take) = self.app.desk.noticed { self.work(|| -> () { take(number, action) }) } }
+            freedesktop.Changed(change) => {
+                if let system.Dark(on) = change {
+                    ui.dark(on)
+                    self.themed = true
                 }
-                None => { bus.refuse(said.id, "not known") }
+                self.tell_system(change)
             }
-            return
+            freedesktop.Pressed(id) => { for k in self.app.desk.shortcuts { if k.id == id { self.work(k.run) } } }
+            freedesktop.Chosen(id) => { self.from_tray(id) }
+            freedesktop.Work(run) => { self.work(run) }
         }
-        bus.refuse(said.id, "not known")
     }
 
-    fn from_tray(inout self, ui: webkitgtk.WebKitGtk, id: String) uses threads, ffi {
+    fn from_tray(inout self, id: String) uses threads, ffi {
         if id == String.from("alloy:quit") {
-            webkitgtk.quit()
+            host.quit()
             return
         }
         let name = match self.front() {
@@ -878,35 +789,35 @@ impl Run {
     }
 
     /// The page's process has crashed: loads the page again, and a second time without the graphics card, a usual cause.
-    fn broken(inout self, ui: webkitgtk.WebKitGtk, i: usize) uses threads, ffi {
+    fn broken[E: engine.Engine](inout self, ui: E, i: usize) uses threads, ffi {
         self.report(report.Report("engine", self.pages[i].name, String.from("the process that shows the page has crashed")))
         let now = ui.now()
         let again = self.broke > 0 && now - self.broke < 30000000
         self.broke = now
         self.pages[i].broke = if again { self.pages[i].broke + 1 } else { 1 }
         if self.pages[i].broke > 3 {
-            webkitgtk.complain(String.from("alloy: the page keeps crashing, and is not loaded again"))
+            host.complain(String.from("alloy: the page keeps crashing, and is not loaded again"))
             return
         }
-        webkitgtk.complain(if again { String.from("alloy: the page has crashed again; it goes on without the graphics card") } else { String.from("alloy: the page has crashed, and is loaded again") })
+        host.complain(if again { String.from("alloy: the page has crashed again; it goes on without the graphics card") } else { String.from("alloy: the page has crashed, and is loaded again") })
         ui.reload(self.pages[i].window, again)
     }
 
     fn report(inout self, r: report.Report) uses threads, ffi {
-        report.keep(self.state(), webkitgtk.about()[1], r) // here, so that two at once do not lose one
+        report.keep(self.state(), host.about()[1], r) // here, so that two at once do not lose one
         if let Some(tell) = self.app.desk.reported { self.work(|| -> () { tell(r) }) }
     }
 
-    fn close(inout self, ui: webkitgtk.WebKitGtk, i: usize) uses ffi {
+    fn close[E: engine.Engine](inout self, ui: E, i: usize) uses ffi {
         self.remember(ui, i)
         self.pages[i].close(ui)
         ui.close(self.pages[i].window)
     }
 
     /// Something from a task.
-    fn note(inout self, ui: webkitgtk.WebKitGtk, n: session.Note) uses threads, ffi {
+    fn note[E: engine.Engine](inout self, ui: E, n: session.Note) uses threads, ffi {
         match n {
-            session.Traced(t) => { clib.say(traced(t)) }
+            session.Traced(t) => { host.complain(utf8.lossy(traced(t))) }
             session.Found(request, f, header, range) => {
                 let mut head = List[("Content-Security-Policy", header), ("Accept-Ranges", "bytes".bytes())]
                 let size = f.body.len()
@@ -981,8 +892,7 @@ impl Run {
             session.SetTray(t) => {
                 self.app.desk.tray = Some(t)
                 self.trays = self.trays + 1
-                bus.session().emit(tray.ITEM, "org.kde.StatusNotifierItem", "NewIcon", "()", String.from("()"))
-                bus.session().emit(tray.MENU, "com.canonical.dbusmenu", "LayoutUpdated", "(ui)", "({self.trays}, 0)")
+                freedesktop.renew_tray(self.trays)
             }
             // How it was at the start, unless it has changed since: that came first.
             session.Dark(on) => { if !self.themed { ui.dark(on) } }
@@ -1017,7 +927,7 @@ impl Run {
         None
     }
 
-    fn pass(inout self, ui: webkitgtk.WebKitGtk, key: u64, n: session.Note) uses threads, ffi {
+    fn pass[E: engine.Engine](inout self, ui: E, key: u64, n: session.Note) uses threads, ffi {
         if let Some(i) = self.numbered(key) {
             self.pages[i].note(ui, n)
             // Closed, and its last handler has ended: only now can it go, because dropping a task waits for it.
@@ -1027,12 +937,12 @@ impl Run {
 }
 
 /// Ends the app: `run` returns.
-pub fn quit() uses ffi { webkitgtk.quit() }
+pub fn quit() uses ffi { host.quit() }
 
 /// Ends the app and starts it again, from the file it was started from.
 pub fn restart() uses ffi {
-    webkitgtk.then()
-    webkitgtk.quit()
+    host.then()
+    host.quit()
 }
 
 /// Milliseconds, with one decimal.
@@ -1078,13 +988,13 @@ extern "c" fn alloy_app_main()
 
 /// `main` of the program (alloy build): the app's own `app_main`, on the process's main thread.
 export fn start() -> i32 uses ffi {
-    let program = webkitgtk.begin()
-    let words = webkitgtk.words()
+    let program = host.begin()
+    let words = host.words()
     if words.len() == 1 && words[0] == String.from(updater.PROBE) {
-        webkitgtk.print_last("alloy-probe {webkitgtk.about()[1]}\n".bytes())
+        host.print_last("alloy-probe {host.about()[1]}\n".bytes())
     }
     if updater.at_start(program) {
-        webkitgtk.start_again(program)
+        host.start_again(program)
     }
     unsafe { alloy_app_main() }
     0

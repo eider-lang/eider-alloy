@@ -1,0 +1,144 @@
+//! alloy.freedesktop: the app among the others on a Linux desktop: running once, the tray, and what the desktop tells it. All of it goes
+//! over D-Bus. The app's core sees only what has happened, as `What`; another system has a module like this one (#28).
+
+import std.strings
+import std.utf8
+import alloy.bus
+import alloy.engine
+import alloy.host
+import alloy.system
+import alloy.tray
+import alloy.variant
+
+/// What the app wants to hear of. `shortcuts` are an id, what it does, and the keys that are proposed, for each.
+pub type Wants = { notices: bool, changes: bool, shortcuts: List[(String, String, String)], tray: bool }
+
+/// What the desktop has told.
+pub type What =
+    | Opened(List[String])      // the app was started again, for these
+    | Noticed(i64, String)      // a notice was clicked: its number, and the id of the button
+    | Changed(system.Change)
+    | Pressed(String)           // the keys of this shortcut
+    | Chosen(String)            // in the tray: "tray" for the icon itself, or the id of an entry
+    | Work(fn())                // to be done in a task: it waits for an answer
+
+const ONCE: str = "org.freedesktop.Application"
+const ONCE_XML: str = "<node><interface name='org.freedesktop.Application'><method name='Activate'><arg type='a{{sv}}' direction='in'/></method><method name='Open'><arg type='as' direction='in'/><arg type='a{{sv}}' direction='in'/></method><method name='ActivateAction'><arg type='s' direction='in'/><arg type='av' direction='in'/><arg type='a{{sv}}' direction='in'/></method></interface></node>"
+const WATCHER: str = "org.kde.StatusNotifierWatcher"
+const DBUS: str = "org.freedesktop.DBus"
+const PORTAL: str = "org.freedesktop.portal.Desktop"
+
+/// Where an app is on D-Bus: `/org/example/notes`.
+fn place(id: String) -> String {
+    let mut out = "/".bytes()
+    for c in id.bytes() { out.push(if c == 46 { 47 } else if c == 45 { 95 } else { c }) }
+    utf8.lossy(out)
+}
+
+/// Whether the app runs already, and has been told what this start was for: `words`. `queue` is the engine's (`Engine.outside`).
+pub fn handed_over(id: String, words: List[String], queue: u64) -> bool uses ffi {
+    let b = bus.session()
+    // First the object, then the name: who finds the name can call.
+    if !b.offer(place(id), ONCE_XML, ONCE, queue) { return false }
+    let own = b.call(DBUS, String.from("/org/freedesktop/DBus"), String.from(DBUS), String.from("RequestName"), "(su)", "({variant.quote(id)}, uint32 4)")
+    match own {
+        Ok(v) => { if v != String.from("(3,)") { return false } }
+        Err(why) => { return false }
+    }
+    // This one's own object has the same path, but the name leads to the other.
+    let told = b.call_named(id, place(id), String.from(ONCE), String.from("Open"), "(asa{{sv}})", "({variant.texts(words)}, @a{{sv}} {{}})")
+    match told {
+        Ok(v) => {}
+        Err(why) => { host.complain("alloy: the app runs already, but does not answer: {why}") }
+    }
+    true
+}
+
+/// Makes the app known to the desktop. What it gives is to be done in a task.
+pub fn begin(s: system.System, wants: Wants, queue: u64) -> List[fn()] uses ffi {
+    let mut work: List[fn()] = List.new()
+    let b = bus.session()
+    if wants.notices { b.listen("org.freedesktop.Notifications", "org.freedesktop.Notifications", "ActionInvoked", "", queue) }
+    if wants.changes {
+        bus.system().listen("org.freedesktop.login1", "org.freedesktop.login1.Manager", "PrepareForSleep", "", queue)
+        b.listen("org.freedesktop.ScreenSaver", "org.freedesktop.ScreenSaver", "ActiveChanged", "", queue)
+        b.listen("org.gnome.ScreenSaver", "org.gnome.ScreenSaver", "ActiveChanged", "", queue)
+    }
+    b.listen(PORTAL, "org.freedesktop.portal.Settings", "SettingChanged", "org.freedesktop.appearance", queue)
+    if wants.shortcuts.len() > 0 {
+        b.listen(PORTAL, "org.freedesktop.portal.Request", "Response", "", queue)
+        b.listen(PORTAL, "org.freedesktop.portal.GlobalShortcuts", "Activated", "", queue)
+        work.push(|| -> () {
+            s.introduce()
+            if let Err(why) = s.want_shortcuts() { host.complain("alloy: {why}") }
+        })
+    }
+    if wants.tray {
+        b.listen(DBUS, DBUS, "NameOwnerChanged", WATCHER, queue)
+        let item = b.offer(String.from(tray.ITEM), tray.ITEM_XML, "org.kde.StatusNotifierItem", queue)
+        let menu = b.offer(String.from(tray.MENU), tray.MENU_XML, "com.canonical.dbusmenu", queue)
+        work.push(enter_tray())
+    }
+    work
+}
+
+fn enter_tray() -> fn() uses ffi {
+    let b = bus.session()
+    || -> () {
+        // Without a tray this fails, and is done again when there is one.
+        let r = b.call(WATCHER, String.from("/StatusNotifierWatcher"), String.from(WATCHER), String.from("RegisterStatusNotifierItem"), "(s)", "({variant.quote(b.name())},)")
+    }
+}
+
+/// The tray's icon or menu is another one now, for the time `revision`.
+pub fn renew_tray(revision: u64) uses ffi {
+    bus.session().emit(tray.ITEM, "org.kde.StatusNotifierItem", "NewIcon", "()", String.from("()"))
+    bus.session().emit(tray.MENU, "com.canonical.dbusmenu", "LayoutUpdated", "(ui)", "({revision}, 0)")
+}
+
+/// What a call or a signal means, after a call has been answered. `icon` is the app's in the tray, for the time `revision`.
+pub fn heard(s: system.System, wants: Wants, icon: Option[tray.Tray], revision: u64, said: engine.Said) -> Option[What] uses ffi {
+    let args = variant.parse(said.args.bytes()).unwrap_or(variant.Items(List.new()))
+    let first = args.part(0).unwrap_or(variant.Int(0))
+    let member = said.member
+    if said.id == 0 { return signal(s, wants, said, args, first) }
+    if said.path == place(s.id) {
+        if member == String.from("Get") || member == String.from("GetAll") {
+            bus.refuse(said.id, "no properties")
+            return None
+        }
+        bus.answer(said.id, "()", String.from("()"))
+        let mut words: List[String] = List.new()
+        if member == String.from("Open") { for w in first.all() { words.push(system.path_of(w.text().unwrap_or(String.from("")))) } } else if member != String.from("Activate") { return None }
+        return Some(Opened(words))
+    }
+    if let Some(t) = icon {
+        let reply = if said.path == String.from(tray.ITEM) { tray.item(t, s.id, member, said.args) } else { tray.menu_call(t, revision, member, said.args) }
+        if let Some(r) = reply {
+            bus.answer(said.id, r.kind, r.text)
+            return if r.chosen.len() > 0 { Some(Chosen(r.chosen)) } else { None }
+        }
+    }
+    bus.refuse(said.id, "not known")
+    None
+}
+
+fn signal(s: system.System, wants: Wants, said: engine.Said, args: variant.Value, first: variant.Value) -> Option[What] uses ffi {
+    let member = said.member
+    let on = first == variant.Bool(true)
+    if member == String.from("ActionInvoked") { return Some(Noticed(first.int().unwrap_or(0), args.part(1).unwrap_or(first).text().unwrap_or(String.from("")))) }
+    if member == String.from("Activated") { return Some(Pressed(args.part(1).unwrap_or(first).text().unwrap_or(String.from("")))) }
+    if member == String.from("PrepareForSleep") { return Some(Changed(if on { system.Sleep } else { system.Wake })) }
+    if member == String.from("ActiveChanged") { return Some(Changed(if on { system.Lock } else { system.Unlock })) }
+    if member == String.from("SettingChanged") && args.part(1) == Some(variant.Text(String.from("color-scheme"))) {
+        return Some(Changed(system.Dark(args.part(2).unwrap_or(first).bare().int() == Some(1))))
+    }
+    if member == String.from("NameOwnerChanged") && args.part(2) != Some(variant.Text(String.from(""))) { return Some(Work(enter_tray())) }
+    // The session that `begin` has asked for: the shortcuts go into it.
+    if member == String.from("Response") && strings.ends_with(said.path, "/alloy_session") && first.int() == Some(0) {
+        let session = args.part(1).unwrap_or(first).get("session_handle").unwrap_or(first).bare().text().unwrap_or(String.from(""))
+        let all = wants.shortcuts
+        return Some(Work(|| -> () { if let Err(why) = s.bind_shortcuts(session, all) { host.complain("alloy: no global shortcuts: {why}") } }))
+    }
+    None
+}

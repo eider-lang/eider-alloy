@@ -25,6 +25,7 @@ impl engine.Engine for Fake {
     fn ask(self, window: u64, token: u64, what: dialog.Request) {}
     fn read_clip(self, token: u64, kind: String) {}
     fn write_clip(self, parts: List[(String, List[u8])]) {}
+    fn outside(self) -> u64 { 0 }
     fn turn(self) {}
     fn event(self) -> Option[engine.Event] { None }
     fn answer(self, message: u64, answer: Result[List[u8], List[u8]]) {

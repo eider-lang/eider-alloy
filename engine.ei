@@ -58,7 +58,7 @@ pub type Event =
     | Answered(token: u64, answer: dialog.Answer)               // of `ask`
     | Clip(token: u64, data: Option[List[u8]])                  // of `read_clip`
     | Dropped(window: u64, paths: List[String])
-    | Heard(said: Said)                                     // over D-Bus, on Linux
+    | Heard(said: Said)                                         // from the desktop: alloy.freedesktop knows what it means
     | Broken(window: u64)                                       // the process that shows the page has ended
     | News                                                      // in a development build: `alloy dev` has something to say
     | Quit
@@ -91,6 +91,8 @@ pub trait Engine {
     fn dark(self, on: bool)
     /// Removes the window. Its messages and requests may still be answered.
     fn close(self, window: u64)
+    /// The queue into which callbacks from outside of the windows put what they were given (alloy.clib), for `event`.
+    fn outside(self) -> u64
     /// Runs the UI until something has happened, or something woke it.
     fn turn(self)
     /// What has happened since; empty when nothing is left.
