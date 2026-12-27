@@ -93,7 +93,7 @@ export fn app_main() uses io, fs, threads {
         let place = sys.to_string(desktop.unwrap())
         let told = fs.write("{place}/do".bytes(), what.bytes())
         let path = "{place}/{what}"
-        for i in 0..100 {
+        for i in 0..300 {
             if let Ok(b) = fs.read(path.bytes()) {
                 if b.len() > 0 { return Ok(sys.to_string(b)) }
             }

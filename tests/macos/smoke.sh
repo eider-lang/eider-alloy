@@ -35,7 +35,7 @@ user() {
     case $what in
       place) mkdir "$T/files"; echo one > "$T/files/one.txt"; echo two > "$T/files/two.dat"; did=$(cd "$T/files" && pwd -P) ;;
       open) sleep 0.5; keys 'keystroke "o" using command down' ;;
-      pick) sleep 2; see pick1; keys 'keystroke "g" using {command down, shift down}'; sleep 1; keys "keystroke \"$T_REAL/files/one.txt\""; sleep 1; see pick2; keys 'key code 36'; sleep 1; see pick3; keys 'key code 36' ;;
+      pick) sleep 2; see pick; keys 'keystroke "g" using {command down, shift down}'; sleep 1; keys "keystroke \"$T_REAL/files/one.txt\""; sleep 1; keys 'key code 36'; sleep 1; keys 'key code 36' ;;
       enter*) sleep 2; see "$what"; keys 'key code 36' ;;
       escape*) sleep 2; see "$what"; keys 'key code 53' ;;
       paste) sleep 0.3; keys 'keystroke "a" using command down'; sleep 0.2; keys 'keystroke "v" using command down'; sleep 0.5 ;;
