@@ -10,8 +10,11 @@ import std.utf8
 import alloy_tool.build
 import alloy_tool.run
 
+/// How the app ends when a test has failed, which its page has told. Alloy up to 0.10.7 ended with 1, as an app does that cannot start.
+const FAILED: i32 = 3
+
 /// Runs a program on a display of its own, whose number Xvfb chooses.
-const DISPLAY: str = "d=$ALLOY_TEST_HOME/display; Xvfb -displayfd 3 -screen 0 1280x800x24 3> \"$d\" 2> /dev/null & x=$!; for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do [ -s \"$d\" ] && break; sleep 0.25; done; DISPLAY=:$(cat \"$d\") \"$@\"; code=$?; kill $x; exit $code"
+const DISPLAY: str = "d=$ALLOY_TEST_HOME/display; for t in 1 2; do Xvfb -displayfd 3 -screen 0 1280x800x24 3> \"$d\" 2> /dev/null & x=$!; for i in $(seq 40); do [ -s \"$d\" ] && break 2; kill -0 $x 2> /dev/null || break; sleep 0.25; done; kill $x 2> /dev/null; done; if [ ! -s \"$d\" ]; then echo 'Xvfb did not start' >&2; exit 4; fi; DISPLAY=:$(cat \"$d\") \"$@\"; code=$?; kill $x; exit $code"
 
 pub fn run_all(a: build.App, home: String) -> Result[bool, String] uses io, fs, net {
     let mut files: List[String] = List.new()
@@ -48,7 +51,7 @@ pub fn run_all(a: build.App, home: String) -> Result[bool, String] uses io, fs, 
         if code != 0 {
             good = false
             let log = fs.read_text("{a.out}/test.log".bytes()).unwrap_or(String.from(""))
-            if code != 1 {
+            if code != FAILED {
                 let all = strings.split(log, "\n")
                 io.outln("FAIL {f}: the app ended with {code}. The end of {a.out}/test.log:".bytes())
                 let from = if all.len() > 12 { all.len() - 12 } else { 0 }

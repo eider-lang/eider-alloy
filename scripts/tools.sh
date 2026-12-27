@@ -55,6 +55,9 @@ says "the guide's app passes its tests" "ok   notes.test.js: exports" 0 test "$n
 printf "test('sees nothing', async (app) => { await app.click('Nothing') })\n" > "$T/tested/tests/bad.test.js"
 says "a test that fails" 'FAIL bad.test.js: sees nothing: waited 5 seconds for "Nothing"' 1 test "$T/tested"
 says "beside one that does not" "ok   app.test.js" 1 test "$T/tested"
+mkdir "$T/no"; printf '#!/bin/sh\nexit 1\n' > "$T/no/Xvfb"; chmod +x "$T/no/Xvfb"
+got=$(unset DISPLAY WAYLAND_DISPLAY; PATH=$T/no:$PATH; alloy test "$T/tested" 2>&1); code=$?
+if [ $code = 1 ] && printf '%s\n' "$got" | grep -q "Xvfb did not start"; then echo "ok   a display that does not start"; else echo "FAIL a display that does not start (exit $code): $got"; fail=1; fi
 says "an app without tests" "no files that end in .test.js" 1 test "$here/examples/hello"
 # what the extension has stored is there for the next start, and ALLOY_TRACE names the calls
 script() { { echo "$1"; cat "$here/js/test.js"; echo "test('$1', async (app) => { $2 })"; } > "$T/script.js"; }
