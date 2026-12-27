@@ -9,6 +9,7 @@ import std.serialization
 import json
 import alloy.bus
 import alloy.clib
+import alloy.host
 import alloy.variant
 
 extern "c" fn g_app_info_launch_default_for_uri(uri: u64, context: u64, error: u64) -> i32
@@ -147,7 +148,7 @@ impl System {
     /// The user's language, like "de-CH".
     fn language(self) -> String uses ffi {
         for name in List["LC_ALL", "LC_MESSAGES", "LANG"] {
-            let v = clib.env(name)
+            let v = host.variable(name)
             if v.len() == 0 { continue }
             let mut out: List[u8] = List.new()
             for c in v {
@@ -229,9 +230,9 @@ impl System {
     /// The app's own directories, which may not be there yet: `data` for what the user made, `config` for settings, `cache` for
     /// what can be made again, `state` for logs and the like.
     fn dirs(self) -> Dirs uses ffi {
-        let home = utf8.lossy(clib.env("HOME"))
+        let home = utf8.lossy(host.variable("HOME"))
         let place = |name: str, usual: str| -> String {
-            let v = clib.env(name)
+            let v = host.variable(name)
             if v.len() > 0 && v[0] == 47 { return "{utf8.lossy(v)}/{self.id}" }
             "{home}/{usual}/{self.id}"
         }
@@ -242,7 +243,7 @@ impl System {
     /// that is new in this version of the app needs `@[serialization(default)]`.
     fn load[T: serialization.Deserialize](self) -> Result[Option[T], String] uses ffi {
         let path = "{self.dirs().config}/settings.json"
-        let text = clib.file(path)
+        let text = host.file(path)
         if text.len() == 0 { return Ok(None) }
         let r: Result[T, serialization.Error] = json.from_bytes(text)
         match r {
@@ -254,16 +255,16 @@ impl System {
     /// Writes the settings. They are the old ones or the new ones, also when the computer stops in the middle.
     fn save[T: serialization.Serialize](self, settings: T) -> Result[(), String] uses ffi {
         match json.to_bytes(settings) {
-            Ok(b) => clib.put_file(self.dirs().config, String.from("settings.json"), b)
+            Ok(b) => host.put_file(self.dirs().config, String.from("settings.json"), b)
             Err(e) => Err(utf8.lossy(serialization.error_text(e)))
         }
     }
 
     /// Whether the app starts when the user logs in.
     fn autostart(self, on: bool) -> Result[(), String] uses ffi {
-        let mut base = utf8.lossy(clib.env("XDG_CONFIG_HOME"))
+        let mut base = utf8.lossy(host.variable("XDG_CONFIG_HOME"))
         if base.len() == 0 {
-            let home = utf8.lossy(clib.env("HOME"))
+            let home = utf8.lossy(host.variable("HOME"))
             base = "{home}/.config"
         }
         if !on {
@@ -272,16 +273,16 @@ impl System {
             unsafe { g_free(path) }
             return Ok(())
         }
-        clib.put_file("{base}/autostart", "{self.id}.desktop", "[Desktop Entry]\nType=Application\nName={self.name}\nExec=\"{self.program}\"\n".bytes())
+        host.put_file("{base}/autostart", "{self.id}.desktop", "[Desktop Entry]\nType=Application\nName={self.name}\nExec=\"{self.program}\"\n".bytes())
     }
 
     /// Makes this the app that opens links like `notes://..`, for this user: they come to `App.on_opened`. A package
     /// does this for all users when it is installed, so this is for apps without one, and for trying it.
     fn open_links(self, scheme: str) -> Result[(), String] uses ffi {
-        let data = utf8.lossy(clib.env("XDG_DATA_HOME"))
-        let home = utf8.lossy(clib.env("HOME"))
+        let data = utf8.lossy(host.variable("XDG_DATA_HOME"))
+        let home = utf8.lossy(host.variable("HOME"))
         let dir: String = if data.len() > 0 { "{data}/applications" } else { "{home}/.local/share/applications" }
-        clib.put_file(dir, "{self.id}.desktop", "[Desktop Entry]\nType=Application\nName={self.name}\nExec=\"{self.program}\" %u\nMimeType=x-scheme-handler/{scheme};\n".bytes())?
+        host.put_file(dir, "{self.id}.desktop", "[Desktop Entry]\nType=Application\nName={self.name}\nExec=\"{self.program}\" %u\nMimeType=x-scheme-handler/{scheme};\n".bytes())?
         let file = unsafe { g_strndup("{self.id}.desktop".bytes()) }
         let info = unsafe { g_desktop_app_info_new(file) }
         unsafe { g_free(file) }

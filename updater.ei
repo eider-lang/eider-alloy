@@ -9,6 +9,7 @@ import std.bytes
 import std.strings
 import std.utf8
 import alloy.clib
+import alloy.host
 import alloy.patch
 import alloy.scope
 import alloy.update
@@ -55,7 +56,7 @@ fn gone(path: String) uses ffi {
 }
 
 /// Beside the program: `trying`, the starts and the version; or `bad` and the version.
-fn state(program: String) -> List[String] uses ffi { strings.fields(utf8.lossy(clib.file(with(program, ".update")))) }
+fn state(program: String) -> List[String] uses ffi { strings.fields(utf8.lossy(host.file(with(program, ".update")))) }
 
 fn note(program: String, line: String) -> Result[(), String] uses ffi { scope.dir(dir_of(program)).write("{name_of(program)}.update", line.bytes()) }
 
@@ -159,7 +160,7 @@ impl Updates {
 
     /// Whether this machine is among the first `share` of a hundred. It is so for the whole time of a version, and another for the next one.
     fn chosen(self, o: update.Offer) -> bool uses ffi {
-        let mut text = clib.file(String.from("/etc/machine-id"))
+        let mut text = host.file(String.from("/etc/machine-id"))
         text.extend("{o.id} {o.version}".bytes())
         let h = update.hash(text).bytes()
         let mut n: u64 = 0
@@ -186,7 +187,7 @@ impl Updates {
         for p in u.offer.patches {
             if p.from != self.version || new.len() > 0 { continue }
             if let Ok(b) = self.get(p) {
-                let made = patch.patched(clib.file(self.program), b, whole.size as usize).unwrap_or(List.new())
+                let made = patch.patched(host.file(self.program), b, whole.size as usize).unwrap_or(List.new())
                 if update.hash(made) == whole.hash { new = made }
             }
         }
@@ -213,6 +214,6 @@ fn unsafe_link(from: u64, to: u64) -> i32 uses ffi { unsafe { link(from, to) } }
 
 /// This program's kind of machine, by the byte of its ELF header that says it.
 fn machine() -> str uses ffi {
-    let head = clib.file(String.from("/proc/self/exe"))
+    let head = host.file(String.from("/proc/self/exe"))
     if head.len() > 18 && head[18] == 183 { "aarch64" } else { "x86_64" }
 }

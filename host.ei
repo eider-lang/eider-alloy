@@ -1,0 +1,199 @@
+//! alloy.host: the process, and what the app's core needs of the system before there is a window: files, time, its own program.
+//! With alloy.freedesktop and the engine it is what a system has to have for Alloy (#28).
+//!
+//! On Linux it is GLib, which `begin` loads and every engine there needs.
+
+import std.bytes
+import std.utf8
+import alloy.clib
+
+extern "c" fn _exit(code: i32)
+extern "c" fn execv(path: u64, words: u64) -> i32
+extern "c" fn fflush(stream: u64) -> i32
+extern "c" fn g_canonicalize_filename(name: u64, from: u64) -> u64
+extern "c" fn g_dataset_id_set_data_full(at: u64, key: u32, value: u64, free: u64)
+extern "c" fn g_date_time_format(time: u64, format: str) -> u64
+extern "c" fn g_date_time_new_now_utc() -> u64
+extern "c" fn g_date_time_unref(time: u64)
+extern "c" fn g_file_get_contents(path: u64, text: u64, size: u64, error: u64) -> i32
+extern "c" fn g_file_set_contents(path: u64, text: List[u8], error: u64) -> i32
+extern "c" fn g_main_context_wakeup(context: u64)
+extern "c" fn getpid() -> i32
+extern "c" fn readlink(path: str, inout to: List[u8]) -> i64
+pub extern "c" fn dlopen(name: str, flags: i32) -> u64
+pub extern "c" fn g_dataset_id_get_data(at: u64, key: u32) -> u64
+pub extern "c" fn g_file_test(path: u64, what: i32) -> i32
+pub extern "c" fn g_get_monotonic_time() -> i64
+pub extern "c" fn g_main_context_default() -> u64
+pub extern "c" fn g_quark_from_string(text: str) -> u32
+
+/// Whether the build has put a mark into the program: tool/build.ei does so for a development build, which may
+/// do what a release must not.
+pub fn marked(name: str) -> bool uses ffi { clib.address(name) != 0 }
+
+/// What the build has put into the program (tool/build.ei): the lines `id`, version and name of the app. Empty without it.
+pub fn about() -> List[String] uses ffi {
+    let mut out: List[String] = List.new()
+    for l in bytes.split(clib.text(clib.address("alloy_about")), 10) { out.push(utf8.lossy(l)) }
+    while out.len() < 3 { out.push(String.from("")) }
+    out
+}
+
+/// Microseconds since some start.
+pub fn now() -> i64 uses ffi { unsafe { g_get_monotonic_time() } }
+
+/// A variable of the environment, empty without one.
+pub fn variable(name: str) -> List[u8] uses ffi { clib.env(name) }
+
+/// Text that nobody can guess.
+pub fn secret() -> List[u8] uses ffi {
+    let mut raw: List[u8] = List.new()
+    for i in 0..16 { raw.push(0) }
+    let got = unsafe { getrandom(inout raw, 0) }
+    if got != 16 { complain(String.from("alloy: the system gives no random numbers"))
+        unsafe { _exit(1) } }
+    bytes.hex(raw)
+}
+
+/// Prints `text` after what the app has printed so far, and ends the process.
+pub fn print_last(text: List[u8]) uses ffi {
+    let flushed = unsafe { fflush(0) }
+    let written = unsafe { write(1, text) }
+    unsafe { _exit(0) }
+}
+
+/// A line on the standard output, at once.
+pub fn print(line: List[u8]) uses ffi {
+    let mut out = line.copy()
+    out.push(10)
+    let written = unsafe { write(1, out) }
+}
+
+pub fn leave_with(code: i32) uses ffi {
+    let flushed = unsafe { fflush(0) }
+    unsafe { _exit(code) }
+}
+
+/// A line on the standard error.
+pub fn complain(text: String) uses ffi { clib.say(text.bytes()) }
+
+/// Ends the process now, without waiting for threads.
+pub fn leave() uses ffi {
+    again()
+    let flushed = unsafe { fflush(0) }
+    unsafe { _exit(0) }
+}
+
+// ---- the process
+
+/// Before everything else. The program's file, as it was when it started; and GLib, so that the app can use `alloy.system`
+/// before its engine is loaded. Without GLib there is no engine either, and `load` says so.
+pub fn begin() -> String uses ffi {
+    let library = unsafe { dlopen("libgio-2.0.so.0", 257) }
+    let mut path: List[u8] = List.new()
+    for i in 0..4096 { path.push(0) }
+    let size = unsafe { readlink("/proc/self/exe", inout path) }
+    utf8.lossy(bytes.slice(path, 0, if size > 0 { size as usize } else { 0 }))
+}
+
+/// What the program was started with, after its own name.
+pub fn words() -> List[String] uses ffi {
+    let mut out: List[String] = List.new()
+    for w in bytes.split(file(String.from("/proc/self/cmdline")), 0) { out.push(utf8.lossy(w)) }
+    if out.len() > 0 { out.remove(0) }
+    if out.len() > 0 { let end = out.pop() } // after the last zero
+    out
+}
+
+/// The same for a program in another directory: a file that is there gets its whole path.
+pub fn whole(word: String) -> String uses ffi {
+    let b = word.bytes()
+    if b.len() == 0 || b[0] == 45 { return word }
+    let at = unsafe { g_strndup(b) }
+    let there = unsafe { g_file_test(at, 16) }
+    let mut out = word.copy()
+    if there != 0 { out = utf8.lossy(clib.taken(unsafe { g_canonicalize_filename(at, 0) })) }
+    unsafe { g_free(at) }
+    out
+}
+
+/// Eider has no globals: what the process knows about itself is kept beside GLib's own.
+pub fn mark(name: str, value: u64) uses ffi { unsafe { g_dataset_id_set_data_full(g_main_context_default(), g_quark_from_string(name), value, 0) } }
+fn marked_as(name: str) -> u64 uses ffi { unsafe { g_dataset_id_get_data(g_main_context_default(), g_quark_from_string(name)) } }
+
+/// Has `again` start the program anew once the app has ended.
+pub fn then() uses ffi { mark("alloy-again", 1) }
+
+/// Starts `program` now, in place of this one.
+pub fn start_again(program: String) uses ffi {
+    mark("alloy-program", unsafe { g_strndup(program.bytes()) })
+    then()
+    again()
+}
+
+/// Becomes the program anew, if `then` was called.
+pub fn again() uses ffi {
+    if marked_as("alloy-again") == 0 { return }
+    let path = marked_as("alloy-program")
+    let flushed = unsafe { fflush(0) }
+    let words = unsafe { g_malloc0(16) } // the program's name, and the end
+    let mut n = path
+    let mut first: List[u8] = List.new()
+    for i in 0..8 {
+        first.push((n % 256) as u8)
+        n = n / 256
+    }
+    let same = unsafe { memcpy(words, first) }
+    let failed = unsafe { execv(path, words) }
+    clib.say("alloy: the program did not start again".bytes())
+}
+
+/// Makes `turn` return, from any thread, once the engine is loaded.
+pub fn wake() uses ffi { unsafe { g_main_context_wakeup(0) } }
+
+/// Ends the app, from any thread. Eider has no globals, so the mark is kept beside GLib's own.
+pub fn quit() uses ffi {
+    unsafe { g_dataset_id_set_data_full(g_main_context_default(), g_quark_from_string("alloy-quit"), 1, 0) }
+    unsafe { g_main_context_wakeup(0) }
+}
+
+/// What a file has; empty when it is not there.
+pub fn file(path: String) -> List[u8] uses ffi {
+    let at = unsafe { g_strndup(path.bytes()) }
+    let into = unsafe { g_malloc0(16) }
+    let ok = unsafe { g_file_get_contents(at, into, into + 8, 0) }
+    unsafe { g_free(at) }
+    let mut out: List[u8] = List.new()
+    if ok != 0 {
+        let text = clib.pointer(into, 0)
+        out = clib.copied(text, clib.pointer(into, 1) as usize)
+        unsafe { g_free(text) }
+    }
+    unsafe { g_free(into) }
+    out
+}
+
+/// Writes a file, and makes its directory: the file has what it had or all of `text`, never a part. Without std.fs, whose
+/// capability every app would have to grant.
+pub fn put_file(dir: String, name: String, text: List[u8]) -> Result[(), String] uses ffi {
+    let d = unsafe { g_strndup(dir.bytes()) }
+    let f = unsafe { g_strndup("{dir}/{name}".bytes()) }
+    let made = unsafe { g_mkdir_with_parents(d, 448) }
+    let wrote = unsafe { g_file_set_contents(f, text, 0) }
+    unsafe { g_free(d) }
+    unsafe { g_free(f) }
+    if wrote == 0 { Err("cannot write {dir}/{name}") } else { Ok(()) }
+}
+
+/// The time, for people and in order: 2026-12-26T09:30:00Z.
+pub fn stamp() -> String uses ffi {
+    let t = unsafe { g_date_time_new_now_utc() }
+    let out = utf8.lossy(clib.taken(unsafe { g_date_time_format(t, "%Y-%m-%dT%H:%M:%SZ") }))
+    unsafe { g_date_time_unref(t) }
+    out
+}
+
+pub fn pid() -> i32 uses ffi { unsafe { getpid() } }
+
+/// Whether the process of this number runs.
+pub fn alive(number: String) -> bool uses ffi { file("/proc/{number}/stat").len() > 0 }

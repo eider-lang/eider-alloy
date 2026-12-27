@@ -18,6 +18,8 @@ All of it is Eider, except the few lines of JavaScript that the page sees. There
 | `assets.ei` | Which file answers an address; pure |
 | `policy.ei`, `sha256.ei` | The Content-Security-Policy that goes with a file; pure |
 | `engine.ei` | The interface that every rendering engine implements |
+| `host.ei` | The process and what the core needs of the system before there is a window: files, time, starting again. On Linux it is GLib |
+| `freedesktop.ei` | The app among the others on a Linux desktop: running once, the tray, sleep, dark mode, shortcuts. From D-Bus to plain values |
 | `system.ei` | What the desktop offers: notices, theme, keyring, and the app's directories and settings |
 | `bus.ei`, `variant.ei`, `tray.ei` | D-Bus and its values as text, and the tray icon's protocol |
 | `webkitgtk.ei` | WebKitGTK on GTK 4 and GTK 3, and the choice between them |
@@ -34,6 +36,9 @@ All of it is Eider, except the few lines of JavaScript that the page sees. There
 The page runs in the system's webview (decided on 2026-12-26, [#2](https://github.com/klxdev/eider-alloy/issues/2)), behind an
 interface, the trait `Engine` of `engine.ei`: open a window, take a turn of the UI, give the next event, answer a message, answer a
 request. `alloy.ei` knows no toolkit, an engine knows nothing of commands, and an app does not see which engine it got.
+
+What a system has to have for Alloy is an engine, its part of `host.ei` and `system.ei`, and a module like `freedesktop.ei`. Of these
+`alloy.ei` names WebKitGTK in one place, where it loads the engine. `scope.ei`, `update.ei` and `updater.ei` still call Linux by themselves.
 
 One program works with several. It takes one when it starts, by what is installed:
 

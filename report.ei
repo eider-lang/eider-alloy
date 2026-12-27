@@ -4,12 +4,7 @@
 import std.bytes
 import std.strings
 import std.utf8
-import alloy.clib
-
-extern "c" fn g_date_time_new_now_utc() -> u64
-extern "c" fn g_date_time_format(time: u64, format: str) -> u64
-extern "c" fn g_date_time_unref(time: u64)
-extern "c" fn getpid() -> i32
+import alloy.host
 
 /// `kind` is one of:
 ///
@@ -22,42 +17,35 @@ pub type Report = { kind: str, place: String, text: String }
 /// What the file may have. The oldest reports go.
 const MOST: usize = 200000
 
-fn now() -> String uses ffi {
-    let t = unsafe { g_date_time_new_now_utc() }
-    let out = utf8.lossy(clib.taken(unsafe { g_date_time_format(t, "%Y-%m-%dT%H:%M:%SZ") }))
-    unsafe { g_date_time_unref(t) }
-    out
-}
-
 fn one_line(text: String) -> String { strings.join(strings.lines(text), " ") }
 
 /// Adds one report: a line with the time, the app's version, the kind and the place, and then the text, each line of it indented.
 pub fn keep(state: String, version: String, r: Report) uses ffi {
-    let mut all = clib.file("{state}/reports.log")
+    let mut all = host.file("{state}/reports.log")
     let place = if r.place.len() > 0 { " {one_line(r.place)}" } else { String.from("") }
-    all.extend("{now()} {version} {r.kind}{place}\n".bytes())
+    all.extend("{host.stamp()} {version} {r.kind}{place}\n".bytes())
     // eiderc calls the file of a library's app_main `lib`.
     for l in strings.lines(strings.replace(r.text, "(lib:", "(main.ei:")) { all.extend("  {l}\n".bytes()) }
     if all.len() > MOST {
         let from = bytes.find(all, "\n20".bytes(), all.len() - MOST / 2).unwrap_or(0)
         all = bytes.slice(all, from + 1, all.len())
     }
-    let kept = clib.put_file(state, String.from("reports.log"), all)
+    let kept = host.put_file(state, String.from("reports.log"), all)
 }
 
 /// Notes that the app runs. True when the last one has not closed in order.
 pub fn begin(state: String) -> bool uses ffi {
-    let before = strings.trim(utf8.lossy(clib.file("{state}/running")))
-    let alive = before.len() > 0 && clib.file("/proc/{before}/stat").len() > 0
+    let before = strings.trim(utf8.lossy(host.file("{state}/running")))
+    let alive = before.len() > 0 && host.alive(before)
     if alive { return false } // another one, which keeps its note
-    let me = unsafe { getpid() }
-    let kept = clib.put_file(state, String.from("running"), "{me}\n".bytes())
+    let me = host.pid()
+    let kept = host.put_file(state, String.from("running"), "{me}\n".bytes())
     before.len() > 0
 }
 
 pub fn end(state: String) uses ffi {
-    let me = unsafe { getpid() }
-    if strings.trim(utf8.lossy(clib.file("{state}/running"))) != "{me}" { return }
+    let me = host.pid()
+    if strings.trim(utf8.lossy(host.file("{state}/running"))) != "{me}" { return }
     let at = unsafe { g_strndup("{state}/running".bytes()) }
     let gone = unsafe { unlink(at) }
     unsafe { g_free(at) }

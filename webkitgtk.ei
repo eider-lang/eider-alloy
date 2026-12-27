@@ -20,29 +20,17 @@ import alloy.clib
 import alloy.dialog
 import alloy.engine
 import alloy.gtk
+import alloy.host
 import alloy.menu
 
-extern "c" fn dlopen(name: str, flags: i32) -> u64
-extern "c" fn readlink(path: str, inout to: List[u8]) -> i64
 extern "c" fn dlerror() -> u64
 extern "c" fn exit(code: i32)
-extern "c" fn _exit(code: i32)
-extern "c" fn fflush(stream: u64) -> i32
 
 extern "c" fn g_str_has_prefix(text: u64, prefix: u64) -> i32
-extern "c" fn g_main_context_default() -> u64
 extern "c" fn g_main_context_iteration(context: u64, wait: i32) -> i32
-extern "c" fn g_main_context_wakeup(context: u64)
-extern "c" fn g_quark_from_string(text: str) -> u32
-extern "c" fn g_dataset_id_set_data_full(at: u64, key: u32, value: u64, free: u64)
-extern "c" fn g_dataset_id_get_data(at: u64, key: u32) -> u64
 extern "c" fn g_object_ref(object: u64) -> u64
-extern "c" fn g_get_monotonic_time() -> i64
 extern "c" fn g_memory_input_stream_new_from_bytes(bytes: u64) -> u64
 
-extern "c" fn execv(path: u64, words: u64) -> i32
-extern "c" fn g_canonicalize_filename(name: u64, from: u64) -> u64
-extern "c" fn g_file_test(path: u64, what: i32) -> i32
 extern "c" fn g_set_prgname(name: u64)
 extern "c" fn g_setenv(name: str, value: str, replace: i32) -> i32
 extern "c" fn g_unix_signal_add(signal: i32, call: u64, data: u64) -> u32
@@ -179,7 +167,7 @@ export fn on_broken(view: u64, why: i32, queue: u64) uses ffi { clib.put(queue, 
 
 /// SIGTERM or SIGINT: the app ends as with its last window.
 export fn on_stop(data: u64) -> i32 uses ffi {
-    quit()
+    host.quit()
     1
 }
 
@@ -217,7 +205,7 @@ type Library = { name: str, file: str, gtk4: bool }
 pub fn load(id: String, program: String, forgets: bool) -> WebKitGtk uses ffi {
     let name = unsafe { g_strndup(id.bytes()) } // GLib before 2.72 keeps this very text
     unsafe { g_set_prgname(name) }
-    mark("alloy-program", unsafe { g_strndup(program.bytes()) })
+    host.mark("alloy-program", unsafe { g_strndup(program.bytes()) })
     nvidia()
     let only = clib.env("ALLOY_ENGINE")
     let log = clib.env("ALLOY_ENGINE_LOG").len() > 0
@@ -281,7 +269,7 @@ fn start(l: Library, forgets: bool) -> WebKitGtk uses ffi {
     }
     let queue = unsafe { g_queue_new() }
     for signal in List[2, 15] { let id = unsafe { g_unix_signal_add(signal, clib.callback("eider_webkitgtk__on_stop"), 0) } }
-    if marked("alloy_dev") { let id = unsafe { g_unix_signal_add(1, clib.callback("eider_webkitgtk__on_news"), queue) } }
+    if host.marked("alloy_dev") { let id = unsafe { g_unix_signal_add(1, clib.callback("eider_webkitgtk__on_news"), queue) } }
     // What holds the pages' storage, when that is not to outlive the app.
     let storage: u64 = if !forgets { 0 as u64 } else if l.gtk4 { unsafe { webkit_network_session_new_ephemeral() } } else { unsafe { webkit_web_context_new_ephemeral() } }
     let context = if storage != 0 && !l.gtk4 { storage } else { unsafe { webkit_web_context_get_default() } }
@@ -293,128 +281,6 @@ fn start(l: Library, forgets: bool) -> WebKitGtk uses ffi {
     unsafe { webkit_security_manager_register_uri_scheme_as_cors_enabled(security, "alloy") }
     WebKitGtk(l.gtk4, queue, storage)
 }
-
-/// Whether the build has put a mark into the program: tool/build.ei does so for a development build, which may
-/// do what a release must not.
-pub fn marked(name: str) -> bool uses ffi { clib.address(name) != 0 }
-
-/// What the build has put into the program (tool/build.ei): the lines `id`, version and name of the app. Empty without it.
-pub fn about() -> List[String] uses ffi {
-    let mut out: List[String] = List.new()
-    for l in bytes.split(clib.text(clib.address("alloy_about")), 10) { out.push(utf8.lossy(l)) }
-    while out.len() < 3 { out.push(String.from("")) }
-    out
-}
-
-/// Microseconds since some start.
-pub fn now() -> i64 uses ffi { unsafe { g_get_monotonic_time() } }
-
-/// A variable of the environment, empty without one.
-pub fn variable(name: str) -> List[u8] uses ffi { clib.env(name) }
-
-/// Text that nobody can guess.
-pub fn secret() -> List[u8] uses ffi {
-    let mut raw: List[u8] = List.new()
-    for i in 0..16 { raw.push(0) }
-    let got = unsafe { getrandom(inout raw, 0) }
-    if got != 16 { fail("alloy: the system gives no random numbers".bytes()) }
-    bytes.hex(raw)
-}
-
-/// Prints `text` after what the app has printed so far, and ends the process.
-pub fn print_last(text: List[u8]) uses ffi {
-    let flushed = unsafe { fflush(0) }
-    let written = unsafe { write(1, text) }
-    unsafe { _exit(0) }
-}
-
-/// A line on the standard output, at once.
-pub fn print(line: List[u8]) uses ffi {
-    let mut out = line.copy()
-    out.push(10)
-    let written = unsafe { write(1, out) }
-}
-
-pub fn leave_with(code: i32) uses ffi {
-    let flushed = unsafe { fflush(0) }
-    unsafe { _exit(code) }
-}
-
-/// A line on the standard error.
-pub fn complain(text: String) uses ffi { clib.say(text.bytes()) }
-
-/// Ends the process now, without waiting for threads.
-pub fn leave() uses ffi {
-    again()
-    let flushed = unsafe { fflush(0) }
-    unsafe { _exit(0) }
-}
-
-// ---- the process
-
-/// Before everything else. The program's file, as it was when it started; and GLib, so that the app can use `alloy.system`
-/// before its engine is loaded. Without GLib there is no engine either, and `load` says so.
-pub fn begin() -> String uses ffi {
-    let library = unsafe { dlopen("libgio-2.0.so.0", 257) }
-    let mut path: List[u8] = List.new()
-    for i in 0..4096 { path.push(0) }
-    let size = unsafe { readlink("/proc/self/exe", inout path) }
-    utf8.lossy(bytes.slice(path, 0, if size > 0 { size as usize } else { 0 }))
-}
-
-/// What the program was started with, after its own name.
-pub fn words() -> List[String] uses ffi {
-    let mut out: List[String] = List.new()
-    for w in bytes.split(clib.file(String.from("/proc/self/cmdline")), 0) { out.push(utf8.lossy(w)) }
-    if out.len() > 0 { out.remove(0) }
-    if out.len() > 0 { let end = out.pop() } // after the last zero
-    out
-}
-
-/// The same for a program in another directory: a file that is there gets its whole path.
-pub fn whole(word: String) -> String uses ffi {
-    let b = word.bytes()
-    if b.len() == 0 || b[0] == 45 { return word }
-    let at = unsafe { g_strndup(b) }
-    let there = unsafe { g_file_test(at, 16) }
-    let mut out = word.copy()
-    if there != 0 { out = utf8.lossy(clib.taken(unsafe { g_canonicalize_filename(at, 0) })) }
-    unsafe { g_free(at) }
-    out
-}
-
-fn mark(name: str, value: u64) uses ffi { unsafe { g_dataset_id_set_data_full(g_main_context_default(), g_quark_from_string(name), value, 0) } }
-fn marked_as(name: str) -> u64 uses ffi { unsafe { g_dataset_id_get_data(g_main_context_default(), g_quark_from_string(name)) } }
-
-/// Has `again` start the program anew once the app has ended.
-pub fn then() uses ffi { mark("alloy-again", 1) }
-
-/// Starts `program` now, in place of this one.
-pub fn start_again(program: String) uses ffi {
-    mark("alloy-program", unsafe { g_strndup(program.bytes()) })
-    then()
-    again()
-}
-
-/// Becomes the program anew, if `then` was called.
-pub fn again() uses ffi {
-    if marked_as("alloy-again") == 0 { return }
-    let path = marked_as("alloy-program")
-    let flushed = unsafe { fflush(0) }
-    let words = unsafe { g_malloc0(16) } // the program's name, and the end
-    let mut n = path
-    let mut first: List[u8] = List.new()
-    for i in 0..8 {
-        first.push((n % 256) as u8)
-        n = n / 256
-    }
-    let same = unsafe { memcpy(words, first) }
-    let failed = unsafe { execv(path, words) }
-    clib.say("alloy: the program did not start again".bytes())
-}
-
-/// Makes `turn` return, from any thread, once the engine is loaded.
-pub fn wake() uses ffi { unsafe { g_main_context_wakeup(0) } }
 
 /// GTK's word for no least size is -1.
 fn at_least(size: i32) -> i32 { if size > 0 { size } else { 0 - 1 } }
@@ -478,7 +344,7 @@ impl engine.Engine for WebKitGtk {
             unsafe { webkit_settings_set_enable_write_console_messages_to_stdout(webkit_web_view_get_settings(view), 1) }
         }
 
-        if marked("alloy_dev") { unsafe { webkit_settings_set_enable_developer_extras(webkit_web_view_get_settings(view), 1) } }
+        if host.marked("alloy_dev") { unsafe { webkit_settings_set_enable_developer_extras(webkit_web_view_get_settings(view), 1) } }
 
         let window = unsafe { gtk_window_new(0) } // GTK 4 takes no argument, and does not look at it
         let box = unsafe { gtk_box_new(1, 0) } // the menu bar goes on top of the page
@@ -641,6 +507,8 @@ impl engine.Engine for WebKitGtk {
         if self.gtk4 { unsafe { gtk_window_destroy(window) } } else { unsafe { gtk_widget_destroy(window) } }
     }
 
+    fn outside(self) -> u64 { self.queue }
+
     fn turn(self) uses ffi {
         let done = unsafe { g_main_context_iteration(0, 1) }
     }
@@ -779,10 +647,4 @@ fn serve_bytes(file: u64, status: i32, kind: str, headers: List[(str, List[u8])]
     unsafe { g_object_unref(stream) }
     unsafe { g_bytes_unref(data) }
     unsafe { g_object_unref(file) }
-}
-
-/// Ends the app, from any thread. Eider has no globals, so the mark is kept beside GLib's own.
-pub fn quit() uses ffi {
-    unsafe { g_dataset_id_set_data_full(g_main_context_default(), g_quark_from_string("alloy-quit"), 1, 0) }
-    unsafe { g_main_context_wakeup(0) }
 }
