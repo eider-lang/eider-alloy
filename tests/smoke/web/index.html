@@ -182,7 +182,7 @@
       check('or none', same(await said(none), []))
       const saved = alloy.invoke('save', from)
       await act('enter')
-      check(`a name to save under: ${JSON.stringify(await said(saved))}`, same(await said(saved), [`${from}/new.txt`]))
+      check(`a name to save under: ${JSON.stringify(await said(saved))}`, same((await said(saved)).map?.((p) => p.replace(/^\/private/, '')), [`${from}/new.txt`.replace(/^\/private/, '')])) // macOS leaves out /private, where /var is a link to
       const answer = alloy.invoke('ask')
       await act('enter2')
       check('a question: Enter is the last button', (await said(answer)) === 1)
