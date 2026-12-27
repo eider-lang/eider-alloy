@@ -1,6 +1,6 @@
 # Shipping an app: packages, updates, reports
 
-On Linux. An app needs an `id` in `alloy.toml` for all of it ([tools.md](tools.md)).
+On Linux, and packages on macOS too. An app needs an `id` in `alloy.toml` for all of it ([tools.md](tools.md)).
 
 ## Packages
 
@@ -16,6 +16,25 @@ app open those; it gets them through `app.on_opened` ([system.md](system.md)).
 does not install a program that cannot start.
 
 There is no Flatpak and no AppImage yet ([#33](https://github.com/klxdev/eider-alloy/issues/33)).
+
+### macOS
+
+```sh
+alloy package app    # target/Notes.app
+alloy package dmg    # target/notes-1.2.0-arm64.dmg: the app, to be dragged into the applications
+```
+
+On a Mac, for the kind of processor it has. The icon has to be a PNG, best with 1024 pixels. macOS knows no `_` in an id: there it is a `-`. `links` and `files` do not open the app yet.
+
+Without a certificate the app is signed for no one. It runs on the Mac that built it; one that has downloaded it refuses to open it, until its user allows it in the settings. For others you need Apple's
+developer program: `ALLOY_SIGN="Developer ID Application: Ada Lovelace (TEAMID)" alloy package dmg` signs with its certificate, with the hardened runtime, and then Apple has to check the image:
+
+```sh
+xcrun notarytool submit target/notes-1.2.0-arm64.dmg --keychain-profile <profile> --wait
+xcrun stapler staple target/notes-1.2.0-arm64.dmg
+```
+
+Alloy's tests have no certificate, so these last steps are not tested.
 
 ## Updates
 

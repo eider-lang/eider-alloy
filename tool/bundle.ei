@@ -1,0 +1,84 @@
+//! `alloy package app` and `dmg`: the app as macOS knows apps, and a disk image to drag it out of. Only on a Mac, with the programs
+//! that come with macOS and its command line tools. ALLOY_SIGN names the certificate; without one it is signed for no one, which is
+//! enough for the Mac that built it.
+
+import std.bytes
+import std.fs
+import std.strings
+import alloy_tool.build
+import alloy_tool.manifest
+import alloy_tool.package
+import alloy_tool.run
+
+fn escaped(text: String) -> String {
+    strings.replace(strings.replace(strings.replace(text, "&", "&amp;"), "<", "&lt;"), ">", "&gt;")
+}
+
+/// What macOS wants to know of an app before it runs.
+pub fn info(about: manifest.Manifest, program: String) -> String {
+    let mut out = String.from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n")
+    let mut all = List[
+        ("CFBundleIdentifier", strings.replace(about.id, "_", "-")), // macOS has no _ there
+        ("CFBundleName", about.name),
+        ("CFBundleDisplayName", about.name),
+        ("CFBundleExecutable", program),
+        ("CFBundlePackageType", String.from("APPL")),
+        ("CFBundleInfoDictionaryVersion", String.from("6.0")),
+        ("CFBundleShortVersionString", about.version),
+        ("CFBundleVersion", about.version),
+        ("LSMinimumSystemVersion", String.from("11.0")),
+    ]
+    if about.icon.len() > 0 { all.push(("CFBundleIconFile", String.from("icon"))) }
+    for (key, value) in all { out.append("<key>{key}</key><string>{escaped(value)}</string>\n") }
+    out.push_str("<key>NSHighResolutionCapable</key><true/>\n</dict>\n</plist>\n")
+    out
+}
+
+fn icon(a: build.App, to: String) -> Result[bool, String] uses io, fs, net {
+    let from = "{a.dir}/{a.about.icon}"
+    if !bytes.starts_with(fs.read(from.bytes())?, List[137 as u8, 80, 78, 71]) { return Err("the icon of a Mac app is a PNG, best with 1024 pixels: {a.about.icon} is none") }
+    let set = "{a.out}/icon.iconset"
+    let gone = fs.remove_all(set.bytes())
+    let made = fs.mkdir_all(set.bytes())?
+    for size in List[16, 32, 128, 256, 512] {
+        for (pixels, end) in List[(size, ""), (size * 2, "@2x")] {
+            let n = "{pixels}"
+            let done = package.step(List["sips".bytes(), "-z".bytes(), n.bytes(), n.bytes(), from.bytes(), "--out".bytes(), "{set}/icon_{size}x{size}{end}.png".bytes()])?
+        }
+    }
+    package.step(List["iconutil".bytes(), "-c".bytes(), "icns".bytes(), "-o".bytes(), to.bytes(), set.bytes()])
+}
+
+fn sign(what: String) -> Result[bool, String] uses io, fs, net {
+    let who = build.variable("ALLOY_SIGN")
+    let (name, time) = if who.len() > 0 { (who, "--timestamp") } else { (String.from("-"), "--timestamp=none") }
+    package.step(List["codesign".bytes(), "--force".bytes(), "--options".bytes(), "runtime".bytes(), time.bytes(), "--sign".bytes(), name.bytes(), what.bytes()])
+}
+
+/// Packs the program that has been built; the .app or .dmg that came of it.
+pub fn pack(a: build.App, kind: String, name: String) -> Result[String, String] uses io, fs, net {
+    let title = strings.replace(strings.replace(package.plain(a.about.name), "/", "-"), ":", "-")
+    let place = "{a.out}/{kind}"
+    let gone = fs.remove_all(place.bytes())
+    let app = "{place}/{title}.app"
+    let program = "{app}/Contents/MacOS/{a.name}"
+    for d in List["MacOS", "Resources"] { let made = fs.mkdir_all("{app}/Contents/{d}".bytes())? }
+    // -x leaves the names that the app looks up in itself.
+    let stripped = package.step(List["strip".bytes(), "-x".bytes(), "-o".bytes(), program.bytes(), a.program.bytes()])?
+    let mode = fs.chmod(program.bytes(), 493)?
+    let wrote = fs.write_text("{app}/Contents/Info.plist".bytes(), info(a.about, a.name))?
+    if a.about.icon.len() > 0 { let drawn = icon(a, "{app}/Contents/Resources/icon.icns")? }
+    let signed = sign(app)?
+    let target = package.fs_dir(a.program)
+    if kind == String.from("app") {
+        let to = "{target}/{title}.app"
+        let before = fs.remove_all(to.bytes())
+        let moved = fs.rename(app.bytes(), to.bytes())?
+        return Ok(to)
+    }
+    let linked = fs.symlink("/Applications".bytes(), "{place}/Applications".bytes())?
+    let to = "{target}/{name}-{a.about.version}-{package.machine()}.dmg"
+    let image = package.step(List["hdiutil".bytes(), "create".bytes(), "-quiet".bytes(), "-ov".bytes(), "-format".bytes(), "UDZO".bytes(), "-volname".bytes(), title.bytes(), "-srcfolder".bytes(), place.bytes(), to.bytes()])?
+    if build.variable("ALLOY_SIGN").len() > 0 { let sealed = sign(to)? }
+    Ok(to)
+}

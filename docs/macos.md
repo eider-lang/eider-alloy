@@ -4,13 +4,13 @@ A first version ([#28](https://github.com/klxdev/eider-alloy/issues/28)), for ma
 Intel and on macOS 26 with Apple Silicon, with real keys. There is no Eider to download for macOS yet: build it from the source of
 0.10.11 or later, as `.github/workflows/macos.yml` and `tests/macos/smoke.sh` do.
 
-**Works:** `alloy build`; windows, also without a frame and filling the screen; the app's pages, commands, streams, events and binary data;
+**Works:** `alloy build`; `alloy package app` and `dmg` ([shipping.md](shipping.md#macos)); windows, also without a frame and filling the screen; the app's pages, commands, streams, events and binary data;
 files and scopes; the clipboard; the menu bar, shortcuts and menus at the pointer; dialogs for files and messages.
 
 **Written and not tested:** files dropped on a window.
 
 **Not there yet:** the tray, notices, automatic updates, starting with the system, links that open the app, a second start that goes to the
-first, and app bundles with a signature ([#34](https://github.com/klxdev/eider-alloy/issues/34)).
+first.
 
 ## What differs from Linux
 

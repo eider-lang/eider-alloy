@@ -1,11 +1,13 @@
 //! `alloy`: makes, builds and runs Alloy apps (docs/tools.md).
 
+import core.sys
 import std.env
 import std.fs
 import std.io
 import std.strings
 import std.utf8
 import alloy_tool.build
+import alloy_tool.bundle
 import alloy_tool.caps
 import alloy_tool.check
 import alloy_tool.dev
@@ -26,7 +28,7 @@ fn help() -> String {
         "  alloy build [directory]             writes target/<name>; with --dev one that shows ALLOY_DEV_URL",
         "  alloy run [directory]               builds it and runs it",
         "  alloy test [directory]              runs tests/*.test.js in the page of the app",
-        "  alloy package <deb|rpm> [directory] a package for the system, beside the program",
+        "  alloy package <kind> [directory]    deb or rpm; on a Mac app or dmg: a package beside the program",
         "  alloy key <file>                    makes a key that signs updates, and prints its public half for app.updates",
         "  alloy release <site> [directory]    writes the app's version into the files of a web server, for app.updates.",
         "                                      ALLOY_KEY: the key's file. ALLOY_CHANNEL: stable. ALLOY_SHARE: 100 of a hundred",
@@ -133,9 +135,9 @@ fn main() uses io, fs, net, clock {
                 Err(why) => { fail(json, why) }
             }
         } else if what == String.from("package") {
-            if kind != String.from("deb") && kind != String.from("rpm") { fail(json, String.from("alloy package deb, or alloy package rpm")) }
+            if !List[String.from("deb"), String.from("rpm"), String.from("app"), String.from("dmg")].contains(kind) { fail(json, String.from("alloy package deb, rpm, app or dmg")) }
             if fs.exists("{a.dir}/alloy.caps".bytes()) { stop_if_grown(a, json) }
-            match package.pack(a, kind) {
+            match packed(a, kind) {
                 Ok(file) => { if json { io.outln("{{\"ok\":true,\"package\":{text(file)}}}".bytes()) } else { io.errln("built {file}".bytes()) } }
                 Err(why) => { fail(json, why) }
             }
@@ -183,6 +185,17 @@ fn doctor_(json: bool) uses io, fs, net {
     }
     if json { io.outln("{{\"ok\":{!bad},\"findings\":[{out}]}}".bytes()) }
     if bad { env.exit(1) }
+}
+
+/// Builds the app and packs it; the file that came of it.
+fn packed(a: build.App, kind: String) -> Result[String, String] uses io, fs, net {
+    if a.about.id.len() == 0 { return Err(String.from("a package needs the app's id in alloy.toml: id = \"org.example.notes\"")) }
+    let name = package.package_name(a.name)?
+    let mac = kind == String.from("app") || kind == String.from("dmg")
+    let on = if mac { "a Mac" } else { "Linux" }
+    if mac != (sys.OS == "macos") { return Err("alloy package {kind} needs {on}") }
+    let built = build.build(a, build.Release)?
+    if mac { bundle.pack(a, kind, name) } else { package.pack(a, kind, name) }
 }
 
 /// Ends with an error when a package can reach more than alloy.caps says.

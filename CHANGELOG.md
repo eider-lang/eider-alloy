@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `alloy package app` and `alloy package dmg`: Mac apps, signed with the certificate that `ALLOY_SIGN` names (docs/shipping.md).
+
 ## 0.10.8 (2026-12-27)
 
 A first version for macOS.

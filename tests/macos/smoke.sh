@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds tests/smoke with `alloy build` and runs it in a window, with the Eider that the workflow has built.
+# Packs tests/smoke with `alloy package dmg` and runs the app out of the disk image in a window, with the Eider that the workflow has built.
 here=$(cd "$(dirname "$0")/../.." && pwd -P)
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
@@ -17,8 +17,15 @@ echo "eider: no $tool here" >&2; exit 1
 S
 chmod +x "$T/bin/eider"
 PATH=$T/bin:$PATH; export PATH
-sh "$here/scripts/alloy.sh" build "$here/tests/smoke" || { cat "$here"/target/smoke.build/*.log; exit 1; }
-ls -l "$here/target/smoke"
+sh "$here/scripts/alloy.sh" package dmg "$here/tests/smoke" || { cat "$here"/target/smoke.build/*.log; exit 1; }
+image=$(ls "$here"/target/smoke-0.1.0-*.dmg) && ls -l "$here/target/smoke" "$image"
+hdiutil attach -quiet -nobrowse -mountpoint "$T/image" "$image" || { echo "FAIL the disk image does not open"; exit 1; }
+[ -d "$T/image/Applications/Utilities" ] || { echo "FAIL no link to the applications"; exit 1; }
+app="$T/Smoke & Co.app"
+cp -R "$T/image/Smoke & Co.app" "$app" && hdiutil detach -quiet "$T/image"
+plutil -lint "$app/Contents/Info.plist" && codesign --verify --strict --verbose=2 "$app" || { echo "FAIL the bundle"; exit 1; }
+file "$app/Contents/Resources/icon.icns" | grep -q 'Mac OS X icon' || { echo "FAIL the icon"; exit 1; }
+vtool -show-build "$app/Contents/MacOS/smoke" | grep -q 'minos 11.0' || { echo "FAIL it needs a newer macOS"; vtool -show-build "$app/Contents/MacOS/smoke"; exit 1; }
 # The user: does what the app asks for in the file did/do, with real keys, and says so in a file of that name (scripts/window.sh).
 mkdir "$T/did"
 T_REAL=$(cd "$T" && pwd -P)
@@ -46,7 +53,7 @@ user() {
   done
 }
 user 2> "$T/user.log" & user=$!
-ALLOY_TEST_DESKTOP=$T/did HOME=$T/home "$here/target/smoke" > "$T/out" 2> "$T/err" & pid=$!
+ALLOY_TEST_DESKTOP=$T/did HOME=$T/home "$app/Contents/MacOS/smoke" > "$T/out" 2> "$T/err" & pid=$!
 ( sleep 110; kill $pid 2>/dev/null && echo "FAIL not done in 110 seconds" >> "$T/out" ) & watch=$!
 wait $pid; code=$?
 kill $watch $user 2>/dev/null

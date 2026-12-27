@@ -10,7 +10,7 @@ import alloy_tool.build
 import alloy_tool.manifest
 import alloy_tool.run
 
-fn step(argv: List[List[u8]]) -> Result[bool, String] uses io, fs, net {
+pub fn step(argv: List[List[u8]]) -> Result[bool, String] uses io, fs, net {
     let o = proc.output(argv)?
     if o.code == 0 { return Ok(true) }
     let mut said = utf8.lossy(o.out)
@@ -19,14 +19,14 @@ fn step(argv: List[List[u8]]) -> Result[bool, String] uses io, fs, net {
 }
 
 /// One line without anything that a control file, a spec or a desktop entry would read as more.
-fn plain(text: String) -> String {
+pub fn plain(text: String) -> String {
     let mut out: List[u8] = List.new()
     for c in text.bytes() { out.push(if c < 32 || c == 92 || c == 37 { 32 } else { c }) }
     strings.trim(utf8.lossy(out))
 }
 
 /// The name of the package: small letters, digits, + - and dots.
-fn package_name(name: String) -> Result[String, String] {
+pub fn package_name(name: String) -> Result[String, String] {
     let mut out: List[u8] = List.new()
     for c in name.bytes() {
         let small = if c >= 65 && c <= 90 { c + 32 } else if c == 95 { 45 } else { c }
@@ -131,7 +131,7 @@ fn packed(dir: String, to: String) -> Result[List[u8], String] uses io, fs, net 
     fs.read(to.bytes())
 }
 
-fn machine() -> String uses io, fs, net { strings.trim(run.said(run.words(List["uname", "-m"])).unwrap_or(String.from("x86_64"))) }
+pub fn machine() -> String uses io, fs, net { strings.trim(run.said(run.words(List["uname", "-m"])).unwrap_or(String.from("x86_64"))) }
 
 fn deb(a: build.App, name: String) -> Result[String, String] uses io, fs, net {
     let about = a.about
@@ -160,7 +160,7 @@ fn deb(a: build.App, name: String) -> Result[String, String] uses io, fs, net {
     Ok(to)
 }
 
-fn fs_dir(path: String) -> String { utf8.lossy(fs.dirname(path.bytes())) }
+pub fn fs_dir(path: String) -> String { utf8.lossy(fs.dirname(path.bytes())) }
 
 fn rpm(a: build.App, name: String) -> Result[String, String] uses io, fs, net {
     if !run.has("rpmbuild") { return Err(String.from("an .rpm needs rpmbuild: dnf install rpm-build")) }
@@ -185,11 +185,7 @@ fn rpm(a: build.App, name: String) -> Result[String, String] uses io, fs, net {
     Ok("{to}/{file}")
 }
 
-/// Builds the app and packs it; the file that came of it.
-pub fn pack(a: build.App, kind: String) -> Result[String, String] uses io, fs, net {
-    if a.about.id.len() == 0 { return Err(String.from("a package needs the app's id in alloy.toml: id = \"org.example.notes\"")) }
-    let name = package_name(a.name)?
-    let built = build.build(a, build.Release)?
-    if kind == String.from("deb") { return deb(a, name) }
-    rpm(a, name)
+/// Packs the program that has been built; the file that came of it.
+pub fn pack(a: build.App, kind: String, name: String) -> Result[String, String] uses io, fs, net {
+    if kind == String.from("deb") { deb(a, name) } else { rpm(a, name) }
 }
