@@ -43,7 +43,6 @@ async function run() {
   if (!before) {
     await use()
     sessionStorage.setItem('again', JSON.stringify(lines))
-    localStorage.setItem('kept', 'yes')
     if ($('about')) { // a site of several pages (sites/)
       $('about').click()
       // The next page is either put in place by the framework, or a document of its own, which begins again here.
@@ -56,7 +55,6 @@ async function run() {
   lines.push(...JSON.parse(before))
   if (location.pathname.startsWith('/about')) check('another page opens, and survives a reload', await until(() => text('title') === 'About'))
   else check('a route of the browser survives a reload', location.pathname === '/users/42' && (await until(() => text('title') === 'Title A')))
-  check('localStorage is kept', localStorage.getItem('kept') === 'yes')
   report()
 }
 

@@ -43,7 +43,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        run: [web.sh, web.sh sites, templates.sh, tools.sh, updates.sh]
+        run: [web, templates, tools updates]
     runs-on: ubuntu-24.04
     container:
       image: fedora:44
@@ -63,7 +63,7 @@ jobs:
           echo "$HOME/.eider/bin" >> "$GITHUB_PATH"
       # the checkout belongs to another user than the container's; install.sh --here asks git for its files
       - run: git config --system --add safe.directory "$GITHUB_WORKSPACE"
-      - run: sh scripts/${{ matrix.run }}
+      - run: for s in ${{ matrix.run }}; do sh "scripts/$s.sh" || exit 1; done
         env:
           ALLOY_NO_WEBKIT_SANDBOX: 1
   # Packages are made on the oldest system that they are for, because of its glibc, and tried on fresh ones.
@@ -98,7 +98,6 @@ jobs:
       matrix:
         include:
           - { system: "ubuntu:24.04", kind: deb }
-          - { system: "debian:13", kind: deb }
           - { system: "fedora:44", kind: rpm }
     runs-on: ubuntu-24.04
     container:

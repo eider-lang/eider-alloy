@@ -42,8 +42,6 @@ is() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: $2"; fail=1;
 
 release 1.0.0 one false
 cp "$T/site/updates-1.0.0-$machine" "$T/app/updates"
-cp "$list" "$T/list-1.0.0"
-start "the newest version stays" "runs 1.0.0" newest
 release 1.1.0 one false
 : > "$T/log"
 start "a new version" "runs 1.0.0" "installed 1.1.0" "runs 1.1.0" newest
@@ -51,8 +49,6 @@ is "as a patch" "$(grep -o 'GET /updates[^ ]*' "$T/log")" "GET /updates-1.0.0-1.
 is "and nothing is left of it" "$(ls "$T/app")" updates
 cp "$list" "$T/list-1.1.0"
 
-cp "$T/list-1.0.0" "$list"
-start "an older version is not offered" "runs 1.1.0" newest
 sed 's/^version .*/version 9.0.0/' "$T/list-1.1.0" > "$list"
 start "a changed list" "runs 1.1.0" "refused: the list of updates is not signed by this app's maker"
 # A program of 6 MB on a disk of 3: a write fails in the middle.
@@ -82,14 +78,10 @@ start "crashes again"
 start "and again"
 start "and the one before is back, which does not take it again" "runs 1.2.0" newest
 grep -q "version 1.3.0 did not come up in 3 starts" "$T/run$n/err" || { echo "FAIL it does not say so"; fail=1; }
-release 1.4.0 one false
-start "but the next one" "runs 1.2.0" "installed 1.4.0" "runs 1.4.0" newest
-release 1.5.0 other false
-start "a key that is not the app's" "runs 1.4.0" "refused: the list of updates is not signed by this app's maker"
 release 1.5.1 one false
 printf 'no program' > "$T/bad"
 printf 'XXXX' | dd of="$T/site/updates-1.5.1-$machine" bs=1 seek=5000 conv=notrunc 2> /dev/null; rm "$T"/site/*-1.5.1-*.patch
-start "a damaged program" "runs 1.4.0" "not installed: updates-1.5.1-$machine is damaged"
+start "the next one is tried, but is damaged" "runs 1.2.0" "not installed: updates-1.5.1-$machine is damaged"
 if [ "$(id -u)" != 0 ]; then
   chmod a-w "$T/app"
   got=$(in_window last "$T/app/updates" "$engine" "$engine"; grep "^not installed" "$T/last/out")

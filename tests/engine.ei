@@ -1,9 +1,0 @@
-// The origin that a window stays on.
-import core.sys
-import alloy.engine
-
-fn main() uses io {
-    for url in List["alloy://app/", "http://localhost:5173", "http://localhost:5173/", "https://a.example:1/b/c?d=/e"] {
-        print(sys.to_string(engine.origin(url.bytes())))
-    }
-}

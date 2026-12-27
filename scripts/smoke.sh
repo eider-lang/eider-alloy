@@ -1,6 +1,6 @@
 #!/bin/sh
 # Build tests/smoke and run it in a real window (scripts/window.sh), once with each engine that is
-# installed, at the same time. With both, also as on a system without the preferred one: a broken
+# installed, at the same time. With both, the second as on a system without the preferred one: a broken
 # libwebkitgtk-6.0 that is found first stands for one that is missing.
 here=$(cd "$(dirname "$0")/.." && pwd -P)
 T=$(mktemp -d)
@@ -12,13 +12,14 @@ export ALLOY_DEV_URL=http://127.0.0.1:9/ # a release build must not follow it
 jobs=
 for e in webkitgtk-6.0 webkit2gtk-4.1; do
   has_engine "$e" || { echo "skip $e: not installed"; continue; }
+  if [ -n "$jobs" ]; then
+    mkdir "$T/broken"
+    : > "$T/broken/libwebkitgtk-6.0.so.4"
+    LD_LIBRARY_PATH=$T/broken in_window "$e" "$smoke" "" "$e" & jobs="$jobs $e:$!"
+    continue
+  fi
   in_window "$e" "$smoke" "$e" "$e" & jobs="$jobs $e:$!"
 done
-case $jobs in *6.0*4.1*)
-  mkdir "$T/broken"
-  : > "$T/broken/libwebkitgtk-6.0.so.4"
-  LD_LIBRARY_PATH=$T/broken in_window fallback "$smoke" "" webkit2gtk-4.1 & jobs="$jobs fallback:$!"
-esac
 fail=0
 for j in $jobs; do
   wait "${j#*:}" || fail=1

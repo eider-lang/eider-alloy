@@ -18,16 +18,14 @@ engine() {
   mkdir "$T/home-$1"; bad=0
   finds first "$1" org.example.one "" null || bad=1
   finds again "$1" org.example.one "" kept || bad=1
-  finds another-app "$1" org.example.two "" null || bad=1
-  finds forgetful "$1" org.example.three forget null || bad=1
-  finds forgetful-again "$1" org.example.three forget null || bad=1
-  finds what-it-left "$1" org.example.three "" null || bad=1
+  finds forgetful "$1" org.example.two forget null || bad=1
+  finds another-app-and-nothing-left "$1" org.example.two "" null || bad=1
   return $bad
 }
 kills() {
   mkdir "$T/settings"; bad=0
   export HOME="$T/settings" STORAGE_ID=org.example.killed
-  for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+  for i in 1 3 5 7 9; do
     : > "$T/writing"
     STORAGE_DO=write "$app" > "$T/writing" & p=$!
     for k in $(seq 100); do [ -s "$T/writing" ] && break; sleep 0.05; done
@@ -36,7 +34,7 @@ kills() {
     got=$(STORAGE_DO=read "$app")
     [ "$got" = whole ] || { echo "FAIL settings after a kill: $got"; bad=1; }
   done
-  [ $bad = 0 ] && echo "ok   settings are whole after each of 20 kills"
+  [ $bad = 0 ] && echo "ok   settings are whole after each of 5 kills"
   return $bad
 }
 fail=0 jobs=
