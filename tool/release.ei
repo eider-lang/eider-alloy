@@ -12,6 +12,7 @@ import alloy_tool.build
 import alloy_tool.bundle
 import alloy_tool.patch
 import alloy_tool.run
+import alloy_tool.setup
 import alloy_tool.win
 
 /// For how many versions before there are patches.
@@ -99,7 +100,7 @@ pub fn publish(a: build.App, site: String, key: String, channel: String, share: 
     if !fs.exists("{site}/{name}".bytes()) {
         let built = build.build(a, build.Release)?
         let to = "{site}/{name}"
-        if sys.OS == "macos" { let wrote = fs.write(to.bytes(), bundle_of(a)?)? } else if run.has("strip") {
+        if sys.OS == "macos" { let wrote = fs.write(to.bytes(), bundle_of(a)?)? } else if win.on() { let wrote = fs.write(to.bytes(), fs.read(setup.finished(a)?.bytes())?)? } else if run.has("strip") {
             let o = proc.output(List["strip".bytes(), "-o".bytes(), to.bytes(), a.program.bytes()])?
             if o.code != 0 { return Err(utf8.lossy(o.err)) }
         } else { let wrote = fs.write_mode(to.bytes(), fs.read(a.program.bytes())?, 493)? }

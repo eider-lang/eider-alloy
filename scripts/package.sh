@@ -1,19 +1,69 @@
 #!/bin/sh
 # Packages (alloy package) of the test app tests/alloy-parcel.
 #
-#   sh scripts/package.sh build <directory>   makes a .deb, and an .rpm where there is rpmbuild
+#   sh scripts/package.sh build <directory>   makes a .deb, and an .rpm where there is rpmbuild; on Windows an installer
 #   sh scripts/package.sh try <file>          as root, on a system that may be thrown away: installs it, which has to bring WebKitGTK,
-#                                             starts the app from its menu entry, and removes it
+#                                             starts the app from its menu entry, and removes it. An installer for Windows
+#                                             needs no administrator, but writes into the registry of the user
 here=$(cd "$(dirname "$0")/.." && pwd -P)
 die() { echo "FAIL $*"; exit 1; }
 case $1 in
 build)
   mkdir -p "$2" && ALLOY_OUT=$(cd "$2" && pwd -P) && export ALLOY_OUT || exit 1
+  if command -v cygpath > /dev/null; then
+    ALLOY_OUT=$(cygpath -m "$ALLOY_OUT")
+    # The same app with an icon that Windows knows, as near to Alloy as the first, whose path to it is ../..
+    app=$here/target/parcel signed=$ALLOY_OUT/signed.txt
+    rm -rf "$app" "$signed"; mkdir -p "$here/target" && cp -r "$here/tests/alloy-parcel" "$app" && cp "$here/tests/smoke/icon.png" "$app/" || exit 1
+    sed -i 's/icon.svg/icon.png/' "$app/alloy.toml"
+    # Nobody's signature: it only says which files it was asked for.
+    ALLOY_SIGN="echo %1>> \"$(cygpath -w "$signed")\"" sh "$here/scripts/alloy.sh" package exe "$app" || die "exe"
+    [ "$(grep -c '^".*"' "$signed")" = 3 ] || die "the program, uninstaller and installer are signed: $(cat "$signed")"
+    echo "ok   the program, its uninstaller and the installer are signed"
+    exit
+  fi
   sh "$here/scripts/alloy.sh" package deb "$here/tests/alloy-parcel" || die "deb"
   if command -v rpmbuild > /dev/null; then sh "$here/scripts/alloy.sh" package rpm "$here/tests/alloy-parcel" || die "rpm"; else echo "skip rpm: no rpmbuild"; fi
   ;;
 try)
   file=$(cd "$(dirname "$2")" && pwd -P)/$(basename "$2")
+  if command -v cygpath > /dev/null; then
+    export MSYS_NO_PATHCONV=1
+    at="$(cygpath "$LOCALAPPDATA")/Programs/Alloy's parcel" program="$at/alloy-parcel.exe"
+    link="$(cygpath "$APPDATA")/Microsoft/Windows/Start Menu/Programs/Alloy's parcel.lnk"
+    classes='HKCU\Software\Classes' about='HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\org.example.alloy_parcel'
+    has() { if [ -n "$3" ]; then reg query "$1" /v "$3"; else reg query "$1" /ve; fi 2> /dev/null | grep -qF "$2" || die "$1 $3 is not $2: $(reg query "$1" 2>&1)"; }
+    "$file" /S || die "it does not install: $?"
+    [ -f "$program" ] && [ -f "$at/uninstall.exe" ] || die "it installs nothing: $(ls "$at" 2>&1)"
+    echo "ok   it installs"
+    [ -f "$link" ] || die "its entry in the start menu"
+    has "$about" 0.4.2 DisplayVersion; has "$about" "Alloy's parcel" DisplayName
+    opens="\"$(cygpath -w "$program")\" \"%1\""
+    has "$classes\\alloy-parcel\\shell\\open\\command" "$opens"; has "$classes\\org.example.alloy_parcel.file\\shell\\open\\command" "$opens"
+    reg query "$classes\\.md\\OpenWithProgids" /v org.example.alloy_parcel.file > /dev/null || die "the files that it opens"
+    echo "ok   its entry in the start menu, and what it opens"
+    works() {
+      got=$(timeout 60 "$program" 2>&1)
+      case $got in *"parcel 0.4.2 runs"*) echo "ok   $1" ;; *) die "$1: $got" ;; esac
+    }
+    works "it runs"
+    # Another program in its place, which runs for a while
+    cp "$(cygpath "$SYSTEMROOT")/System32/ping.exe" "$program" && { "$program" -n 60 127.0.0.1 > /dev/null & }
+    sleep 1
+    "$file" /S || die "it does not install over a program that runs: $?"
+    kill $!; wait $! 2> /dev/null
+    works "it installs over a program that runs"
+    reg add 'HKCU\Software\Microsoft\Windows\CurrentVersion\Run' /v org.example.alloy_parcel /d x /f > /dev/null
+    "$at/uninstall.exe" /S
+    for i in $(seq 60); do [ -e "$at" ] || break; sleep 0.5; done # it goes on in a copy of itself
+    sleep 1
+    [ ! -e "$at" ] && [ ! -e "$link" ] || die "it leaves $(ls "$at" "$link" 2>&1)"
+    left=$(reg query 'HKCU\Software' /s /f parcel 2>&1 | grep -E "^HKEY.*(Classes|Uninstall|CurrentVersion.Run)" | grep -v "Local Settings")
+    [ -z "$left" ] || die "it leaves $left"
+    echo "ok   it is removed, and leaves nothing"
+    echo "ALL OK"
+    exit
+  fi
   export DEBIAN_FRONTEND=noninteractive
   case $file in
     *.deb) apt-get update -qq && apt-get install -y -qq --no-install-recommends "$file" xvfb dbus desktop-file-utils > /tmp/install.log 2>&1 ;;
@@ -22,7 +72,7 @@ try)
   echo "ok   it installs"
   entry=/usr/share/applications/org.example.alloy_parcel.desktop
   desktop-file-validate "$entry" || die "the menu entry"
-  grep -q "^MimeType=text/x-parcel;x-scheme-handler/alloy-parcel;" "$entry" || die "what it opens: $(cat "$entry")"
+  grep -q "^MimeType=text/x-parcel;text/markdown;x-scheme-handler/alloy-parcel;" "$entry" || die "what it opens: $(cat "$entry")"
   [ -f /usr/share/icons/hicolor/scalable/apps/org.example.alloy_parcel.svg ] || die "the icon"
   echo "ok   its menu entry and icon"
   Xvfb :97 -screen 0 1024x768x24 > /dev/null 2>&1 & x=$!
@@ -37,5 +87,5 @@ try)
   echo "ok   it is removed, and leaves nothing"
   echo "ALL OK"
   ;;
-*) sed -n '2,7s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
+*) sed -n '2,8s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
 esac

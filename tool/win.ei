@@ -84,7 +84,7 @@ fn quoted(text: String) -> String {
 }
 
 /// `1.2.3` as the four numbers that Windows has.
-fn four(version: String) -> String {
+pub fn four(version: String) -> String {
     let mut out = String.from("")
     let parts = strings.split(strings.split(strings.split(version, "-")[0], "+")[0], ".")
     for i in 0..(4 as usize) {

@@ -1,0 +1,173 @@
+//! `alloy package exe`: an installer for Windows, which NSIS makes. It is for one user and needs no administrator, so that
+//! `app.updates` can replace the program later. ALLOY_SIGN is the command that signs a file, which it has as %1.
+
+import core.sys
+import std.bytes
+import std.fs
+import std.io
+import std.strings
+import alloy_tool.build
+import alloy_tool.manifest
+import alloy_tool.package
+import alloy_tool.run
+import alloy_tool.win
+
+/// The names that files of a media type end with. Windows knows files by these alone.
+pub fn ends_of(media: String) -> List[String] {
+    for (one, ends) in List[("text/plain", "txt"), ("text/markdown", "md markdown"), ("text/html", "html htm"), ("text/csv", "csv"), ("application/json", "json"), ("application/xml", "xml"), ("text/xml", "xml"), ("application/pdf", "pdf"), ("application/zip", "zip"), ("image/png", "png"), ("image/jpeg", "jpg jpeg"), ("image/gif", "gif"), ("image/webp", "webp"), ("image/svg+xml", "svg"), ("audio/mpeg", "mp3"), ("audio/ogg", "ogg"), ("audio/flac", "flac"), ("video/mp4", "mp4"), ("video/webm", "webm")] {
+        if media == String.from(one) { return strings.fields(ends) }
+    }
+    List.new()
+}
+
+/// A text as it stands between the quotes of an NSIS script.
+fn inside(text: String) -> String { strings.replace(strings.replace(text, "$", "$$"), "\"", "$\\\"") }
+fn quoted(text: String) -> String { "\"{inside(text)}\"" }
+
+fn backward(path: String) -> String { if win.on() { strings.replace(path, "/", "\\") } else { path } }
+
+/// The folder of the app and its name in the start menu: what Windows allows in a file's name.
+pub fn title(name: String) -> String {
+    let mut out = package.plain(name)
+    for c in List["/", ":", "*", "?", "\"", "<", ">", "|"] { out = strings.replace(out, c, "-") }
+    while strings.ends_with(out, ".") || strings.ends_with(out, " ") { out = strings.trim(strings.trim_suffix(out, ".")) }
+    out
+}
+
+/// What the script is made of. `program` is the file that is installed as `<name>.exe`; `sign` is a batch file, or nothing.
+pub type Parts = { name: String, program: String, icon: String, to: String, sign: String, arch: String, size: u64 }
+
+const WEBVIEW2: str = "Microsoft\\EdgeUpdate\\Clients\\{{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}}"
+
+/// The installer, as an NSIS script.
+pub fn script(about: manifest.Manifest, p: Parts) -> String {
+    let name = inside(title(about.name))
+    let shown = quoted(package.plain(about.name))
+    let exe = "{p.name}.exe"
+    let gone = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{about.id}"
+    let kind = "{about.id}.file"
+    let command = "'\"$INSTDIR\\{exe}\" \"%1\"'"
+    let mut out = String.from("Unicode true\nManifestDPIAware true\nSetCompressor /SOLID lzma\nRequestExecutionLevel user\n!include MUI2.nsh\n")
+    out.append("Name {shown}\nBrandingText \" \"\nOutFile {quoted(p.to)}\nInstallDir \"$LOCALAPPDATA\\Programs\\{name}\"\nInstallDirRegKey HKCU \"{gone}\" InstallLocation\n")
+    let version = strings.replace(win.four(about.version), ",", ".")
+    out.append("VIProductVersion {version}\nVIAddVersionKey ProductName {shown}\nVIAddVersionKey FileDescription {shown}\nVIAddVersionKey FileVersion {quoted(about.version)}\nVIAddVersionKey ProductVersion {quoted(about.version)}\n")
+    let maker = package.plain(strings.trim(strings.split(about.publisher, "<")[0]))
+    out.append("VIAddVersionKey CompanyName {quoted(maker)}\nVIAddVersionKey LegalCopyright {quoted(maker)}\n")
+    if p.icon.len() > 0 { out.append("!define MUI_ICON {quoted(p.icon)}\n!define MUI_UNICON {quoted(p.icon)}\n") }
+    if p.sign.len() > 0 { out.append("!uninstfinalize 'call \"{p.sign}\" \"%1\"' = 0\n") }
+    out.append("!define MUI_FINISHPAGE_RUN \"$INSTDIR\\{exe}\"\n")
+    out.push_str("!insertmacro MUI_PAGE_DIRECTORY\n!insertmacro MUI_PAGE_INSTFILES\n!insertmacro MUI_PAGE_FINISH\n!insertmacro MUI_UNPAGE_CONFIRM\n!insertmacro MUI_UNPAGE_INSTFILES\n!insertmacro MUI_LANGUAGE English\n")
+
+    let system = if p.arch == String.from("arm64") { "ARM64" } else { "64-bit" }
+    // The installer itself is a 32-bit program; Windows tells such ones the real processor here.
+    out.push_str("Function .onInit\nReadEnvStr $0 PROCESSOR_ARCHITEW6432\n")
+    out.push_str(if p.arch == String.from("arm64") { "StrCmp $0 ARM64 right\n" } else { "StrCmp $0 \"\" 0 right\n" })
+    out.append("MessageBox MB_ICONSTOP \"This app is for {system} Windows.\" /SD IDOK\nSetErrorLevel 2\nQuit\nright:\nFunctionEnd\n")
+
+    out.push_str("Section\nSetOutPath $INSTDIR\n")
+    // A program that runs can be renamed, not replaced. The app removes .gone at its next start; the other two are of an update.
+    out.append("Delete \"$INSTDIR\\{exe}.gone\"\nDelete \"$INSTDIR\\{exe}\"\nIfFileExists \"$INSTDIR\\{exe}\" 0 free\nClearErrors\nRename \"$INSTDIR\\{exe}\" \"$INSTDIR\\{exe}.gone\"\nIfErrors 0 free\n")
+    out.push_str("MessageBox MB_ICONSTOP \"The app is running. Close it, and start this again.\" /SD IDOK\nSetErrorLevel 2\nAbort\nfree:\n")
+    out.append("Delete \"$INSTDIR\\{exe}.old\"\nDelete \"$INSTDIR\\{exe}.update\"\nClearErrors\nFile \"/oname={exe}\" {quoted(p.program)}\nIfErrors 0 written\nSetErrorLevel 2\nAbort\nwritten:\n")
+    out.append("WriteUninstaller \"$INSTDIR\\uninstall.exe\"\nCreateShortcut \"$SMPROGRAMS\\{name}.lnk\" \"$INSTDIR\\{exe}\" \"\" \"$INSTDIR\\{exe}\" 0 SW_SHOWNORMAL \"\" {quoted(package.plain(about.description))}\n")
+    for (key, value) in List[("DisplayName", shown), ("DisplayVersion", quoted(about.version)), ("Publisher", quoted(maker)), ("URLInfoAbout", quoted(package.plain(about.homepage))), ("DisplayIcon", "\"$INSTDIR\\{exe}\""), ("InstallLocation", String.from("$INSTDIR")), ("UninstallString", String.from("'\"$INSTDIR\\uninstall.exe\"'")), ("QuietUninstallString", String.from("'\"$INSTDIR\\uninstall.exe\" /S'"))] {
+        if value != String.from("\"\"") { out.append("WriteRegStr HKCU \"{gone}\" {key} {value}\n") }
+    }
+    for (key, value) in List[("NoModify", 1 as u64), ("NoRepair", 1), ("EstimatedSize", p.size)] { out.append("WriteRegDWORD HKCU \"{gone}\" {key} {value}\n") }
+    let link = quoted("URL:{package.plain(about.name)}")
+    // As `open_links` of alloy/shell.ei writes them.
+    for l in strings.fields(about.links) {
+        let at = "Software\\Classes\\{l}"
+        out.append("WriteRegStr HKCU \"{at}\" \"\" {link}\nWriteRegStr HKCU \"{at}\" \"URL Protocol\" \"\"\nWriteRegStr HKCU \"{at}\\shell\\open\\command\" \"\" {command}\n")
+    }
+    let mut ends: List[String] = List.new()
+    for f in strings.fields(about.files) { for e in ends_of(f) { if !ends.contains(e) { ends.push(e) } } }
+    if ends.len() > 0 {
+        out.append("WriteRegStr HKCU \"Software\\Classes\\{kind}\" \"\" {shown}\nWriteRegStr HKCU \"Software\\Classes\\{kind}\\DefaultIcon\" \"\" \"$INSTDIR\\{exe},0\"\nWriteRegStr HKCU \"Software\\Classes\\{kind}\\shell\\open\\command\" \"\" {command}\n")
+        for e in ends { out.append("WriteRegStr HKCU \"Software\\Classes\\.{e}\\OpenWithProgids\" \"{kind}\" \"\"\n") }
+    }
+    let told = "System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'\n"
+    out.push_str(told)
+
+    // Windows 11 has WebView2, and most of Windows 10. HKLM is that of 32-bit programs here, where it is written.
+    for root in List["HKLM", "HKCU"] { out.append("ReadRegStr $0 {root} \"Software\\{WEBVIEW2}\" pv\nStrCmp $0 \"\" +2\nStrCmp $0 \"0.0.0.0\" 0 page\n") }
+    out.push_str("InitPluginsDir\nDetailPrint \"Getting Microsoft's WebView2, which shows the app's pages\"\nnsExec::ExecToLog '\"$SYSDIR\\curl.exe\" -fsSL --proto =https --proto-redir =https -o \"$PLUGINSDIR\\webview2.exe\" \"https://go.microsoft.com/fwlink/p/?LinkId=2124703\"'\nPop $0\nStrCmp $0 0 0 none\n")
+    out.push_str("ExecWait '\"$PLUGINSDIR\\webview2.exe\" /silent /install' $0\nIntCmp $0 0 page\nnone:\nMessageBox MB_ICONEXCLAMATION \"The app is installed, but needs WebView2, which could not be installed. It is at https://developer.microsoft.com/microsoft-edge/webview2\" /SD IDOK\npage:\nSectionEnd\n")
+
+    out.append("Section Uninstall\nagain:\nDelete \"$INSTDIR\\{exe}\"\nIfFileExists \"$INSTDIR\\{exe}\" 0 closed\nMessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION \"The app is running. Close it, and try again.\" /SD IDCANCEL IDRETRY again\nSetErrorLevel 2\nAbort\nclosed:\n")
+    for e in List[".gone", ".old", ".update"] { out.append("Delete \"$INSTDIR\\{exe}{e}\"\n") }
+    out.append("Delete \"$INSTDIR\\uninstall.exe\"\nRMDir $INSTDIR\nDelete \"$SMPROGRAMS\\{name}.lnk\"\n")
+    let links = strings.fields(about.links)
+    for i in 0..links.len() { // unless another app has it now
+        let at = "Software\\Classes\\{links[i]}"
+        out.append("ReadRegStr $0 HKCU \"{at}\\shell\\open\\command\" \"\"\nStrCmp $0 {command} 0 link{i}\nDeleteRegKey HKCU \"{at}\"\nlink{i}:\n")
+    }
+    for e in ends { out.append("DeleteRegValue HKCU \"Software\\Classes\\.{e}\\OpenWithProgids\" \"{kind}\"\nDeleteRegKey /ifnosubkeys /ifnovalues HKCU \"Software\\Classes\\.{e}\\OpenWithProgids\"\nDeleteRegKey /ifnosubkeys /ifnovalues HKCU \"Software\\Classes\\.{e}\"\n") }
+    if ends.len() > 0 { out.append("DeleteRegKey HKCU \"Software\\Classes\\{kind}\"\n") }
+    out.append("DeleteRegValue HKCU \"Software\\Microsoft\\Windows\\CurrentVersion\\Run\" \"{about.id}\"\nDeleteRegKey HKCU \"{gone}\"\n{told}SectionEnd\n")
+    out
+}
+
+/// NSIS, which its own installer does not put into the PATH.
+pub fn nsis() -> Option[String] uses io, fs {
+    if run.has("makensis") { return Some(String.from("makensis")) }
+    for v in List["ProgramFiles(x86)", "ProgramFiles"] {
+        let at = "{build.variable(v)}\\NSIS\\makensis.exe"
+        if fs.exists(at.bytes()) { return Some(at) }
+    }
+    None
+}
+
+/// The user's command as a batch file, which has the quotes of any command right: %1 is the file, with quotes. Nothing without ALLOY_SIGN.
+fn signer(out: String) -> Result[String, String] uses io, fs {
+    let command = build.variable("ALLOY_SIGN")
+    if command.len() == 0 { return Ok(command) }
+    if !strings.contains(command, "%1") { return Err(String.from("ALLOY_SIGN is the command that signs a file on Windows, with %1 for the file: signtool sign /a /fd SHA256 /tr <address> /td SHA256 %1")) }
+    let to = "{out}/sign.cmd"
+    let line = strings.replace(strings.replace(strings.replace(command, "\"%1\"", "%1"), "%", "%%"), "%%1", "%1")
+    let wrote = fs.write_text(to.bytes(), "@echo off\r\n{line}\r\n")?
+    Ok(backward(to))
+}
+
+/// Signs a program with ALLOY_SIGN, if there is one. `out` is a directory for files on the way.
+pub fn sign(file: String, out: String) -> Result[bool, String] uses io, fs, net {
+    let with = signer(out)?
+    if with.len() == 0 { return Ok(false) }
+    package.step(List["cmd".bytes(), "/d".bytes(), "/c".bytes(), "call".bytes(), with.bytes(), backward(file).bytes()])
+}
+
+/// The program as it is given away: without its symbols, and signed.
+pub fn finished(a: build.App) -> Result[String, String] uses io, fs, net {
+    let dir = "{a.out}/setup"
+    let gone = fs.remove_all(dir.bytes())
+    let made = fs.mkdir_all(dir.bytes())?
+    let to = "{dir}/{a.name}.exe"
+    if run.has("strip") {
+        let stripped = package.step(List["strip".bytes(), "-o".bytes(), to.bytes(), a.program.bytes()])?
+    } else { let copied = fs.write(to.bytes(), fs.read(a.program.bytes())?)? }
+    let signed = sign(to, a.out)?
+    Ok(to)
+}
+
+/// Packs the program that has been built; the installer that came of it.
+pub fn pack(a: build.App, name: String) -> Result[String, String] uses io, fs, net {
+    let make = match nsis() {
+        Some(m) => m
+        None => { return Err(String.from("an installer needs NSIS: winget install NSIS.NSIS")) }
+    }
+    if title(a.about.name).len() == 0 { return Err(String.from("an installer needs the app's name in alloy.toml: name = \"Notes\"")) }
+    for f in strings.fields(a.about.files) {
+        if ends_of(f).len() == 0 { io.errln("note: {f} is left out: Windows knows files by how their names end, and Alloy has none for it".bytes()) }
+    }
+    let program = finished(a)?
+    let arch = String.from(if sys.ARCH == "aarch64" { "arm64" } else { "x64" })
+    let to = "{package.fs_dir(a.program)}/{name}-{a.about.version}-{arch}-setup.exe"
+    let icon = if a.about.icon.len() > 0 { backward("{a.out}/app.ico") } else { String.from("") }
+    let size = ((fs.stat(program.bytes())?.size + 1023) / 1024) as u64
+    let text = script(a.about, Parts(a.name, backward(program), icon, backward(to), signer(a.out)?, arch, size))
+    let file = "{a.out}/setup.nsi"
+    let wrote = fs.write_text(file.bytes(), text)?
+    let made = package.step(List[make.bytes(), "-V2".bytes(), "-INPUTCHARSET".bytes(), "UTF8".bytes(), backward(file).bytes()])?
+    let signed = sign(to, a.out)?
+    Ok(to)
+}

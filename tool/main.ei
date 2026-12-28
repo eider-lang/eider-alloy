@@ -17,6 +17,8 @@ import alloy_tool.new
 import alloy_tool.package
 import alloy_tool.release
 import alloy_tool.run
+import alloy_tool.setup
+import alloy_tool.win
 
 fn help() -> String {
     let mut out = String.from("")
@@ -28,7 +30,7 @@ fn help() -> String {
         "  alloy build [directory]             writes target/<name>; with --dev one that shows ALLOY_DEV_URL",
         "  alloy run [directory]               builds it and runs it",
         "  alloy test [directory]              runs tests/*.test.js in the page of the app",
-        "  alloy package <kind> [directory]    deb or rpm; on a Mac app or dmg: a package beside the program",
+        "  alloy package <kind> [directory]    deb or rpm; on a Mac app or dmg; on Windows exe: a package beside the program",
         "  alloy key <file>                    makes a key that signs updates, and prints its public half for app.updates",
         "  alloy release <site> [directory]    writes the app's version into the files of a web server, for app.updates.",
         "                                      ALLOY_KEY: the key's file. ALLOY_CHANNEL: stable. ALLOY_SHARE: 100 of a hundred",
@@ -135,7 +137,7 @@ fn main() uses io, fs, net, clock {
                 Err(why) => { fail(json, why) }
             }
         } else if what == String.from("package") {
-            if !List[String.from("deb"), String.from("rpm"), String.from("app"), String.from("dmg")].contains(kind) { fail(json, String.from("alloy package deb, rpm, app or dmg")) }
+            if !List[String.from("deb"), String.from("rpm"), String.from("app"), String.from("dmg"), String.from("exe")].contains(kind) { fail(json, String.from("alloy package deb, rpm, app, dmg or exe")) }
             if fs.exists("{a.dir}/alloy.caps".bytes()) { stop_if_grown(a, json) }
             match packed(a, kind) {
                 Ok(file) => { if json { io.outln("{{\"ok\":true,\"package\":{text(file)}}}".bytes()) } else { io.errln("built {file}".bytes()) } }
@@ -192,10 +194,11 @@ fn packed(a: build.App, kind: String) -> Result[String, String] uses io, fs, net
     if a.about.id.len() == 0 { return Err(String.from("a package needs the app's id in alloy.toml: id = \"org.example.notes\"")) }
     let name = package.package_name(a.name)?
     let mac = kind == String.from("app") || kind == String.from("dmg")
-    let on = if mac { "a Mac" } else { "Linux" }
-    if mac != (sys.OS == "macos") { return Err("alloy package {kind} needs {on}") }
+    let setup_ = kind == String.from("exe")
+    let on = if mac { "a Mac" } else if setup_ { "Windows" } else { "Linux" }
+    if mac != (sys.OS == "macos") || setup_ != win.on() { return Err("alloy package {kind} needs {on}") }
     let built = build.build(a, build.Release)?
-    if mac { bundle.pack(a, kind, name) } else { package.pack(a, kind, name) }
+    if mac { bundle.pack(a, kind, name) } else if setup_ { setup.pack(a, name) } else { package.pack(a, kind, name) }
 }
 
 /// Ends with an error when a package can reach more than alloy.caps says.
