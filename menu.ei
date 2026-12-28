@@ -113,6 +113,43 @@ fn mac_named(w: List[u8]) -> Option[List[u8]] {
     None
 }
 
+/// A shortcut as macOS takes it for an app in the background: the number of the key by its place on a US keyboard, and those that are held with it, as
+/// Carbon has them. None when it is not one.
+pub fn mac_code(key: List[u8]) -> Option[(u32, u32)] {
+    let words = bytes.split(key, 43)
+    let mut held: u32 = 0
+    for i in 0..words.len() {
+        let w = lower(words[i])
+        if i + 1 == words.len() {
+            return match mac_place(w) {
+                Some(code) => Some((code, held))
+                None => None
+            }
+        }
+        let one: u32 = if w == "cmdorctrl".bytes() || w == "cmd".bytes() || w == "super".bytes() || w == "logo".bytes() { 256 } else if w == "alt".bytes() || w == "option".bytes() { 2048 } else if w == "ctrl".bytes() || w == "control".bytes() { 4096 } else if w == "shift".bytes() { 512 } else { 0 }
+        if one == 0 { return None }
+        held = held | one
+    }
+    None
+}
+
+fn mac_place(w: List[u8]) -> Option[u32] {
+    if w.len() == 1 && w[0] > 32 {
+        let at = bytes.find_byte("asdfhgzxcv bqweryt123465=97-80]ou[ip lj'k;\\,/nm.".bytes(), w[0], 0)
+        return match at {
+            Some(i) => Some(i as u32)
+            None => None
+        }
+    }
+    for (name, code) in List[("plus", 24 as u32), ("enter", 36), ("return", 36), ("escape", 53), ("esc", 53), ("tab", 48), ("space", 49), ("backspace", 51), ("delete", 117), ("insert", 114), ("home", 115), ("end", 119), ("pageup", 116), ("pagedown", 121), ("left", 123), ("right", 124), ("down", 125), ("up", 126)] { if w == name.bytes() { return Some(code) } }
+    if w.len() > 1 && w[0] == 102 {
+        if let Some(f) = bytes.parse_u64(bytes.slice(w, 1, w.len())) {
+            if f >= 1 && f <= 20 { return Some(List[122 as u32, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111, 105, 107, 113, 106, 64, 79, 80, 90][f as usize - 1]) }
+        }
+    }
+    None
+}
+
 /// A shortcut as Windows takes it: the number of the key, and those that are held with it as RegisterHotKey has them: 1 for Alt, 2 for Ctrl, 4 for
 /// Shift, 8 for the Windows key. None when it is not one.
 pub fn win_key(key: List[u8]) -> Option[(u32, u32)] {

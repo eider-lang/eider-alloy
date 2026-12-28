@@ -7,6 +7,8 @@ trap 'kill $server 2> /dev/null; rm -rf "$T"' EXIT
 . "$here/scripts/window.sh"
 unset ALLOY_OUT
 fail=0
+name=updates$exe mac=
+[ "$(uname)" != Darwin ] || name=updates.app mac=/Contents/MacOS/updates
 alloy() { sh "$here/scripts/alloy.sh" "$@"; }
 mkdir "$T/site" "$T/app"
 if [ -n "$exe" ]; then
@@ -22,15 +24,16 @@ X
 fi
 for i in $(seq 50); do [ -s "$T/port" ] && break; sleep 0.1; done
 one=$(alloy key "$T/one.pem") && two=$(alloy key "$T/two.pem") && other=$(alloy key "$T/other.pem") || { echo "FAIL alloy key"; exit 1; }
-[ -n "$exe" ] || [ "$(stat -c %a "$T/one.pem")" = 600 ] || { echo "FAIL others can read the key"; fail=1; }
+[ -n "$exe" ] || [ "$(ls -l "$T/one.pem" | cut -c1-10)" = -rw------- ] || { echo "FAIL others can read the key"; fail=1; }
 # release <version> <key> <broken>: into the site
 release() {
   mkdir -p "$T/$1/updates" && cp -r "$here/tests/updates/." "$T/$1/updates/"
-  sed -i "s|ALLOY|$here|; s/^version = .*/version = \"$1\"/" "$T/$1/updates/eider.toml"
-  sed -i "s|PORT|$(cat "$T/port")|; s|KEY1|$one|; s|KEY2|$two|; s/BROKEN: bool = false/BROKEN: bool = $3/" "$T/$1/updates/main.ei"
+  sed -i.bak "s|ALLOY|$here|; s/^version = .*/version = \"$1\"/" "$T/$1/updates/eider.toml"
+  [ -z "$mac" ] || sed -i.bak "s|127.0.0.1|localhost|" "$T/$1/updates/main.ei" # the name is what macOS allows without https
+  sed -i.bak "s|PORT|$(cat "$T/port")|; s|KEY1|$one|; s|KEY2|$two|; s/BROKEN: bool = false/BROKEN: bool = $3/" "$T/$1/updates/main.ei"
   ALLOY_KEY=$T/$2.pem alloy release "${4:-$T/site}" "$T/$1/updates" > "$T/release.log" 2>&1 || { cat "$T/release.log"; echo "FAIL alloy release $1"; exit 1; }
 }
-if [ -n "$exe" ]; then machine=windows-x86_64; else machine=linux-$(uname -m); fi
+if [ -n "$exe" ]; then machine=windows-x86_64; elif [ -n "$mac" ]; then machine=macos-$(uname -m | sed s/arm64/aarch64/); else machine=linux-$(uname -m); fi
 [ "$PROCESSOR_ARCHITECTURE" != ARM64 ] || machine=windows-aarch64
 list=$T/site/stable-$machine.txt
 engine=
@@ -39,19 +42,20 @@ for e in $engines; do [ -n "$engine" ] || ! has_engine "$e" || engine=$e; done
 n=0
 start() {
   what=$1; shift; n=$((n + 1))
-  in_window "run$n" "$T/app/updates" "$engine" "$engine"
+  in_window "run$n" "$T/app/${mac:+$name}${mac:-updates}" "$engine" "$engine"
   got=$(grep -E '^(runs|installed|not installed|refused|newest)' "$T/run$n/out" | tr -d '\r')
   if [ "$got" = "$([ $# = 0 ] || printf '%s\n' "$@")" ]; then echo "ok   $what"; else echo "FAIL $what: $got"; tail -5 "$T/run$n/err"; fail=1; fi
 }
 is() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: $2"; fail=1; fi; }
 
 release 1.0.0 one false
-cp "$T/site/updates-1.0.0-$machine" "$T/app/updates$exe"
+if [ -n "$mac" ]; then cp -R "$T"/1.0.0/updates/target/*.app "$T/app/$name"; else cp "$T/site/updates-1.0.0-$machine" "$T/app/$name"; fi
 release 1.1.0 one false
 : > "$T/log"
 start "a new version" "runs 1.0.0" "installed 1.1.0" "runs 1.1.0" newest
 is "as a patch" "$(grep -a -o 'GET /updates[^ ]*' "$T/log")" "GET /updates-1.0.0-1.1.0-$machine.patch"
-is "and nothing is left of it" "$(ls "$T/app")" "updates$exe"
+is "and nothing is left of it" "$(ls "$T/app")" "$name"
+[ -z "$mac" ] || codesign --verify --strict "$T/app/$name" || { echo "FAIL the signature of the new version"; fail=1; }
 cp "$list" "$T/list-1.1.0"
 
 sed 's/^version .*/version 9.0.0/' "$T/list-1.1.0" > "$list"
@@ -89,7 +93,7 @@ printf 'XXXX' | dd of="$T/site/updates-1.5.1-$machine" bs=1 seek=5000 conv=notru
 start "the next one is tried, but is damaged" "runs 1.2.0" "not installed: updates-1.5.1-$machine is damaged"
 if [ "$(id -u)" != 0 ]; then
   if [ -n "$exe" ]; then MSYS2_ARG_CONV_EXCL="*" icacls "$T/app" /deny "$USERNAME:(WD,AD)" > /dev/null; else chmod a-w "$T/app"; fi
-  got=$(in_window last "$T/app/updates" "$engine" "$engine"; grep "^not installed" "$T/last/out")
+  got=$(in_window last "$T/app/${mac:+$name}${mac:-updates}" "$engine" "$engine"; grep "^not installed" "$T/last/out")
   if [ -n "$exe" ]; then MSYS2_ARG_CONV_EXCL="*" icacls "$T/app" /remove:d "$USERNAME" > /dev/null; else chmod u+w "$T/app"; fi
   case $got in *"is not the user's to change"*) echo "ok   not where the user may not write" ;; *) echo "FAIL a directory that is not the user's: $got"; fail=1 ;; esac
 fi

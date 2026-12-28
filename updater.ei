@@ -3,7 +3,9 @@
 //!
 //! Beside the program are, while an update is young, `<program>.old`, the version before, and `<program>.update`, one line:
 //! `trying <starts> <version>`, or `bad <version>` for one that was taken back and is not tried again. A new version is
-//! accepted when its first page has loaded. When it has started three times without that, the fourth start brings the old one back.
+//! On macOS the program is the whole .app: a file by itself would break its signature. It comes as one file (alloy.patch, `bundled`).
+//!
+//! A new version is accepted when its first page has loaded. When it has started three times without that, the fourth start brings the old one back.
 
 import core.sys
 import std.bytes
@@ -11,6 +13,8 @@ import std.strings
 import std.utf8
 import alloy.clib
 import alloy.host
+import alloy.macos
+import alloy.objc
 import alloy.patch
 import alloy.scope
 import alloy.update
@@ -27,6 +31,7 @@ extern "c" fn chmod(path: u64, mode: i32) -> i32
 extern "c" fn link(from: u64, to: u64) -> i32
 extern "c" fn rename(from: u64, to: u64) -> i32
 extern "c" fn access(path: u64, how: i32) -> i32
+extern "c" fn gethostuuid(out: u64, wait: u64) -> i32 // macOS
 // Windows
 extern "c" fn CreatePipe(from: u64, to: u64, security: u64, size: u32) -> i32
 extern "c" fn SetErrorMode(mode: u32) -> u32
@@ -73,10 +78,14 @@ fn state(program: String) -> List[String] uses ffi { strings.fields(utf8.lossy(h
 
 fn note(program: String, line: String) -> Result[(), String] uses ffi { scope.dir(dir_of(program)).write("{name_of(program)}.update", line.bytes()) }
 
+/// What is replaced: the program, or on macOS the app that it is in.
+fn unit(program: String) -> String { comptime if sys.OS == "macos" { macos.unit(program) } else { program } }
+
 /// At every start, before the app's own code. True: the version before is in place again, and has to be started.
-pub fn at_start(program: String) -> bool uses ffi {
+pub fn at_start(start: String) -> bool uses ffi {
+    let program = unit(start)
     let s = state(program)
-    comptime if sys.OS == "windows" {
+    comptime if sys.OS == "windows" || sys.OS == "macos" {
         // What could not be removed while it ran.
         gone(with(program, ".gone"))
         if s.len() == 0 { gone(with(program, ".old")) }
@@ -87,10 +96,10 @@ pub fn at_start(program: String) -> bool uses ffi {
         let noted = note(program, "trying {n + 1} {s[2]}")
         return false
     }
-    // On Windows a program that runs, as this one does, can have another name, but nothing can take its place.
-    comptime if sys.OS == "windows" { if !host.is_there(with(program, ".old")) || !moved(program, with(program, ".gone")) { return false } }
+    // On Windows a program that runs, as this one does, can have another name, but nothing can take its place. Nor can anything that of a directory.
+    comptime if sys.OS == "windows" || sys.OS == "macos" { if !host.is_there(with(program, ".old")) || !moved(program, with(program, ".gone")) { return false } }
     if !moved(with(program, ".old"), program) {
-        comptime if sys.OS == "windows" { let back = moved(with(program, ".gone"), program) }
+        comptime if sys.OS == "windows" || sys.OS == "macos" { let back = moved(with(program, ".gone"), program) }
         return false
     }
     let noted = note(program, "bad {s[2]}")
@@ -99,7 +108,8 @@ pub fn at_start(program: String) -> bool uses ffi {
 }
 
 /// The app is up: a new version is accepted.
-pub fn up(program: String) uses ffi {
+pub fn up(start: String) uses ffi {
+    let program = unit(start)
     let s = state(program)
     if s.len() != 3 || s[0] != String.from("trying") || s[1] == String.from("0") { return } // 0: it waits for its first start
     gone(with(program, ".update"))
@@ -109,7 +119,7 @@ pub fn up(program: String) uses ffi {
 /// What is at `url`, no more than `most` bytes.
 fn fetch(url: String, most: u64) -> Result[List[u8], String] uses ffi {
     comptime if sys.OS == "macos" {
-        Err(String.from("there are no updates on macOS yet"))
+        loaded(url, most)
     } else { comptime if sys.OS == "windows" { asked(url, most) } else {
         let at = unsafe { g_strndup(url.bytes()) }
         let message = unsafe { soup_message_new("GET", at) }
@@ -137,6 +147,32 @@ fn fetch(url: String, most: u64) -> Result[List[u8], String] uses ffi {
         unsafe { g_object_unref(session) }
         if why.len() > 0 { Err(why) } else { Ok(out) }
     } }
+}
+
+/// The same with macOS's own, which takes the system's proxy and certificates. It has all of the answer in memory before it can be too large.
+/// For an app macOS allows only https:, and http: on this machine (tool/bundle.ei).
+fn loaded(url: String, most: u64) -> Result[List[u8], String] uses ffi {
+    let pool = objc.pool()
+    let at = objc.send(objc.class("NSURL"), "URLWithString:", objc.string(url.bytes()), 0, 0, 0)
+    let answers = clib.numbers(List[0, 0])
+    let mut why = String.from("")
+    let mut out: List[u8] = List.new()
+    if at == 0 { why = "{url} is no address" } else {
+        let request = objc.send(objc.class("NSMutableURLRequest"), "requestWithURL:", at, 0, 0, 0)
+        objc.tell(request, "setCachePolicy:", 1) // what the server has now
+        let data = objc.send(objc.class("NSURLConnection"), "sendSynchronousRequest:returningResponse:error:", request, answers, answers + 8, 0)
+        let response = clib.pointer(answers, 0)
+        if data == 0 || response == 0 {
+            let said = utf8.lossy(objc.text(objc.get(clib.pointer(answers, 1), "localizedDescription")))
+            why = "{url} cannot be reached: {said}"
+        } else {
+            let status = objc.get(response, "statusCode")
+            if status != 200 { why = "{url} answers {status}" } else if objc.get(data, "length") > most { why = "{url} is larger than it should be" } else { out = objc.contents(data) }
+        }
+    }
+    unsafe { g_free(answers) }
+    objc.drained(pool)
+    if why.len() > 0 { Err(why) } else { Ok(out) }
 }
 
 /// The same with WinHTTP, which takes the system's proxy and its certificates.
@@ -217,15 +253,29 @@ fn printed(program: String, word: str) -> List[u8] uses ffi {
         for h in List[from, process] { if h != 0 { let c = unsafe { CloseHandle(h) } } }
         win32.free(ends)
         out
-    } else { List.new() }
+    } else {
+        let pool = objc.pool()
+        let task = objc.lent(objc.new("NSTask"))
+        let pipe = objc.get(objc.class("NSPipe"), "pipe")
+        objc.tell(task, "setExecutableURL:", objc.send(objc.class("NSURL"), "fileURLWithPath:", objc.string(program.bytes()), 0, 0, 0))
+        objc.tell(task, "setArguments:", objc.send(objc.class("NSArray"), "arrayWithObject:", objc.string(word.bytes()), 0, 0, 0))
+        objc.tell(task, "setStandardOutput:", pipe)
+        let mut out: List[u8] = List.new()
+        if objc.is(task, "launchAndReturnError:", 0) {
+            out = objc.contents(objc.get(objc.get(pipe, "fileHandleForReading"), "readDataToEndOfFile"))
+            objc.tell(task, "waitUntilExit", 0)
+        }
+        objc.drained(pool)
+        out
+    }
 }
 
 /// The kind of system and machine that programs are for.
-fn kind() -> String uses ffi { comptime if sys.OS == "windows" { "windows-{sys.ARCH}" } else { "linux-{machine()}" } }
+fn kind() -> String uses ffi { comptime if sys.OS == "windows" { "windows-{sys.ARCH}" } else { comptime if sys.OS == "macos" { "macos-{sys.ARCH}" } else { "linux-{machine()}" } } }
 
 /// Whether the program loads on this system and is this version. It answers before any code of the app runs (alloy.start).
 fn answers(program: String, version: String) -> bool uses ffi {
-    comptime if sys.OS == "windows" { return strings.trim(utf8.lossy(printed(program, PROBE))) == "alloy-probe {version}" }
+    comptime if sys.OS == "windows" || sys.OS == "macos" { return strings.trim(utf8.lossy(printed(program, PROBE))) == "alloy-probe {version}" }
     let argv = unsafe { g_malloc0(24) }
     let first = unsafe { g_strndup(program.bytes()) }
     let second = unsafe { g_strndup(PROBE.bytes()) }
@@ -261,8 +311,9 @@ impl Updates {
             let closed = unsafe { CloseHandle(h) }
             return true
         }
+        comptime if sys.OS == "macos" { if unit(self.program) == self.program { return false } } // it is in no .app
         for place in List["/usr/", "/opt/", "/app/", "/nix/", "/gnu/", "/snap/"] { if bytes.starts_with(self.program.bytes(), place.bytes()) { return false } }
-        let at = unsafe { g_strndup(dir_of(self.program).bytes()) }
+        let at = unsafe { g_strndup(dir_of(unit(self.program)).bytes()) }
         let ok = unsafe { access(at, 2) == 0 }
         unsafe { g_free(at) }
         ok
@@ -272,7 +323,7 @@ impl Updates {
     fn check(self) -> Result[Option[Update], String] uses ffi {
         let platform = kind()
         let o = update.verified(fetch("{self.url}{self.channel}-{platform}.txt", LIST)?, self.keys, self.id, platform)?
-        let s = state(self.program)
+        let s = state(unit(self.program))
         if s.len() > 1 && s[s.len() - 1] == o.version { return Ok(None) } // taken back, or waiting for its first start
         if !patch.newer(o.version, self.version) || !self.chosen(o) { return Ok(None) }
         Ok(Some(Update(o.version, o)))
@@ -280,7 +331,7 @@ impl Updates {
 
     /// Whether this machine is among the first `share` of a hundred. It is so for the whole time of a version, and another for the next one.
     fn chosen(self, o: update.Offer) -> bool uses ffi {
-        let mut text = comptime if sys.OS == "windows" { win32.registry(win32.MACHINE, "SOFTWARE\\Microsoft\\Cryptography", "MachineGuid") } else { host.file(String.from("/etc/machine-id")) }
+        let mut text = comptime if sys.OS == "windows" { win32.registry(win32.MACHINE, "SOFTWARE\\Microsoft\\Cryptography", "MachineGuid") } else { comptime if sys.OS == "macos" { mac_id() } else { host.file(String.from("/etc/machine-id")) } }
         text.extend("{o.id} {o.version}".bytes())
         let h = update.hash(text).bytes()
         let mut n: u64 = 0
@@ -299,6 +350,7 @@ impl Updates {
 
     /// Gets the version and puts it in this one's place. It runs from the next start on: `alloy.restart()`.
     fn install(self, u: Update) -> Result[(), String] uses ffi {
+        comptime if sys.OS == "macos" { if unit(self.program) == self.program { return Err(String.from("macOS updates only an app from `alloy package`")) } }
         if !self.may() { return Err("{self.program} is not the user's to change: the system's package manager has new versions") }
         let name = name_of(self.program)
         let beside = scope.dir(dir_of(self.program))
@@ -307,12 +359,13 @@ impl Updates {
         for p in u.offer.patches {
             if p.from != self.version || new.len() > 0 { continue }
             if let Ok(b) = self.get(p) {
-                let made = patch.patched(host.file(self.program), b, whole.size as usize).unwrap_or(List.new())
+                let made = patch.patched(there(self.program), b, whole.size as usize).unwrap_or(List.new())
                 if update.hash(made) == whole.hash { new = made }
             }
         }
         if new.len() == 0 { new = self.get(whole)? }
         comptime if sys.OS == "windows" { return self.replaced(u.version, new) }
+        comptime if sys.OS == "macos" { return self.changed(u.version, new) }
         let next = with(self.program, ".new")
         beside.write("{name}.new", new)?
         let at = unsafe { g_strndup(next.bytes()) }
@@ -324,6 +377,27 @@ impl Updates {
             if unsafe_link(now, old) != 0 { why = String.from("cannot keep the version before") } else if note(self.program, "trying 0 {u.version}").is_err() { why = String.from("cannot write beside the program") } else if !moved(next, self.program) { why = "cannot replace {self.program}" }
         }
         for p in List[at, now, old] { unsafe { g_free(p) } }
+        if why.len() == 0 { return Ok(()) }
+        gone(next)
+        Err(why)
+    }
+
+    /// The last of `install` on macOS: the new .app is made beside this one, asked, and takes its place.
+    fn changed(self, version: String, new: List[u8]) -> Result[(), String] uses ffi {
+        let app = unit(self.program)
+        let (next, old) = (with(app, ".new"), with(app, ".old"))
+        let inside = utf8.lossy(bytes.slice(self.program.bytes(), app.len(), self.program.len()))
+        gone(next)
+        let made = unpack(next, new)
+        let mut why = String.from("")
+        if let Err(e) = made { why = e } else if !answers("{next}{inside}", version) { why = "version {version} does not run on this system" } else {
+            gone(old)
+            if note(app, "trying 0 {version}").is_err() { why = String.from("cannot write beside the app") } else if !moved(app, old) { why = String.from("cannot keep the version before") } else if !moved(next, app) {
+                let back = moved(old, app)
+                why = "cannot replace {app}"
+            }
+            if why.len() > 0 { gone(with(app, ".update")) }
+        }
         if why.len() == 0 { return Ok(()) }
         gone(next)
         Err(why)
@@ -346,6 +420,57 @@ impl Updates {
         gone(next)
         Err(why)
     }
+}
+
+/// This version, as `alloy release` had it.
+fn there(program: String) -> List[u8] uses ffi {
+    comptime if sys.OS == "macos" {
+        let app = macos.unit(program)
+        let mut files: List[(List[u8], List[u8])] = List.new()
+        let pool = objc.pool()
+        let manager = objc.get(objc.class("NSFileManager"), "defaultManager")
+        let all = objc.send(manager, "subpathsOfDirectoryAtPath:error:", objc.string(app.bytes()), 0, 0, 0)
+        for i in 0..objc.get(all, "count") {
+            let name = objc.text(objc.send(all, "objectAtIndex:", i, 0, 0, 0))
+            let path = "{app}/{utf8.lossy(name)}"
+            if objc.is(objc.send(objc.class("NSURL"), "fileURLWithPath:", objc.string(path.bytes()), 0, 0, 0), "hasDirectoryPath", 0) { continue }
+            files.push((name, host.file(path)))
+        }
+        objc.drained(pool)
+        patch.bundled(files)
+    } else { host.file(program) }
+}
+
+/// Writes a .app from its file.
+fn unpack(to: String, all: List[u8]) -> Result[(), String] uses ffi {
+    match patch.unbundled(all) {
+        Some(files) => {
+            for (name, data) in files {
+                let path = "{to}/{name}"
+                host.put_file(dir_of(path), name_of(path), data)?
+                if strings.starts_with(name, "Contents/MacOS/") {
+                    let at = unsafe { g_strndup(path.bytes()) }
+                    let failed = unsafe_chmod(at)
+                    unsafe { g_free(at) }
+                    if failed != 0 { return Err("cannot write {path}") }
+                }
+            }
+            Ok(())
+        }
+        None => Err(String.from("this is no Mac app"))
+    }
+}
+
+/// The number of this Mac.
+fn mac_id() -> List[u8] uses ffi {
+    comptime if sys.OS == "macos" {
+        let (id, wait) = (clib.numbers(List[0, 0]), clib.numbers(List[5, 0])) // five seconds
+        let failed = unsafe { gethostuuid(id, wait) }
+        let out = bytes.hex(clib.copied(id, 16))
+        unsafe { g_free(id) }
+        unsafe { g_free(wait) }
+        out
+    } else { List.new() }
 }
 
 fn unsafe_chmod(path: u64) -> i32 uses ffi { unsafe { chmod(path, 493) } }

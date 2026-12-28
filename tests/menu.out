@@ -1,22 +1,42 @@
+CTRL+ALT+n <Control><Alt>n
+  mac [110] 786432
+  in the background 45 6144
+LOGO+. refused
+  mac refused
+  in the background 47 256
+F12 F12
+  mac [239, 156, 143] 0
+  in the background 111 0
 CmdOrCtrl+O <Control>o
   mac [111] 1048576
+  in the background 31 256
 Ctrl+Shift+S <Control><Shift>s
   mac [115] 393216
+  in the background 1 4608
 Alt+F4 <Alt>F4
   mac [239, 156, 135] 524288
+  in the background 118 2048
 F25 refused
   mac refused
+  not in the background
 Super+Enter <Super>Return
   mac [13] 1048576
+  in the background 36 256
 Ctrl+Plus <Control>plus
   mac [43] 262144
+  in the background 24 4096
 Ctrl+- <Control>minus
   mac [45] 262144
+  in the background 27 4096
 Hyper+A refused
   mac refused
+  not in the background
 Ctrl+ refused
   mac refused
+  not in the background
  refused
   mac refused
+  not in the background
 é refused
   mac refused
+  not in the background

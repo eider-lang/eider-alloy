@@ -9,6 +9,7 @@ import std.proc
 import std.strings
 import std.utf8
 import alloy_tool.build
+import alloy_tool.bundle
 import alloy_tool.patch
 import alloy_tool.run
 import alloy_tool.win
@@ -52,13 +53,25 @@ fn hash(file: String) -> Result[String, String] uses io, fs, net {
         }
         return Err(String.from("certutil failed"))
     }
-    match run.said(List["sha256sum".bytes(), file.bytes()]) {
+    let program = if sys.OS == "macos" { words("shasum -a 256") } else { words("sha256sum") }
+    let mut argv: List[List[u8]] = List.new()
+    for w in program { argv.push(w.bytes()) }
+    argv.push(file.bytes())
+    match run.said(argv) {
         Some(line) => Ok(strings.split(line, " ")[0])
-        None => Err(String.from("sha256sum failed"))
+        None => Err("{program[0]} failed")
     }
 }
 
 fn machine() -> String uses io, fs, net { strings.trim(run.said(run.words(List["uname", "-m"])).unwrap_or(String.from("x86_64"))) }
+
+/// The signed .app as one file (alloy_tool.patch, `bundled`).
+fn bundle_of(a: build.App) -> Result[List[u8], String] uses io, fs, net {
+    let app = bundle.pack(a, String.from("app"), a.name)?
+    let mut files: List[(List[u8], List[u8])] = List.new()
+    for name in fs.walk(app.bytes(), List.new())? { files.push((name, fs.read("{app}/{utf8.lossy(name)}".bytes())?)) }
+    Ok(patch.bundled(files))
+}
 
 /// `file` and its size and hash, as the list has them.
 fn piece(site: String, name: String) -> Result[String, String] uses io, fs, net {
@@ -77,7 +90,7 @@ pub fn publish(a: build.App, site: String, key: String, channel: String, share: 
         Some(n) => { if n > 100 { return Err(String.from("ALLOY_SHARE is 0 to 100")) } }
         None => { return Err(String.from("ALLOY_SHARE is 0 to 100")) }
     }
-    let platform = if win.on() { "windows-{sys.ARCH}" } else { "linux-{machine()}" }
+    let platform = if win.on() { "windows-{sys.ARCH}" } else if sys.OS == "macos" { "macos-{sys.ARCH}" } else { "linux-{machine()}" }
     let version = a.about.version
     let made = fs.mkdir_all(site.bytes())?
     let name = "{a.name}-{version}-{platform}"
@@ -86,7 +99,7 @@ pub fn publish(a: build.App, site: String, key: String, channel: String, share: 
     if !fs.exists("{site}/{name}".bytes()) {
         let built = build.build(a, build.Release)?
         let to = "{site}/{name}"
-        if run.has("strip") {
+        if sys.OS == "macos" { let wrote = fs.write(to.bytes(), bundle_of(a)?)? } else if run.has("strip") {
             let o = proc.output(List["strip".bytes(), "-o".bytes(), to.bytes(), a.program.bytes()])?
             if o.code != 0 { return Err(utf8.lossy(o.err)) }
         } else { let wrote = fs.write_mode(to.bytes(), fs.read(a.program.bytes())?, 493)? }

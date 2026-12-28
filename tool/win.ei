@@ -50,7 +50,7 @@ fn declared(text: String, ours: bool) -> List[String] {
 }
 
 /// What of C and of the other systems is not on Windows, and is in modules that all have.
-fn others() -> List[str] { List["_NSGetArgc", "_NSGetArgv", "bcopy", "clock_gettime_nsec_np", "dlclose", "dlerror", "dlopen", "dlsym", "execv", "fchmod", "fdopendir", "fsync", "getentropy", "link", "mkdirat", "mkstempsat_np", "openat", "proc_pidpath", "readlink", "realpath", "renameat", "syscall", "unlinkat"] }
+fn others() -> List[str] { List["_NSGetArgc", "_NSGetArgv", "bcopy", "clock_gettime_nsec_np", "dlclose", "dlerror", "dlopen", "dlsym", "execv", "fchmod", "fdopendir", "fsync", "getentropy", "gethostuuid", "link", "mkdirat", "mkstempsat_np", "openat", "proc_pidpath", "readlink", "realpath", "renameat", "syscall", "unlinkat"] }
 
 fn number(b: List[u8], at: usize) -> i64 { ((b[at] as i64 * 256 + b[at + 1] as i64) * 256 + b[at + 2] as i64) * 256 + b[at + 3] as i64 }
 

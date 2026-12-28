@@ -447,7 +447,13 @@ pub fn moved(from: String, to: String) -> bool uses ffi {
 }
 
 /// Removes a file, if it is there.
-pub fn remove(path: String) uses ffi {
+pub fn remove(path: String) uses ffi { // on macOS a directory too, with all that is in it
+    comptime if sys.OS == "macos" {
+        let pool = objc.pool()
+        let gone = objc.send(objc.get(objc.class("NSFileManager"), "defaultManager"), "removeItemAtPath:error:", objc.string(path.bytes()), 0, 0, 0)
+        objc.drained(pool)
+        return
+    }
     comptime if sys.OS == "windows" {
         let at = win32.path(path)
         let gone = unsafe { DeleteFileW(at) }

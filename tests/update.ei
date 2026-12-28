@@ -66,4 +66,11 @@ fn main() uses io, ffi {
         if cut.is_some() && cut.unwrap() == new { fine = fine + 1 }
     }
     print("damaged and right all the same: {fine}")
+    // A Mac app as one file, in whatever order its files are found.
+    let one = patch.bundled(List[("Contents/b".bytes(), "bb".bytes()), ("Contents/MacOS/a".bytes(), List.new())])
+    let two = patch.bundled(List[("Contents/MacOS/a".bytes(), List.new()), ("Contents/b".bytes(), "bb".bytes())])
+    print("the same: {one == two}")
+    for (name, data) in patch.unbundled(one).unwrap() { print("{name}: {data.len()}") }
+    print("cut: {patch.unbundled(bytes.slice(one, 0, one.len() - 1)).is_none()}")
+    for name in List["../a", "/a", "a//b", "a/..", ""] { print("out of it: {patch.unbundled(patch.bundled(List[(name.bytes(), List.new())])).is_none()}") }
 }

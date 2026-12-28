@@ -108,11 +108,18 @@ fn quoted(text: String) -> String {
 /// Whether functions with this beginning are those of macOS.
 fn mac(start: str) -> bool { start == "objc_" || start == "class_" || start == "sel_" || start == "CF" }
 
+/// Whether a function whose name begins with a capital is one of macOS.
+fn apple(name: String) -> bool {
+    for p in List["CC_", "CF", "IOP", "LS", "Sec"] { if strings.starts_with(name, p) { return true } }
+    for own in List["GetEventDispatcherTarget", "GetEventParameter", "InstallEventHandler", "RegisterEventHotKey"] { if name == String.from(own) { return true } }
+    false
+}
+
 /// Whether a function is one of Windows: its own begin with a capital, as elsewhere only those of macOS do that are named here, and the rest are of its C library.
 fn windows(name: String) -> bool {
     for own in List["_close", "_commit", "_read", "_wgetenv", "_wopen", "_write", "lstrlenW", "memcpy_s"] { if name == String.from(own) { return true } }
     let b = name.bytes()
-    b.len() > 0 && b[0] >= 65 && b[0] <= 90 && !strings.starts_with(name, "CF") && !strings.starts_with(name, "LS")
+    b.len() > 0 && b[0] >= 65 && b[0] <= 90 && !apple(name)
 }
 
 /// The engine's functions are found while the program runs. The linker has to be told that they will be there: a library with their
@@ -181,7 +188,7 @@ fn link_mac(a: App, to: String, mark: str) -> Result[bool, String] uses io, fs, 
     let mut argv = List[cc().bytes(), "-mmacosx-version-min=11.0".bytes(), "-o".bytes(), to.bytes(), "-Wl,-e,_eider_alloy__start,-u,_eider_app_main,-u,_eider_alloy__start".bytes(), "libapp.a".bytes(), "app.s".bytes(), "engine.s".bytes()]
     for flag in strings.fields(variable("CFLAGS")) { argv.push(flag.bytes()) }
     if mark.len() > 0 { argv.push("-Wl,-alias,_eider_app_main,_{mark}".bytes()) }
-    for f in List["AppKit", "WebKit", "CoreServices"] {
+    for f in List["AppKit", "WebKit", "CoreServices", "Carbon", "IOKit", "Security"] {
         argv.push("-framework".bytes())
         argv.push(f.bytes())
     }

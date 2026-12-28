@@ -3,20 +3,8 @@
 here=$(cd "$(dirname "$0")/../.." && pwd -P)
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
-export EIDER_TOOLCHAIN="$here/target/eider-lang" ALLOY_OUT="$here/target"
-mkdir -p "$T/bin" "$T/home"
-# There is no `eider` for macOS yet: this stands for it.
-cat > "$T/bin/eider" <<'S'
-#!/bin/sh
-tool=$1; shift
-case $tool in
-  eiderc) exec "$EIDER_TOOLCHAIN/scripts/ei" "$@" ;;
-  eider-pkg) exec "$EIDER_TOOLCHAIN/scripts/eider-pkg" "$@" ;;
-esac
-echo "eider: no $tool here" >&2; exit 1
-S
-chmod +x "$T/bin/eider"
-PATH=$T/bin:$PATH; export PATH
+mkdir -p "$T/home"
+. "$here/tests/macos/eider.sh"
 sh "$here/scripts/alloy.sh" package dmg "$here/tests/smoke" || { cat "$here"/target/smoke.build/*.log; exit 1; }
 image=$(ls "$here"/target/smoke-0.1.0-*.dmg) && ls -l "$here/target/smoke" "$image"
 hdiutil attach -quiet -nobrowse -mountpoint "$T/image" "$image" || { echo "FAIL the disk image does not open"; exit 1; }
@@ -55,12 +43,20 @@ user() {
       first) echo done > "$T/did/first"; sleep 2; see first; keys 'key code 125'; sleep 0.3; keys 'key code 36' ;;
       start) "$app/Contents/MacOS/smoke" "$T/files/one.txt" 'alloy-smoke://x?a=1&b=2' --not-this; did=$? ;;
       link) open 'alloy-smoke://open/7' || /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -dump | grep -i -B3 -A12 'alloy.smoke' > "$here/target/seen/links.txt" ;;
+      login) did=$(plutil -lint - < "$T/home/Library/LaunchAgents/org.example.alloy_smoke.plist" | sed 's/.*: //'; grep -c /usr/bin/open "$T"/home/Library/LaunchAgents/*.plist) ;;
+      login2) ls "$T"/home/Library/LaunchAgents/*.plist 2> /dev/null || did=gone ;;
+      background) osascript -e 'tell application "Finder" to activate'; sleep 1; keys 'keystroke "n" using {control down, option down}' ;;
+      dark) keys 'tell appearance preferences to set dark mode to true'; sleep 1; see dark ;;
+      light) keys 'tell appearance preferences to set dark mode to false' ;;
       tray1) tray One ;;
       tray2) tray Two ;;
     esac
     echo "$did" > "$T/did/$what"
   done
 }
+# A keychain of its own, which nobody has to open.
+mkdir -p "$T/home/Library/Keychains" "$T/home/Library/Preferences"
+( export HOME="$T/home"; security create-keychain -p x login.keychain && security default-keychain -s login.keychain && security list-keychains -s login.keychain && security unlock-keychain -p x login.keychain && security set-keychain-settings login.keychain ) || echo "note: no keychain for the test"
 user 2> "$T/user.log" & user=$!
 touch "$T/out" "$T/err"
 # As the Finder starts it; it says "ended" when it has ended in order.

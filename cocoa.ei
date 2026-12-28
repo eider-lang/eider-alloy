@@ -14,6 +14,7 @@ import alloy.clib
 import alloy.dialog
 import alloy.engine
 import alloy.host
+import alloy.macos
 import alloy.menu
 import alloy.objc
 import alloy.scope
@@ -79,14 +80,6 @@ export fn on_terminate(self: u64, selector: u64, app: u64) -> i32 uses ffi {
     0
 }
 
-/// What alloy.dock is told: a word, and what belongs to it.
-fn tell_dock(word: str, rest: List[u8]) uses ffi {
-    let mut all = word.bytes()
-    all.push(10)
-    all.extend(rest)
-    put(clib.BUS, 0, unsafe { g_strndup(all) }, 0)
-}
-
 /// application:openURLs: links and files that open the app, also those that it was started for.
 export fn on_urls(self: u64, selector: u64, app: u64, urls: u64) uses ffi {
     comptime if sys.OS == "macos" {
@@ -95,23 +88,23 @@ export fn on_urls(self: u64, selector: u64, app: u64, urls: u64) uses ffi {
             all.extend(objc.text(objc.get(objc.send(urls, "objectAtIndex:", i, 0, 0, 0), "absoluteString")))
             all.push(10)
         }
-        tell_dock("opened", all)
+        macos.tell("opened", all)
     }
 }
 
 /// applicationShouldHandleReopen:hasVisibleWindows: the app was started again, or its icon in the Dock was clicked.
 export fn on_again(self: u64, selector: u64, app: u64, visible: u64) -> i32 uses ffi {
-    comptime if sys.OS == "macos" { tell_dock("opened", List.new()) }
+    comptime if sys.OS == "macos" { macos.tell("opened", List.new()) }
     0
 }
 
 /// alloyTray: a click on the icon in the menu bar. In the tray's own object alloyChosen: is an entry of its menu.
 export fn on_tray(self: u64, selector: u64, button: u64) uses ffi {
-    comptime if sys.OS == "macos" { tell_dock("tray", "tray".bytes()) }
+    comptime if sys.OS == "macos" { macos.tell("tray", "tray".bytes()) }
 }
 
 export fn on_tray_entry(self: u64, selector: u64, entry: u64) uses ffi {
-    comptime if sys.OS == "macos" { tell_dock("tray", objc.text(objc.get(entry, "representedObject"))) }
+    comptime if sys.OS == "macos" { macos.tell("tray", objc.text(objc.get(entry, "representedObject"))) }
 }
 
 /// userNotificationCenter:willPresentNotification:withCompletionHandler: A notice is shown also while the app is in front: as a banner, and in the list.
@@ -135,7 +128,7 @@ export fn on_noticed(self: u64, selector: u64, response: u64) uses ffi {
         if action == "com.apple.UNNotificationDismissActionIdentifier".bytes() { return }
         all.push(10)
         all.extend(if action == "com.apple.UNNotificationDefaultActionIdentifier".bytes() { "default".bytes() } else { action })
-        tell_dock("noticed", all)
+        macos.tell("noticed", all)
     }
 }
 
@@ -489,12 +482,8 @@ impl engine.Engine for Cocoa {
         objc.drained(pool)
     }
 
-    fn dark(self, on: bool) uses ffi {
-        let pool = objc.pool()
-        let name = objc.string(if on { "NSAppearanceNameDarkAqua".bytes() } else { "NSAppearanceNameAqua".bytes() })
-        objc.tell(self.app, "setAppearance:", objc.send(objc.class("NSAppearance"), "appearanceNamed:", name, 0, 0, 0))
-        objc.drained(pool)
-    }
+    /// The windows and their pages take macOS's theme by themselves; to set one here would hold them to it.
+    fn dark(self, on: bool) {}
 
     fn close(self, window: u64) uses ffi {
         let pool = objc.pool()

@@ -1,6 +1,6 @@
 # Shipping an app: packages, updates, reports
 
-On Linux; packages on macOS too, and updates and reports on Windows. An app needs an `id` in `alloy.toml` for all of it ([tools.md](tools.md)).
+On Linux; packages on macOS too, and updates and reports on both macOS and Windows. An app needs an `id` in `alloy.toml` for all of it ([tools.md](tools.md)).
 
 ## Packages
 
@@ -64,6 +64,8 @@ app.command("update", |_: types.Empty| -> Result[bool, String] {
 - **Undone when it fails.** The new program is asked whether it runs on this system before it is put in place. A new version is accepted when its page has loaded. If that has not
   happened after three starts, the fourth brings the version before back, and the one that failed is not tried again.
 - **To some first:** `ALLOY_SHARE=10 alloy release site` offers it to ten of a hundred machines; run it again with 100 later. A machine stays in or out for a version.
+- **On macOS** the whole `.app` is replaced, so that its signature stays right: `alloy release` signs it as `alloy package app` does, with `ALLOY_SIGN`. It works for an app that the user may write to, so not for one
+  that still runs from the disk image or the downloads. The address has to be `https://`: macOS lets an app use `http://` only for this machine and its network.
 - **Channels:** `ALLOY_CHANNEL=beta alloy release site`, and `updates.follow("beta")` in the app.
 
 **If a key is lost or stolen:** an app takes updates that any of its keys has signed. Give it two from the start, and keep the second elsewhere. Sign a version with the second that has a new

@@ -1,0 +1,292 @@
+//! alloy.macos: what alloy.system offers, on macOS: the theme, the language, the battery, keeping awake, the login, secrets; and shortcuts while
+//! another app is in front. The functions of C that only a Mac has are named inside of `comptime if`, or programs for others would not link.
+
+import core.sys
+import std.bytes
+import std.strings
+import std.utf8
+import alloy.clib
+import alloy.host
+import alloy.menu
+import alloy.objc
+
+extern "c" fn GetEventDispatcherTarget() -> u64
+extern "c" fn GetEventParameter(event: u64, name: u32, kind: u32, kind_out: u64, size: usize, size_out: u64, into: u64) -> i32
+extern "c" fn InstallEventHandler(target: u64, call: u64, count: usize, kinds: u64, data: u64, out: u64) -> i32
+extern "c" fn IOPMAssertionCreateWithName(kind: u64, level: u32, name: u64, out: u64) -> i32
+extern "c" fn IOPMAssertionRelease(number: u32) -> i32
+extern "c" fn IOPSCopyPowerSourcesInfo() -> u64
+extern "c" fn IOPSCopyPowerSourcesList(info: u64) -> u64
+extern "c" fn IOPSGetPowerSourceDescription(info: u64, source: u64) -> u64
+extern "c" fn RegisterEventHotKey(code: u32, held: u32, id: u64, target: u64, options: u32, out: u64) -> i32
+extern "c" fn SecCopyErrorMessageString(status: i32, none: u64) -> u64
+extern "c" fn SecItemAdd(item: u64, out: u64) -> i32
+extern "c" fn SecItemCopyMatching(query: u64, out: u64) -> i32
+extern "c" fn SecItemDelete(query: u64) -> i32
+extern "c" fn SecItemUpdate(query: u64, changes: u64) -> i32
+
+/// What alloy.dock is told, from the main thread: a word, and what belongs to it.
+pub fn tell(word: str, rest: List[u8]) uses ffi {
+    let mut all = word.bytes()
+    all.push(10)
+    all.extend(rest)
+    clib.put(objc.noted(objc.class("NSObject"), "alloy-queue"), clib.BUS, 0, unsafe { g_strndup(all) }, 0)
+    host.wake()
+}
+
+// ---- what the user has set
+
+fn workspace() -> u64 uses ffi { objc.get(objc.class("NSWorkspace"), "sharedWorkspace") }
+
+pub fn dark() -> bool uses ffi {
+    let pool = objc.pool()
+    let set = objc.text(objc.send(objc.get(objc.class("NSUserDefaults"), "standardUserDefaults"), "stringForKey:", objc.string("AppleInterfaceStyle".bytes()), 0, 0, 0))
+    objc.drained(pool)
+    set == "Dark".bytes() // light has no name
+}
+
+/// The colour for what is chosen, as #rrggbb.
+pub fn accent() -> Option[String] uses ffi {
+    let pool = objc.pool()
+    let color = objc.send(objc.get(objc.class("NSColor"), "controlAccentColor"), "colorUsingColorSpace:", objc.get(objc.class("NSColorSpace"), "sRGBColorSpace"), 0, 0, 0)
+    let at = clib.numbers(List[0, 0, 0, 0])
+    if color != 0 { let nothing = objc.send(color, "getRed:green:blue:alpha:", at, at + 8, at + 16, at + 24) }
+    let mut out: List[u8] = List.new()
+    for i in 0..3 {
+        let part = (f64.from_bits(clib.pointer(at, i as u64)) * 255.0 + 0.5) as i64
+        out.push(if part < 0 { 0 } else if part > 255 { 255 } else { part as u8 })
+    }
+    unsafe { g_free(at) }
+    objc.drained(pool)
+    if color == 0 { None } else { Some("#{utf8.lossy(bytes.hex(out))}") }
+}
+
+pub fn contrast() -> bool uses ffi { asked("accessibilityDisplayShouldIncreaseContrast") }
+pub fn still() -> bool uses ffi { asked("accessibilityDisplayShouldReduceMotion") }
+
+fn asked(what: str) -> bool uses ffi {
+    let pool = objc.pool()
+    let out = objc.is(workspace(), what, 0)
+    objc.drained(pool)
+    out
+}
+
+pub fn language() -> String uses ffi {
+    let pool = objc.pool()
+    let out = objc.text(objc.get(objc.get(objc.class("NSLocale"), "preferredLanguages"), "firstObject"))
+    objc.drained(pool)
+    if out.len() == 0 { String.from("en") } else { utf8.lossy(out) }
+}
+
+/// alloyNews: what macOS tells all programs that ask.
+export fn on_news(self: u64, selector: u64, notice: u64) uses ffi {
+    comptime if sys.OS == "macos" {
+        let name = objc.text(objc.get(notice, "name"))
+        for (theirs, ours) in List[("AppleInterfaceThemeChangedNotification", "theme"), ("NSWorkspaceWillSleepNotification", "sleep"), ("NSWorkspaceDidWakeNotification", "wake"), ("com.apple.screenIsLocked", "lock"), ("com.apple.screenIsUnlocked", "unlock")] {
+            if name == theirs.bytes() { tell("changed", ours.bytes()) }
+        }
+    }
+}
+
+/// From now on `tell` says "changed" and what: theme, sleep, wake, lock, unlock.
+pub fn hear_changes() uses ffi {
+    let pool = objc.pool()
+    let kind = objc.define("AlloyNews", "NSObject", List[("alloyNews:", "eider_macos__on_news", "v@:@")])
+    let object = objc.new("AlloyNews")
+    let all = objc.get(objc.class("NSDistributedNotificationCenter"), "defaultCenter")
+    for name in List["AppleInterfaceThemeChangedNotification", "com.apple.screenIsLocked", "com.apple.screenIsUnlocked"] {
+        let nothing = objc.send(all, "addObserver:selector:name:object:", object, objc.selector("alloyNews:"), objc.string(name.bytes()), 0)
+    }
+    let own = objc.get(workspace(), "notificationCenter")
+    for name in List["NSWorkspaceWillSleepNotification", "NSWorkspaceDidWakeNotification"] {
+        let nothing = objc.send(own, "addObserver:selector:name:object:", object, objc.selector("alloyNews:"), objc.string(name.bytes()), 0)
+    }
+    objc.drained(pool)
+}
+
+// ---- power
+
+fn number(of: u64, key: str) -> i64 uses ffi { objc.get(objc.send(of, "objectForKey:", objc.string(key.bytes()), 0, 0, 0), "integerValue") as i64 }
+
+pub fn battery() -> Result[(i64, bool), String] uses ffi {
+    comptime if sys.OS == "macos" {
+        let pool = objc.pool()
+        let info = objc.lent(unsafe { IOPSCopyPowerSourcesInfo() })
+        let all = objc.lent(unsafe { IOPSCopyPowerSourcesList(info) })
+        let mut out: Result[(i64, bool), String] = Err(String.from("this computer has no battery"))
+        for i in 0..objc.get(all, "count") {
+            let one = unsafe { IOPSGetPowerSourceDescription(info, objc.send(all, "objectAtIndex:", i, 0, 0, 0)) }
+            if objc.text(objc.send(one, "objectForKey:", objc.string("Type".bytes()), 0, 0, 0)) != "InternalBattery".bytes() { continue }
+            let most = number(one, "Max Capacity")
+            if most > 0 { out = Ok((number(one, "Current Capacity") * 100 / most, number(one, "Is Charging") != 0 || number(one, "Is Charged") != 0)) }
+        }
+        objc.drained(pool)
+        out
+    } else { Err(String.from("")) }
+}
+
+pub fn stay_awake(why: String) -> Result[i64, String] uses ffi {
+    comptime if sys.OS == "macos" {
+        let pool = objc.pool()
+        let at = clib.numbers(List[0])
+        let failed = unsafe { IOPMAssertionCreateWithName(objc.string("PreventUserIdleDisplaySleep".bytes()), 255, objc.string(why.bytes()), at) }
+        let out = clib.pointer(at, 0) as i64
+        unsafe { g_free(at) }
+        objc.drained(pool)
+        if failed != 0 { Err("macOS does not stay awake: error {failed}") } else { Ok(out) }
+    } else { Err(String.from("")) }
+}
+
+pub fn rest(n: i64) uses ffi {
+    comptime if sys.OS == "macos" { let gone = unsafe { IOPMAssertionRelease(n as u32) } }
+}
+
+/// Shows a file in the Finder.
+pub fn reveal(path: String) -> Result[(), String] uses ffi {
+    if !strings.starts_with(path, "/") { return Err("not a whole path: {path}") }
+    let pool = objc.pool()
+    let there = objc.is(objc.get(objc.class("NSFileManager"), "defaultManager"), "fileExistsAtPath:", objc.string(path.bytes()))
+    if there {
+        let url = objc.send(objc.class("NSURL"), "fileURLWithPath:", objc.string(path.bytes()), 0, 0, 0)
+        objc.tell(workspace(), "activateFileViewerSelectingURLs:", objc.send(objc.class("NSArray"), "arrayWithObject:", url, 0, 0, 0))
+    }
+    objc.drained(pool)
+    if there { Ok(()) } else { Err("{path} is not there") }
+}
+
+// ---- the login
+
+/// The bundle that a program is in, or the program itself.
+pub fn unit(program: String) -> String {
+    match bytes.find(program.bytes(), ".app/Contents/MacOS/".bytes(), 0) {
+        Some(i) => utf8.lossy(bytes.slice(program.bytes(), 0, i + 4))
+        None => program
+    }
+}
+
+fn escaped(text: String) -> String { strings.replace(strings.replace(strings.replace(text, "&", "&amp;"), "<", "&lt;"), ">", "&gt;") }
+
+/// A file for launchd, which starts what it names when the user logs in. Apple's newer way needs macOS 13 and a certificate.
+pub fn autostart(id: String, program: String, on: bool) -> Result[(), String] uses ffi {
+    let home = utf8.lossy(host.variable("HOME"))
+    let dir = "{home}/Library/LaunchAgents"
+    if !on {
+        host.remove("{dir}/{id}.plist")
+        return Ok(())
+    }
+    let what = unit(program)
+    let words = if what == program { List[program] } else { List[String.from("/usr/bin/open"), what] }
+    let mut args = String.from("")
+    for w in words { args.append("<string>{escaped(w)}</string>") }
+    host.put_file(dir, "{id}.plist", "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict><key>Label</key><string>{escaped(id)}</string><key>ProgramArguments</key><array>{args}</array><key>RunAtLoad</key><true/></dict></plist>\n".bytes())
+}
+
+// ---- secrets, in the user's keychain
+
+/// A constant of the Security framework.
+fn constant(name: str) -> u64 uses ffi { clib.pointer(clib.address(name), 0) }
+
+fn set(to: u64, key: str, value: u64) uses ffi { let nothing = objc.send(to, "setObject:forKey:", value, constant(key), 0, 0) }
+
+/// What names one secret of the app, for as long as the pool.
+fn about(id: String, name: String) -> u64 uses ffi {
+    let q = objc.lent(objc.new("NSMutableDictionary"))
+    set(q, "kSecClass", constant("kSecClassGenericPassword"))
+    set(q, "kSecAttrService", objc.string(id.bytes()))
+    set(q, "kSecAttrAccount", objc.string(name.bytes()))
+    q
+}
+
+const NOT_THERE: i32 = -25300
+const THERE_ALREADY: i32 = -25299
+
+fn why(status: i32) -> String uses ffi {
+    comptime if sys.OS == "macos" {
+        let pool = objc.pool()
+        let said = utf8.lossy(objc.text(objc.lent(unsafe { SecCopyErrorMessageString(status, 0) })))
+        objc.drained(pool)
+        "the keychain: {said} ({status})"
+    } else { String.from("") }
+}
+
+pub fn secret(id: String, name: String) -> Result[Option[List[u8]], String] uses ffi {
+    comptime if sys.OS == "macos" {
+        let pool = objc.pool()
+        let q = about(id, name)
+        set(q, "kSecReturnData", constant("kCFBooleanTrue"))
+        let at = clib.numbers(List[0])
+        let status = unsafe { SecItemCopyMatching(q, at) }
+        let found = objc.lent(clib.pointer(at, 0))
+        let out = objc.contents(found)
+        unsafe { g_free(at) }
+        objc.drained(pool)
+        if status == 0 { Ok(Some(out)) } else if status == NOT_THERE { Ok(None) } else { Err(why(status)) }
+    } else { Err(String.from("")) }
+}
+
+/// `label` is what the user sees in the program Keychain Access.
+pub fn keep(id: String, label: String, name: String, secret: List[u8]) -> Result[(), String] uses ffi {
+    comptime if sys.OS == "macos" {
+        let pool = objc.pool()
+        let q = about(id, name)
+        let new = objc.lent(objc.new("NSMutableDictionary"))
+        set(new, "kSecValueData", objc.data(secret))
+        let mut status = unsafe { SecItemUpdate(q, new) }
+        if status == NOT_THERE {
+            set(q, "kSecValueData", objc.data(secret))
+            set(q, "kSecAttrLabel", objc.string("{label}: {name}".bytes()))
+            status = unsafe { SecItemAdd(q, 0) }
+        }
+        objc.drained(pool)
+        if status == 0 { Ok(()) } else { Err(why(status)) }
+    } else { Err(String.from("")) }
+}
+
+pub fn forget(id: String, name: String) -> Result[(), String] uses ffi {
+    comptime if sys.OS == "macos" {
+        let pool = objc.pool()
+        let status = unsafe { SecItemDelete(about(id, name)) }
+        objc.drained(pool)
+        if status == 0 || status == NOT_THERE { Ok(()) } else { Err(why(status)) }
+    } else { Err(String.from("")) }
+}
+
+// ---- shortcuts
+
+const SIGN: u64 = 1097624687 // "Allo"
+
+/// The keys of a shortcut were pressed: Carbon's event has its number.
+export fn on_keys(next: u64, event: u64, data: u64) -> i32 uses ffi {
+    comptime if sys.OS == "macos" {
+        let at = clib.numbers(List[0])
+        let failed = unsafe { GetEventParameter(event, 757935405, 1751869796, 0, 8, 0, at) } // '----', 'hkid'
+        let id = clib.pointer(at, 0)
+        unsafe { g_free(at) }
+        if failed != 0 || id % 4294967296 != SIGN { return -9874 } // it is somebody else's
+        tell("pressed", "{id / 4294967296}".bytes())
+    }
+    0
+}
+
+/// Takes the keys of each shortcut, from the main thread. `tell` says "pressed" and which.
+pub fn take_keys(all: List[String]) uses ffi {
+    comptime if sys.OS == "macos" {
+        if all.len() == 0 { return }
+        let target = unsafe { GetEventDispatcherTarget() }
+        let kinds = clib.numbers(List[1801812322 + 5 * 4294967296]) // 'keyb', pressed
+        let failed = unsafe { InstallEventHandler(target, clib.callback("eider_macos__on_keys"), 1, kinds, 0, 0) }
+        if failed != 0 { host.complain("alloy: no global shortcuts: error {failed}") }
+        let out = clib.numbers(List[0])
+        for i in 0..all.len() {
+            match menu.mac_code(all[i].bytes()) {
+                Some((code, held)) => {
+                    let taken = unsafe { RegisterEventHotKey(code, held, SIGN + i as u64 * 4294967296, target, 0, out) }
+                    if taken != 0 { host.complain("alloy: another program has the shortcut {all[i]}") }
+                }
+                None => { host.complain("alloy: this shortcut is not one: {all[i]}") }
+            }
+        }
+        unsafe { g_free(out) }
+        unsafe { g_free(kinds) }
+    }
+}

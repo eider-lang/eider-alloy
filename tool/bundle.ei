@@ -63,7 +63,8 @@ pub fn info(about: manifest.Manifest, program: String) -> String {
     if about.icon.len() > 0 { all.push(("CFBundleIconFile", String.from("icon"))) }
     for (key, value) in all { out.append("<key>{key}</key><string>{escaped(value)}</string>\n") }
     out.append(opens(about))
-    out.push_str("<key>NSHighResolutionCapable</key><true/>\n</dict>\n</plist>\n")
+    // http: only on this machine and its network, for the tests of updates and the like.
+    out.push_str("<key>NSHighResolutionCapable</key><true/>\n<key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>\n</dict>\n</plist>\n")
     out
 }
 

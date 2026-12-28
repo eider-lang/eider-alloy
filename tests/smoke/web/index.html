@@ -235,7 +235,21 @@
         await alloy.invoke('tray')
         await act('tray2')
         await hears('its other menu', 'menu tray-two in main')
-        // GitHub's Macs show no notices: macOS 15 waits for a user that it cannot ask, macOS 26 refuses.
+        const wrong = await alloy.invoke('services').catch((e) => e.message)
+        check(`theme, language, power and secrets: ${JSON.stringify(wrong)}`, same(wrong, []))
+        const login = await act('login')
+        check(`starts with the login: ${login}`, login.startsWith('OK'))
+        await alloy.invoke('login', false)
+        check('and not any more', (await act('login2')) === 'gone')
+        await act('background')
+        await hears('a shortcut while another app is in front', 'shortcut')
+        await act('dark')
+        await hears('the theme changes', 'dark true')
+        await pause(300)
+        check('and the page with it', matchMedia('(prefers-color-scheme: dark)').matches)
+        await act('light')
+        await hears('and back', 'dark false')
+        // GitHub's Macs never show the question whether the app may show notices.
         const notice = await Promise.race([alloy.invoke('notice').catch((e) => e.message), pause(3000).then(() => 'asks the user')])
         check(`a notice: ${notice}`, typeof notice === 'number' || notice === 'asks the user' || notice === 'Notifications are not allowed for this application')
       }

@@ -11,6 +11,7 @@ import alloy.appkit
 import alloy.engine
 import alloy.freedesktop
 import alloy.host
+import alloy.macos
 import alloy.objc
 import alloy.system
 import alloy.tray
@@ -43,8 +44,16 @@ pub fn handed_over(words: List[String]) -> bool uses ffi {
 /// Shows the icon and its menu, from the main thread.
 pub fn show_tray(t: tray.Tray) uses ffi { appkit.status(t.icon, t.title, t.items) }
 
+/// Makes the app known to macOS, from the main thread.
+pub fn begin(wants: freedesktop.Wants) uses ffi {
+    if wants.changes { macos.hear_changes() }
+    let mut keys: List[String] = List.new()
+    for (id, what, k) in wants.shortcuts { keys.push(k) }
+    macos.take_keys(keys)
+}
+
 /// What `on_urls` and the others of alloy.cocoa have put into the queue: a word, and what belongs to it, a line for each.
-pub fn heard(said: engine.Said) -> Option[freedesktop.What] uses ffi {
+pub fn heard(said: engine.Said, wants: freedesktop.Wants) -> Option[freedesktop.What] uses ffi {
     let lines = strings.lines(said.args)
     if said.member == String.from("opened") {
         let mut words: List[String] = List.new()
@@ -53,5 +62,14 @@ pub fn heard(said: engine.Said) -> Option[freedesktop.What] uses ffi {
     }
     if said.member == String.from("tray") { return Some(freedesktop.Chosen(said.args)) }
     if said.member == String.from("noticed") && lines.len() == 2 { return Some(freedesktop.Noticed(bytes.parse_u64(lines[0].bytes()).unwrap_or(0) as i64, lines[1])) }
+    if said.member == String.from("pressed") {
+        let i = bytes.parse_u64(said.args.bytes()).unwrap_or(0) as usize
+        if i < wants.shortcuts.len() { return Some(freedesktop.Pressed(wants.shortcuts[i].0)) }
+    }
+    if said.member == String.from("changed") {
+        for (word, what) in List[("theme", system.Dark(macos.dark())), ("sleep", system.Sleep), ("wake", system.Wake), ("lock", system.Lock), ("unlock", system.Unlock)] {
+            if said.args == String.from(word) { return Some(freedesktop.Changed(what)) }
+        }
+    }
     None
 }

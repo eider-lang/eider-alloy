@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.11.1 (not released)
+
+What Linux had and macOS did not.
+
+- macOS: updates, which replace the whole app, signed as it is; `system()` with the theme, language, battery, keeping awake, starting with the login, secrets and `reveal`; `on_system`; and `app.shortcut` (docs/macos.md).
+- macOS: windows follow the theme also after it changes. They kept the one of their start.
+
 ## Unreleased
 
 - Windows, a first version, with WebView2: windows, commands, files, menus, dialogs, the tray, updates and the tools (docs/on-windows.md).

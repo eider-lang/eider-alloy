@@ -2,6 +2,7 @@
 
 import std.bytes
 import std.strings
+import std.utf8
 
 /// Whether version `a` is newer than `b`, by the rules of semver: 1.10.0 is newer than 1.9.0, and than 1.10.0-beta.
 pub fn newer(a: String, b: String) -> bool {
@@ -138,6 +139,53 @@ pub fn patched(old: List[u8], patch: List[u8], most: usize) -> Option[List[u8]] 
             out.extend(bytes.slice(patch, i + 5, i + 5 + n))
             i = i + 5 + n
         } else { return None }
+    }
+    Some(out)
+}
+
+// ---- a Mac app as one file
+//
+// It begins with "alloy-bundle 1\n". Then, for each file in the order of its name: how long the name is, the name, how many bytes, and the bytes. The
+// same app always makes the same file, so that patches fit and its hash is known. What is in Contents/MacOS can be run.
+
+const BUNDLE: str = "alloy-bundle 1\n"
+
+/// `files` are the names below the .app, and what is in them.
+pub fn bundled(files: List[(List[u8], List[u8])]) -> List[u8] {
+    let mut order: List[usize] = List.new()
+    for i in 0..files.len() {
+        let mut k: usize = 0
+        while k < order.len() && before(files[order[k]].0, files[i].0) { k = k + 1 }
+        order.insert(k, i)
+    }
+    let mut out = BUNDLE.bytes()
+    for i in order {
+        let (name, data) = files[i]
+        put_number(inout out, name.len())
+        out.extend(name)
+        put_number(inout out, data.len())
+        out.extend(data)
+    }
+    out
+}
+
+/// None when it is no such file, or a name leads out of the app.
+pub fn unbundled(b: List[u8]) -> Option[List[(String, List[u8])]] {
+    if !bytes.starts_with(b, BUNDLE.bytes()) { return None }
+    let mut out: List[(String, List[u8])] = List.new()
+    let mut i = BUNDLE.len()
+    while i < b.len() {
+        let mut both: List[List[u8]] = List.new()
+        for k in 0..2 {
+            if i + 4 > b.len() { return None }
+            let n = number(b, i)
+            i = i + 4
+            if n > b.len() - i { return None }
+            both.push(bytes.slice(b, i, i + n))
+            i = i + n
+        }
+        for part in bytes.split(both[0], 47) { if part.len() == 0 || part == ".".bytes() || part == "..".bytes() || bytes.find_byte(part, 0, 0).is_some() { return None } }
+        out.push((utf8.lossy(both[0]), both[1]))
     }
     Some(out)
 }

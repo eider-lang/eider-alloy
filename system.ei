@@ -12,6 +12,7 @@ import alloy.appkit
 import alloy.bus
 import alloy.clib
 import alloy.host
+import alloy.macos
 import alloy.objc
 import alloy.shell
 import alloy.variant
@@ -144,12 +145,14 @@ impl System {
 
     /// Shows a file in the file manager.
     fn reveal(self, path: String) -> Result[(), String] uses ffi {
+        comptime if sys.OS == "macos" { return macos.reveal(path) }
         comptime if sys.OS == "windows" { return shell.reveal(path) }
         let v = call(bus.session(), "org.freedesktop.FileManager1", String.from("/org/freedesktop/FileManager1"), "org.freedesktop.FileManager1.ShowItems", "(ass)", "({variant.texts(List[uri_of(path)?])}, '')")?
         Ok(())
     }
 
     fn theme(self) -> Theme uses ffi {
+        comptime if sys.OS == "macos" { return Theme(Some(macos.dark()), macos.accent(), macos.contrast(), macos.still()) }
         comptime if sys.OS == "windows" { return Theme(Some(shell.dark()), shell.accent(), shell.contrast(), shell.still()) }
         let dark = match setting("color-scheme") {
             Some(v) => match v.int() {
@@ -175,6 +178,7 @@ impl System {
 
     /// The user's language, like "de-CH".
     fn language(self) -> String uses ffi {
+        comptime if sys.OS == "macos" { return macos.language() }
         comptime if sys.OS == "windows" { return shell.language() }
         for name in List["LC_ALL", "LC_MESSAGES", "LANG"] {
             let v = host.variable(name)
@@ -191,6 +195,10 @@ impl System {
     }
 
     fn battery(self) -> Result[Battery, String] uses ffi {
+        comptime if sys.OS == "macos" {
+            let (percent, charging) = macos.battery()?
+            return Ok(Battery(percent, charging))
+        }
         comptime if sys.OS == "windows" {
             let (percent, charging) = shell.battery()?
             return Ok(Battery(percent, charging))
@@ -210,12 +218,17 @@ impl System {
 
     /// Keeps the screen on and the computer awake, until `rest` with the number that this gives, or the app ends.
     fn stay_awake(self, why: String) -> Result[i64, String] uses ffi {
+        comptime if sys.OS == "macos" { return macos.stay_awake("{self.name}: {why}") }
         comptime if sys.OS == "windows" { return shell.stay_awake("{self.name}: {why}") }
         let v = call(bus.session(), "org.freedesktop.ScreenSaver", String.from("/org/freedesktop/ScreenSaver"), "org.freedesktop.ScreenSaver.Inhibit", "(ss)", "({variant.quote(self.name)}, {variant.quote(why)})")?
         Ok(v.int().unwrap_or(0))
     }
 
     fn rest(self, number: i64) -> Result[(), String] uses ffi {
+        comptime if sys.OS == "macos" {
+            macos.rest(number)
+            return Ok(())
+        }
         comptime if sys.OS == "windows" {
             shell.rest(number)
             return Ok(())
@@ -226,6 +239,7 @@ impl System {
 
     /// Whether the desktop has shortcuts for apps in the background (`App.shortcut`), or why not.
     fn has_shortcuts(self) -> Result[(), String] uses ffi {
+        comptime if sys.OS == "macos" { return Ok(()) }
         comptime if sys.OS == "windows" { return Ok(()) }
         match call(bus.session(), PORTAL, String.from(PORTAL_AT), "org.freedesktop.DBus.Properties.Get", "(ss)", String.from("('org.freedesktop.portal.GlobalShortcuts', 'version')")) {
             Ok(v) => Ok(())
@@ -318,7 +332,7 @@ impl System {
     fn autostart(self, on: bool) -> Result[(), String] uses ffi {
         comptime if sys.OS == "windows" { return shell.autostart(self.id, self.program, on) }
         comptime if sys.OS == "macos" {
-            Err(String.from("not on macOS yet"))
+            macos.autostart(self.id, self.program, on)
         } else {
             let mut base = utf8.lossy(host.variable("XDG_CONFIG_HOME"))
             if base.len() == 0 {
@@ -373,6 +387,7 @@ impl System {
 
     /// The secret that `keep` has put under `name`. An Err when there is no keyring: there is no other place that is safe.
     fn secret(self, name: String) -> Result[Option[List[u8]], String] uses ffi {
+        comptime if sys.OS == "macos" { return macos.secret(self.id, name) }
         comptime if sys.OS == "windows" { return shell.secret(self.id, name) }
         let k = keyring()?
         match k.find(self.id, name)? {
@@ -385,6 +400,7 @@ impl System {
     }
 
     fn keep(self, name: String, secret: List[u8]) -> Result[(), String] uses ffi {
+        comptime if sys.OS == "macos" { return macos.keep(self.id, self.name, name, secret) }
         comptime if sys.OS == "windows" { return shell.keep(self.id, self.name, name, secret) }
         let k = keyring()?
         let mut raw = String.from("@ay [")
@@ -400,6 +416,7 @@ impl System {
     }
 
     fn forget(self, name: String) -> Result[(), String] uses ffi {
+        comptime if sys.OS == "macos" { return macos.forget(self.id, name) }
         comptime if sys.OS == "windows" {
             shell.forget(self.id, name)
             return Ok(())

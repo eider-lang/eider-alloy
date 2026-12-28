@@ -731,7 +731,10 @@ impl Run {
             if words.len() > 0 { self.work(|| -> () { take(words) }) }
         }
         let s = self.app.system()
-        comptime if sys.OS == "macos" { if let Some(t) = self.app.desk.tray { dock.show_tray(t) } } else {
+        comptime if sys.OS == "macos" {
+            if let Some(t) = self.app.desk.tray { dock.show_tray(t) }
+            dock.begin(self.wants())
+        } else {
             for one in freedesktop.begin(s, self.wants(), ui.outside()) { self.work(one) }
         }
         let notes = self.app.link.notes
@@ -765,7 +768,7 @@ impl Run {
 
     /// Something from the desktop.
     fn heard[E: engine.Engine](inout self, ui: E, said: engine.Said) uses threads, ffi {
-        let news = comptime if sys.OS == "macos" { dock.heard(said) } else { freedesktop.heard(self.app.system(), self.wants(), self.app.desk.tray, self.trays, said) }
+        let news = comptime if sys.OS == "macos" { dock.heard(said, self.wants()) } else { freedesktop.heard(self.app.system(), self.wants(), self.app.desk.tray, self.trays, said) }
         let what = match news {
             Some(w) => w
             None => { return }

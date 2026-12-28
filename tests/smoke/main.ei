@@ -112,6 +112,39 @@ export fn app_main() uses io, fs, threads, ffi {
             s.notify(n)
         })
     }
+    if sys.OS == "macos" {
+        app.on_system(|c: system.Change| -> () { if let system.Dark(on) = c { heard.send("dark {on}") } })
+        app.shortcut("background", "Works in the background", "CTRL+ALT+n", || -> () { heard.send(String.from("shortcut")) })
+        let s = app.system()
+        // What is not as it should be.
+        app.command("services", |_: types.Empty| -> Result[List[String], String] {
+            let mut wrong: List[String] = List.new()
+            let t = s.theme()
+            let accent = t.accent.unwrap_or(String.from("none"))
+            if accent.len() != 7 || t.dark.is_none() { wrong.push("theme: {accent}") }
+            if s.language().len() < 2 { wrong.push("language: {s.language()}") }
+            if let Err(why) = s.battery() { if why != String.from("this computer has no battery") { wrong.push(why) } }
+            let awake = s.stay_awake(String.from("a test"))?
+            s.rest(awake)?
+            if s.reveal(String.from("/not/there")).is_ok() { wrong.push(String.from("reveal")) }
+            if s.has_shortcuts().is_err() { wrong.push(String.from("shortcuts")) }
+            let (token, other) = (String.from("token"), String.from("other"))
+            if s.secret(token)?.is_some() { wrong.push(String.from("a secret before there is one")) }
+            s.keep(token, "s3".bytes())?
+            s.keep(token, "s4\ncret'".bytes())?
+            s.keep(other, List[0 as u8, 255, 10])?
+            if s.secret(token)? != Some("s4\ncret'".bytes()) || s.secret(other)? != Some(List[0 as u8, 255, 10]) { wrong.push(String.from("the secrets are others")) }
+            s.forget(token)?
+            s.forget(token)?
+            if s.secret(token)?.is_some() { wrong.push(String.from("a secret is not forgotten")) }
+            s.autostart(true)?
+            Ok(wrong)
+        })
+        app.command("login", |on: bool| -> Result[types.Empty, String] {
+            s.autostart(on)?
+            Ok(types.Nothing)
+        })
+    }
     app.command("desktop", |_: types.Empty| -> Result[bool, String] { Ok(desktop.is_some()) })
     app.command("do", |what: String| -> Result[String, String] {
         let place = sys.to_string(desktop.unwrap())

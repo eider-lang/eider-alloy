@@ -33,6 +33,23 @@ if command -v cygpath > /dev/null; then
   }
   return 0
 fi
+if [ "$(uname)" = Darwin ]; then # a .app, started as the Finder does it. The smoke test has a script of its own there (tests/macos/smoke.sh).
+  engines=wkwebview
+  export ALLOY_OUT="$here/target"
+  sh "$here/scripts/alloy.sh" version > /dev/null || exit 1
+  has_engine() { [ "$1" = wkwebview ]; }
+  in_window() {
+    d=$T/$1
+    mkdir -p "$d/home"; : > "$d/out"; : > "$d/err"
+    open -n -W --env HOME="$d/home" --stdout "$d/out" --stderr "$d/err" "${2%/Contents/MacOS/*}" & o=$!
+    ( sleep 60; pkill -f "$2"; echo "alloy: ended after a minute" >> "$d/err" ) & w=$!
+    wait $o
+    while pgrep -f "$2" > /dev/null && kill -0 $w 2> /dev/null; do sleep 0.2; done # one that has started again
+    kill $w 2> /dev/null
+    grep -q '^ended$' "$d/out"
+  }
+  return 0
+fi
 command -v Xvfb >/dev/null && command -v dbus-run-session >/dev/null || { echo "$(basename "$0"): needs Xvfb and dbus-run-session" >&2; exit 2; }
 [ -z "$ALLOY_NO_WEBKIT_SANDBOX" ] || export WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1
 
