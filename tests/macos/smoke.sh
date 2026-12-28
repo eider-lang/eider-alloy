@@ -67,7 +67,11 @@ for i in 1 2 3 4 5 6 7 8 9 10; do pgrep -f "$app/Contents/MacOS/smoke" > /dev/nu
 kill $watch $user 2>/dev/null
 cat "$T/out"; echo "-- its errors"; tail -40 "$T/err"; cat "$T/user.log"
 if ! grep -q '^ended$' "$T/out"; then # where it was
-  sleep 5; for f in "$HOME"/Library/Logs/DiagnosticReports/smoke*.ips; do [ -f "$f" ] && head -c 6000 "$f"; done
+  echo "-- the last it was asked for: $(cat "$T/did/do")"
+  # macOS takes its time to write the report of a crash
+  for i in $(seq 45); do ls "$HOME"/Library/Logs/DiagnosticReports/smoke*.ips > /dev/null 2>&1 && break; sleep 1; done
+  sleep 2; for f in "$HOME"/Library/Logs/DiagnosticReports/smoke*.ips; do [ -f "$f" ] && head -c 12000 "$f"; done
+  log show --last 3m --style compact --predicate '(eventMessage CONTAINS "org.example.alloy-smoke" AND (process == "launchd" OR process == "runningboardd" OR process == "ReportCrash")) OR (process == "smoke" AND messageType >= 16)' 2> /dev/null | tail -40 | cut -c1-400
 fi
 [ $code = 0 ] && ! grep -q '^FAIL' "$T/out" && grep -q '^ok ' "$T/out" && grep -q '^ended$' "$T/out" && echo "ALL OK" && exit 0
 echo "FAIL (exit $code)"; exit 1
