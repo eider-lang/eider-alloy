@@ -12,8 +12,8 @@ build)
   mkdir -p "$2" && ALLOY_OUT=$(cd "$2" && pwd -P) && export ALLOY_OUT || exit 1
   if command -v cygpath > /dev/null; then
     ALLOY_OUT=$(cygpath -m "$ALLOY_OUT")
-    # The same app with an icon that Windows knows, as near to Alloy as the first, whose path to it is ../..
-    app=$here/target/parcel signed=$ALLOY_OUT/signed.txt
+    # The same app with an icon that Windows knows, in a directory of the same name, which names it, and at the same depth, for its path ../..
+    app=$here/target/alloy-parcel signed=$ALLOY_OUT/signed.txt
     rm -rf "$app" "$signed"; mkdir -p "$here/target" && cp -r "$here/tests/alloy-parcel" "$app" && cp "$here/tests/smoke/icon.png" "$app/" || exit 1
     sed -i 's/icon.svg/icon.png/' "$app/alloy.toml"
     # Nobody's signature: it only says which files it was asked for.

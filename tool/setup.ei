@@ -118,13 +118,13 @@ pub fn nsis() -> Option[String] uses io, fs {
     None
 }
 
-/// The user's command as a batch file, which has the quotes of any command right: %1 is the file, with quotes. Nothing without ALLOY_SIGN.
+/// The user's command as a batch file, which has the quotes of any command right, and puts them around the file. Nothing without ALLOY_SIGN.
 fn signer(out: String) -> Result[String, String] uses io, fs {
     let command = build.variable("ALLOY_SIGN")
     if command.len() == 0 { return Ok(command) }
     if !strings.contains(command, "%1") { return Err(String.from("ALLOY_SIGN is the command that signs a file on Windows, with %1 for the file: signtool sign /a /fd SHA256 /tr <address> /td SHA256 %1")) }
     let to = "{out}/sign.cmd"
-    let line = strings.replace(strings.replace(strings.replace(command, "\"%1\"", "%1"), "%", "%%"), "%%1", "%1")
+    let line = strings.replace(strings.replace(strings.replace(command, "\"%1\"", "%1"), "%", "%%"), "%%1", "\"%~1\"")
     let wrote = fs.write_text(to.bytes(), "@echo off\r\n{line}\r\n")?
     Ok(backward(to))
 }

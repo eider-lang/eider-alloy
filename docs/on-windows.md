@@ -3,13 +3,13 @@
 A first version ([#29](https://github.com/klxdev/eider-alloy/issues/29)), for Windows 10 and 11 with WebView2, which Windows 11 has. It is tested on Windows 11 with an x86-64
 processor. It needs an Eider that runs on Windows, LLVM-MinGW, and a shell such as Git's for the scripts here; `alloy doctor` says what is missing.
 
-**Works:** `alloy new`, `build`, `run`, `dev`, `test`, `caps` and `release`; windows, commands, streams, events and binary data; files and scopes; the clipboard; the menu bar, shortcuts
+**Works:** `alloy new`, `build`, `run`, `dev`, `test`, `caps`, `release` and `package exe`, an installer ([shipping.md](shipping.md#windows)); windows, commands, streams, events and binary data; files and scopes; the clipboard; the menu bar, shortcuts
 and menus at the pointer; dialogs for files and messages; files dropped on a window; updates; settings, secrets, links that open the app, starting with the login, and a second
 start that goes to the first; light and dark, sleep and lock.
 
 **Written and not tested:** what a notice and the icon in the tray look like, and a click on a notice: the tests run on a desktop that nobody sees, which has no taskbar.
 
-**Not there yet:** `alloy package` for Windows. The program is one file, which can be given away as it is; Windows warns of one that is not signed.
+The program is one file, which can also be given away as it is. Windows warns of one that is not signed.
 
 ## What differs from Linux
 

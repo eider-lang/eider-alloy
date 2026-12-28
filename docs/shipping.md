@@ -1,6 +1,6 @@
 # Shipping an app: packages, updates, reports
 
-On Linux; packages on macOS too, and updates and reports on both macOS and Windows. An app needs an `id` in `alloy.toml` for all of it ([tools.md](tools.md)).
+On Linux, macOS and Windows. An app needs an `id` in `alloy.toml` for all of it ([tools.md](tools.md)).
 
 ## Packages
 
@@ -35,6 +35,31 @@ xcrun stapler staple target/notes-1.2.0-arm64.dmg
 ```
 
 Alloy's tests have no certificate, so these last steps are not tested.
+
+### Windows
+
+```sh
+alloy package exe    # target/notes-1.2.0-x64-setup.exe: an installer
+```
+
+On Windows, with [NSIS](https://nsis.sourceforge.io) (`winget install NSIS.NSIS`), and for the kind of processor it runs on. The icon has to be a PNG of at most 1024 pixels.
+
+- **For one user, without an administrator.** The app goes to `%LOCALAPPDATA%\Programs\<name>` or where the user says, so that `app.updates` can replace it. There is none for all users of a computer.
+- It makes an entry in the start menu and one in the installed apps of the settings, which removes it all again. What the app has stored stays.
+- `links` open the app. `files` offer it under "Open with", and do not make it the first choice. Windows knows files by how their names end, so this works only for the common media types;
+  the command names those that it leaves out.
+- Where WebView2 is missing, as on some Windows 10, it gets Microsoft's installer for it from the web.
+- A newer installer replaces the app, also while it runs. `/S` installs without a question, and `/D=<directory>`, as the last word, says where.
+- After an update by `app.updates` the settings still show the version that was installed.
+
+Windows warns of a program that is not signed. `ALLOY_SIGN` is the command that signs a file, with `%1` for the file and without quotes around it. It signs the program, the installer and what
+removes the app, and `alloy release` uses it too:
+
+```bat
+set ALLOY_SIGN=signtool sign /a /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 %1
+```
+
+Alloy's tests check that the command is asked for each of the three. They have no certificate, so no real signature is tested.
 
 ## Updates
 

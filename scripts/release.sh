@@ -17,8 +17,10 @@ head=$(git rev-parse HEAD)
 ! git rev-parse -q --verify "refs/tags/v$v" > /dev/null || die "v$v exists"
 notes=$(awk -v v="$v" '/^## /{ on = ($2 == v); next } on' CHANGELOG.md | sed '/./,$!d')
 [ -n "$notes" ] || die "CHANGELOG.md has no section \"## $v\""
-ci=$(gh run list --workflow CI --commit "$head" --limit 1 --json conclusion --jq '.[0].conclusion')
-[ "$ci" = success ] || die "CI on $head: ${ci:-not finished}"
+for w in CI Windows; do
+  ci=$(gh run list --workflow $w --commit "$head" --limit 1 --json conclusion --jq '.[0].conclusion')
+  [ "$ci" = success ] || die "$w on $head: ${ci:-not finished}"
+done
 echo "eider-alloy $v at $head"
 [ "$1" != --dry ] || { echo "$notes"; exit 0; }
 git tag -a "v$v" -m "eider-alloy $v" && git push -q origin "v$v" || die "cannot push the tag"

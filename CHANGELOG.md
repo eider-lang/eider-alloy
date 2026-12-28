@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.11.2 (2026-12-28)
+
+Windows apps that can be installed.
+
+- `alloy package exe`: an installer for Windows, for one user and without an administrator, with the start menu, links, files, WebView2 where it is missing, and a way to remove it all (docs/shipping.md).
+- `ALLOY_SIGN` on Windows: the command that signs the program, the installer and what `alloy release` writes.
+- Alloy's tests run on Windows too with each change.
+
 ## 0.11.1 (2026-12-28)
 
 A first version for Windows, and on macOS what only Linux had. There is no 0.11.0.
