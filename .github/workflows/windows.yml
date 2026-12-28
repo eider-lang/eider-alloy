@@ -1,7 +1,7 @@
 name: Windows
 on:
   push:
-    branches: [main, windows-setup]
+    branches: [main]
     paths-ignore: ['**.md']
   workflow_dispatch:
 permissions:
