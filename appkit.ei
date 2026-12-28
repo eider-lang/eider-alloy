@@ -1,9 +1,10 @@
-//! alloy.appkit: menus, dialogs and dropped files on macOS, for alloy.cocoa.
+//! alloy.appkit: menus, dialogs, dropped files, notices and the icon in the menu bar on macOS, for alloy.cocoa and alloy.dock.
 
 import std.bytes
 import std.utf8
 import alloy.clib
 import alloy.dialog
+import alloy.host
 import alloy.menu
 import alloy.objc
 
@@ -160,4 +161,117 @@ pub fn dropped(urls: u64) -> List[String] uses ffi {
     objc.tell(urls, "release", 0)
     objc.drained(pool)
     out
+}
+
+// ---- the icon at the right of the menu bar
+
+fn picture(icon: String) -> u64 uses ffi {
+    let b = icon.bytes()
+    if b.len() == 0 { return 0 }
+    if b[0] != 47 { return objc.send(objc.class("NSImage"), "imageWithSystemSymbolName:accessibilityDescription:", objc.string(b), 0, 0, 0) }
+    let out = objc.lent(objc.send(objc.get(objc.class("NSImage"), "alloc"), "initWithContentsOfFile:", objc.string(b), 0, 0, 0))
+    if out != 0 {
+        objc.send_pair(out, "setSize:", 18.0, 18.0)
+        if bytes.find(b, "Template.".bytes(), 0).is_some() { objc.tell(out, "setTemplate:", 1) } // black and clear: macOS gives it the bar's colour
+    }
+    out
+}
+
+/// Shows the icon, or changes it: a file, a symbol of macOS by its name, or else the title. A click opens the menu, or without one goes to `alloyTray:`.
+pub fn status(icon: String, title: String, items: List[menu.Item]) uses ffi {
+    let pool = objc.pool()
+    let mut item = objc.noted(objc.class("NSObject"), "alloy-status")
+    let object = objc.noted(objc.class("NSObject"), "alloy-tray")
+    if item == 0 {
+        item = objc.get(objc.send_rect(objc.get(objc.class("NSStatusBar"), "systemStatusBar"), "statusItemWithLength:", 0.0 - 1.0, 0.0, 0.0, 0.0, 0, 0, 0), "retain")
+        objc.note(objc.class("NSObject"), "alloy-status", item)
+    }
+    let button = objc.get(item, "button")
+    let image = picture(icon)
+    objc.tell(button, "setImage:", image)
+    objc.tell(button, "setTitle:", objc.string(if image == 0 { title.bytes() } else { List.new() }))
+    objc.tell(button, "setToolTip:", objc.string(title.bytes()))
+    if items.len() == 0 {
+        objc.tell(item, "setMenu:", 0)
+        objc.tell(button, "setTarget:", object)
+        objc.tell(button, "setAction:", objc.selector("alloyTray:"))
+    } else {
+        let all = menu_of(List.new(), items, object)
+        objc.tell(item, "setMenu:", all)
+        objc.tell(all, "release", 0)
+    }
+    objc.drained(pool)
+}
+
+// ---- notices
+
+/// The centre of notices, or 0: only a bundle has one, and for another program it would end the process.
+pub fn centre() -> u64 uses ffi {
+    if objc.get(objc.get(objc.class("NSBundle"), "mainBundle"), "bundleIdentifier") == 0 { return 0 }
+    let library = unsafe { dlopen("/System/Library/Frameworks/UserNotifications.framework/UserNotifications", 1) }
+    let kind = objc.class("UNUserNotificationCenter")
+    if kind == 0 { 0 } else { objc.get(kind, "currentNotificationCenter") }
+}
+
+/// Waits for what a block (`on_said` of alloy.cocoa) puts beside `ticket`: 1 for yes, 2 for no.
+fn answer(ticket: u64) -> Result[(), String] uses ffi {
+    let pause: Chan[bool] = Chan.new()
+    for i in 0..6000 { // two minutes for the user
+        let said = objc.noted(ticket, "alloy-said")
+        if said == 1 { return Ok(()) }
+        if said == 2 {
+            let why = objc.noted(ticket, "alloy-why")
+            return Err(if why == 0 { String.from("the user does not want notices of this app") } else { utf8.lossy(clib.taken(why)) })
+        }
+        let nothing = pause.recv_timeout(20)
+    }
+    Err(String.from("the user has not said whether this app may show notices"))
+}
+
+/// Shows a notice with this number. macOS asks the user the first time, and this waits for it: not on the main thread.
+pub fn notify(number: i64, title: String, body: String, actions: List[(String, String)]) -> Result[(), String] uses ffi {
+    let pool = objc.pool()
+    let center = centre()
+    let ticket = objc.new("NSObject")
+    if center != 0 { let asked = objc.send(center, "requestAuthorizationWithOptions:completionHandler:", 6, objc.block("eider_cocoa__on_said", ticket), 0, 0) } // sound and alert
+    objc.drained(pool)
+    if center == 0 { return Err(String.from("macOS shows notices only of an app from `alloy package`")) }
+    answer(ticket)?
+    let pool2 = objc.pool()
+    let content = objc.lent(objc.new("UNMutableNotificationContent"))
+    objc.tell(content, "setTitle:", objc.string(title.bytes()))
+    objc.tell(content, "setBody:", objc.string(body.bytes()))
+    if actions.len() > 0 {
+        // Buttons belong to a category, and those of older notices have to stay known.
+        let all = objc.lent(objc.new("NSMutableArray"))
+        let mut name = String.from("")
+        for (id, label) in actions {
+            name.append("{id}={label};")
+            objc.tell(all, "addObject:", objc.send(objc.class("UNNotificationAction"), "actionWithIdentifier:title:options:", objc.string(id.bytes()), objc.string(label.bytes()), 4, 0)) // 4: brings the app to the front
+        }
+        let none = objc.get(objc.class("NSArray"), "array")
+        let category = objc.send(objc.class("UNNotificationCategory"), "categoryWithIdentifier:actions:intentIdentifiers:options:", objc.string(name.bytes()), all, none, 0)
+        let mut known = objc.noted(objc.class("NSObject"), "alloy-categories")
+        if known == 0 {
+            known = objc.new("NSMutableDictionary")
+            objc.note(objc.class("NSObject"), "alloy-categories", known)
+        }
+        let kept = objc.send(known, "setObject:forKey:", category, objc.string(name.bytes()), 0, 0)
+        objc.tell(center, "setNotificationCategories:", objc.send(objc.class("NSSet"), "setWithArray:", objc.get(known, "allValues"), 0, 0, 0))
+        objc.tell(content, "setCategoryIdentifier:", objc.string(name.bytes()))
+    }
+    let request = objc.send(objc.class("UNNotificationRequest"), "requestWithIdentifier:content:trigger:", objc.string("{number}".bytes()), content, 0, 0)
+    let given = objc.new("NSObject")
+    let sent = objc.send(center, "addNotificationRequest:withCompletionHandler:", request, objc.block("eider_cocoa__on_added", given), 0, 0)
+    objc.drained(pool2)
+    answer(given)
+}
+
+pub fn withdraw(number: i64) -> Result[(), String] uses ffi {
+    let pool = objc.pool()
+    let center = centre()
+    let all = objc.send(objc.class("NSArray"), "arrayWithObject:", objc.string("{number}".bytes()), 0, 0, 0)
+    if center != 0 { objc.tell(center, "removeDeliveredNotificationsWithIdentifiers:", all) }
+    objc.drained(pool)
+    if center == 0 { Err(String.from("macOS shows notices only of an app from `alloy package`")) } else { Ok(()) }
 }

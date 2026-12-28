@@ -14,6 +14,38 @@ fn escaped(text: String) -> String {
     strings.replace(strings.replace(strings.replace(text, "&", "&amp;"), "<", "&lt;"), ">", "&gt;")
 }
 
+/// macOS's name for a kind of file. The common ones; for others it looks the media type up by itself.
+fn kind_of(media: String) -> Option[str] {
+    for (one, name) in List[("text/plain", "public.plain-text"), ("text/markdown", "net.daringfireball.markdown"), ("text/html", "public.html"), ("text/csv", "public.comma-separated-values-text"), ("application/json", "public.json"), ("application/xml", "public.xml"), ("application/pdf", "com.adobe.pdf"), ("application/zip", "public.zip-archive"), ("image/png", "public.png"), ("image/jpeg", "public.jpeg"), ("image/gif", "com.compuserve.gif"), ("image/svg+xml", "public.svg-image"), ("audio/mpeg", "public.mp3"), ("video/mp4", "public.mpeg-4")] {
+        if media == String.from(one) { return Some(name) }
+    }
+    None
+}
+
+/// What the app opens: its links, and its files as one of the programs for them, not the first.
+fn opens(about: manifest.Manifest) -> String {
+    let mut out = String.from("")
+    let links = strings.fields(about.links)
+    if links.len() > 0 {
+        out.append("<key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>{about.id}</string><key>CFBundleURLSchemes</key><array>")
+        for l in links { out.append("<string>{escaped(l)}</string>") }
+        out.push_str("</array></dict></array>\n")
+    }
+    let files = strings.fields(about.files)
+    if files.len() > 0 {
+        out.push_str("<key>CFBundleDocumentTypes</key><array>")
+        for f in files {
+            let (key, value) = match kind_of(f) {
+                Some(name) => ("LSItemContentTypes", String.from(name))
+                None => ("CFBundleTypeMIMETypes", f)
+            }
+            out.append("<dict><key>CFBundleTypeName</key><string>{escaped(f)}</string><key>CFBundleTypeRole</key><string>Editor</string><key>LSHandlerRank</key><string>Alternate</string><key>{key}</key><array><string>{escaped(value)}</string></array></dict>")
+        }
+        out.push_str("</array>\n")
+    }
+    out
+}
+
 /// What macOS wants to know of an app before it runs.
 pub fn info(about: manifest.Manifest, program: String) -> String {
     let mut out = String.from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n")
@@ -30,6 +62,7 @@ pub fn info(about: manifest.Manifest, program: String) -> String {
     ]
     if about.icon.len() > 0 { all.push(("CFBundleIconFile", String.from("icon"))) }
     for (key, value) in all { out.append("<key>{key}</key><string>{escaped(value)}</string>\n") }
+    out.append(opens(about))
     out.push_str("<key>NSHighResolutionCapable</key><true/>\n</dict>\n</plist>\n")
     out
 }

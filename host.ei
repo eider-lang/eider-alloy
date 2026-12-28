@@ -199,6 +199,15 @@ pub fn again() uses ffi {
     clib.say("alloy: the program did not start again".bytes())
 }
 
+/// Becomes another program; comes back only when that fails.
+pub fn become(argv: List[String]) uses ffi {
+    let mut all: List[u64] = List.new()
+    for a in argv { all.push(unsafe { g_strndup(a.bytes()) }) }
+    all.push(0)
+    let flushed = unsafe { fflush(0) }
+    let failed = unsafe { execv(all[0], clib.numbers(all)) }
+}
+
 /// An event of our own, which `turn` waits for: other ones than AppKit's do not end its wait.
 fn post() uses ffi {
     let pool = objc.pool()

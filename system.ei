@@ -8,6 +8,7 @@ import std.bytes
 import std.utf8
 import std.serialization
 import json
+import alloy.appkit
 import alloy.bus
 import alloy.clib
 import alloy.host
@@ -17,6 +18,8 @@ import alloy.variant
 extern "c" fn g_app_info_launch_default_for_uri(uri: u64, context: u64, error: u64) -> i32
 extern "c" fn g_app_info_set_as_default_for_type(info: u64, kind: u64, error: u64) -> i32
 extern "c" fn g_desktop_app_info_new(id: u64) -> u64
+extern "c" fn LSRegisterURL(bundle: u64, again: i32) -> i32 // macOS
+extern "c" fn LSSetDefaultHandlerForURLScheme(scheme: u64, id: u64) -> i32
 extern "c" fn g_filename_to_uri(path: u64, host: u64, error: u64) -> u64
 
 /// `id` is the app's name for the system, like "org.example.notes"; `name` the one for people, `program` its file, and `version`
@@ -81,6 +84,11 @@ fn hex(n: i64) -> String { utf8.lossy(bytes.hex(List[(n % 256) as u8])) }
 impl System {
     /// Shows a notice of the desktop. The number it has got, for `withdraw` and `on_notice`.
     fn notify(self, n: Notice) -> Result[i64, String] uses ffi {
+        comptime if sys.OS == "macos" {
+            let number = host.now() // a notice can outlive the app, so counting from 1 would not do
+            appkit.notify(number, n.title, n.body, n.actions)?
+            return Ok(number)
+        }
         let mut actions: List[String] = List.new()
         actions.push(String.from("default"))
         actions.push(n.title)
@@ -94,6 +102,7 @@ impl System {
     }
 
     fn withdraw(self, number: i64) -> Result[(), String] uses ffi {
+        comptime if sys.OS == "macos" { return appkit.withdraw(number) }
         let v = call(bus.session(), "org.freedesktop.Notifications", String.from("/org/freedesktop/Notifications"), "org.freedesktop.Notifications.CloseNotification", "(u)", "(uint32 {number},)")?
         Ok(())
     }
@@ -229,6 +238,7 @@ impl System {
 
     /// Whether the desktop shows tray icons. Do not hide the only window of an app when it does not.
     fn has_tray(self) -> bool uses ffi {
+        comptime if sys.OS == "macos" { return true }
         match call(bus.session(), "org.kde.StatusNotifierWatcher", String.from("/StatusNotifierWatcher"), "org.freedesktop.DBus.Properties.Get", "(ss)", String.from("('org.kde.StatusNotifierWatcher', 'IsStatusNotifierHostRegistered')")) {
             Ok(v) => v.bare() == variant.Bool(true)
             Err(e) => false
@@ -301,7 +311,18 @@ impl System {
     /// does this for all users when it is installed, so this is for apps without one, and for trying it.
     fn open_links(self, scheme: str) -> Result[(), String] uses ffi {
         comptime if sys.OS == "macos" {
-            Err(String.from("not on macOS yet"))
+            // The bundle says which links it opens (`links` in alloy.toml): this makes it the first choice.
+            let pool = objc.pool()
+            let bundle = objc.get(objc.class("NSBundle"), "mainBundle")
+            let id = objc.get(bundle, "bundleIdentifier")
+            let mut failed: i32 = 1
+            if id != 0 {
+                failed = unsafe { LSRegisterURL(objc.get(bundle, "bundleURL"), 1) }
+                if failed == 0 { failed = unsafe { LSSetDefaultHandlerForURLScheme(objc.string(scheme.bytes()), id) } }
+            }
+            objc.drained(pool)
+            if id == 0 { return Err(String.from("macOS opens links only with an app from `alloy package`")) }
+            if failed != 0 { Err("macOS did not take {scheme}: for this app ({failed})") } else { Ok(()) }
         } else {
             let data = utf8.lossy(host.variable("XDG_DATA_HOME"))
             let home = utf8.lossy(host.variable("HOME"))

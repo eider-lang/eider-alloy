@@ -1,0 +1,57 @@
+//! alloy.dock: the app among the others on a Mac: running once, the icon at the right of the menu bar, and what macOS tells it. What
+//! alloy.freedesktop is for Linux, with the same words for what has happened.
+//!
+//! macOS starts an app that is a bundle only once, and gives it links and files as events (alloy.cocoa, `on_urls`). Only who starts
+//! the program itself gets a second one, which `handed_over` ends.
+
+import std.bytes
+import std.strings
+import std.utf8
+import alloy.appkit
+import alloy.engine
+import alloy.freedesktop
+import alloy.host
+import alloy.objc
+import alloy.system
+import alloy.tray
+
+/// Whether the app runs already. Then this process becomes the system's `open`, which brings the other one to the front with the files and
+/// links of `words`: what else is in there does not get to it.
+pub fn handed_over(words: List[String]) -> bool uses ffi {
+    let pool = objc.pool()
+    let id = objc.get(objc.get(objc.class("NSBundle"), "mainBundle"), "bundleIdentifier")
+    if id != 0 {
+        let all = objc.send(objc.class("NSRunningApplication"), "runningApplicationsWithBundleIdentifier:", id, 0, 0, 0)
+        for i in 0..objc.get(all, "count") {
+            let one = objc.send(all, "objectAtIndex:", i, 0, 0, 0)
+            // One that is still starting may be looking for us as well.
+            if objc.get(one, "processIdentifier") % 4294967296 == host.pid() as u64 || !objc.is(one, "isFinishedLaunching", 0) { continue }
+            let path = utf8.lossy(objc.text(objc.get(objc.get(one, "bundleURL"), "path")))
+            if path.len() == 0 { continue }
+            let mut argv = List[String.from("/usr/bin/open"), String.from("-a"), path]
+            for w in words { if strings.starts_with(w, "/") || (!strings.starts_with(w, "-") && strings.contains(w, ":")) { argv.push(w) } }
+            host.become(argv)
+            host.complain(String.from("alloy: the app runs already, but /usr/bin/open does not start"))
+            objc.drained(pool)
+            return true
+        }
+    }
+    objc.drained(pool)
+    false
+}
+
+/// Shows the icon and its menu, from the main thread.
+pub fn show_tray(t: tray.Tray) uses ffi { appkit.status(t.icon, t.title, t.items) }
+
+/// What `on_urls` and the others of alloy.cocoa have put into the queue: a word, and what belongs to it, a line for each.
+pub fn heard(said: engine.Said) -> Option[freedesktop.What] uses ffi {
+    let lines = strings.lines(said.args)
+    if said.member == String.from("opened") {
+        let mut words: List[String] = List.new()
+        for l in lines { if l.len() > 0 { words.push(system.path_of(l)) } }
+        return Some(freedesktop.Opened(words))
+    }
+    if said.member == String.from("tray") { return Some(freedesktop.Chosen(said.args)) }
+    if said.member == String.from("noticed") && lines.len() == 2 { return Some(freedesktop.Noticed(bytes.parse_u64(lines[0].bytes()).unwrap_or(0) as i64, lines[1])) }
+    None
+}

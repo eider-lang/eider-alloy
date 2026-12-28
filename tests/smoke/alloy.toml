@@ -1,3 +1,5 @@
 id = "org.example.alloy_smoke"
 name = "Smoke & Co"
 icon = "icon.png"
+links = "alloy-smoke"
+files = "text/plain application/x-smoke"

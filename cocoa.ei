@@ -79,6 +79,80 @@ export fn on_terminate(self: u64, selector: u64, app: u64) -> i32 uses ffi {
     0
 }
 
+/// What alloy.dock is told: a word, and what belongs to it.
+fn tell_dock(word: str, rest: List[u8]) uses ffi {
+    let mut all = word.bytes()
+    all.push(10)
+    all.extend(rest)
+    put(clib.BUS, 0, unsafe { g_strndup(all) }, 0)
+}
+
+/// application:openURLs: links and files that open the app, also those that it was started for.
+export fn on_urls(self: u64, selector: u64, app: u64, urls: u64) uses ffi {
+    comptime if sys.OS == "macos" {
+        let mut all: List[u8] = List.new()
+        for i in 0..objc.get(urls, "count") {
+            all.extend(objc.text(objc.get(objc.send(urls, "objectAtIndex:", i, 0, 0, 0), "absoluteString")))
+            all.push(10)
+        }
+        tell_dock("opened", all)
+    }
+}
+
+/// applicationShouldHandleReopen:hasVisibleWindows: the app was started again, or its icon in the Dock was clicked.
+export fn on_again(self: u64, selector: u64, app: u64, visible: u64) -> i32 uses ffi {
+    comptime if sys.OS == "macos" { tell_dock("opened", List.new()) }
+    0
+}
+
+/// alloyTray: a click on the icon in the menu bar. In the tray's own object alloyChosen: is an entry of its menu.
+export fn on_tray(self: u64, selector: u64, button: u64) uses ffi {
+    comptime if sys.OS == "macos" { tell_dock("tray", "tray".bytes()) }
+}
+
+export fn on_tray_entry(self: u64, selector: u64, entry: u64) uses ffi {
+    comptime if sys.OS == "macos" { tell_dock("tray", objc.text(objc.get(entry, "representedObject"))) }
+}
+
+/// userNotificationCenter:willPresentNotification:withCompletionHandler: A notice is shown also while the app is in front: as a banner, and in the list.
+export fn on_present(self: u64, selector: u64, center: u64, notice: u64, done: u64) uses ffi {
+    comptime if sys.OS == "macos" { objc.call_number(done, 24) }
+}
+
+/// userNotificationCenter:didReceiveNotificationResponse:withCompletionHandler: It may be on another thread, and the queue is the main one's.
+export fn on_response(self: u64, selector: u64, center: u64, response: u64, done: u64) uses ffi {
+    comptime if sys.OS == "macos" {
+        let nothing = objc.send(self, "performSelectorOnMainThread:withObject:waitUntilDone:", objc.selector("alloyNoticed:"), response, 0, 0)
+        objc.call_number(done, 0)
+    }
+}
+
+/// alloyNoticed: the same on the main thread.
+export fn on_noticed(self: u64, selector: u64, response: u64) uses ffi {
+    comptime if sys.OS == "macos" {
+        let mut all = objc.text(objc.get(objc.get(objc.get(response, "notification"), "request"), "identifier"))
+        let action = objc.text(objc.get(response, "actionIdentifier"))
+        if action == "com.apple.UNNotificationDismissActionIdentifier".bytes() { return }
+        all.push(10)
+        all.extend(if action == "com.apple.UNNotificationDefaultActionIdentifier".bytes() { "default".bytes() } else { action })
+        tell_dock("noticed", all)
+    }
+}
+
+/// The block of `appkit.notify` for whether the user allows notices, and the one for whether a notice was taken. On a thread of macOS.
+export fn on_said(block: u64, granted: u64, error: u64) uses ffi {
+    comptime if sys.OS == "macos" { settle(objc.carries(block), granted % 256 != 0, 0) }
+}
+
+export fn on_added(block: u64, error: u64) uses ffi {
+    comptime if sys.OS == "macos" { settle(objc.carries(block), error == 0, error) }
+}
+
+fn settle(ticket: u64, yes: bool, error: u64) uses ffi {
+    if error != 0 { objc.note(ticket, "alloy-why", unsafe { g_strndup(objc.text(objc.get(error, "localizedDescription"))) }) }
+    objc.note(ticket, "alloy-said", if yes { 1 } else { 2 })
+}
+
 /// alloyChosen: an entry of a menu.
 export fn on_chosen(self: u64, selector: u64, entry: u64) uses ffi {
     comptime if sys.OS == "macos" {
@@ -192,7 +266,14 @@ pub fn load(program: String, forgets: bool) -> Cocoa uses ffi {
         ("windowDidFailToEnterFullScreen:", "eider_cocoa__on_not_turned", "v@:@"),
         ("windowDidFailToExitFullScreen:", "eider_cocoa__on_not_turned", "v@:@"),
         ("applicationShouldTerminate:", "eider_cocoa__on_terminate", "Q@:@"),
+        ("application:openURLs:", "eider_cocoa__on_urls", "v@:@@"),
+        ("applicationShouldHandleReopen:hasVisibleWindows:", "eider_cocoa__on_again", "c@:@c"),
+        ("userNotificationCenter:willPresentNotification:withCompletionHandler:", "eider_cocoa__on_present", "v@:@@@?"),
+        ("userNotificationCenter:didReceiveNotificationResponse:withCompletionHandler:", "eider_cocoa__on_response", "v@:@@@?"),
+        ("alloyNoticed:", "eider_cocoa__on_noticed", "v@:@"),
     ])
+    let tray = objc.define("AlloyTray", "NSObject", List[("alloyTray:", "eider_cocoa__on_tray", "v@:@"), ("alloyChosen:", "eider_cocoa__on_tray_entry", "v@:@")])
+    share("alloy-tray", objc.new("AlloyTray"))
     let window = objc.define("AlloyWindow", "NSWindow", List[("canBecomeKeyWindow", "eider_cocoa__on_yes", "c@:"), ("canBecomeMainWindow", "eider_cocoa__on_yes", "c@:")])
     let view = objc.define("AlloyView", "WKWebView", List[
         ("draggingEntered:", "eider_cocoa__on_drag", "Q@:@"),
@@ -207,6 +288,8 @@ pub fn load(program: String, forgets: bool) -> Cocoa uses ffi {
     let bar = appkit.bar(List.new(), object)
     objc.tell(app, "setMainMenu:", bar)
     share("alloy-bar", bar) // of a window without one
+    let center = appkit.centre()
+    if center != 0 { objc.tell(center, "setDelegate:", object) } // before the start has ended, or the click that started the app is lost
     objc.tell(app, "finishLaunching", 0)
     objc.drained(pool)
     Cocoa(app, queue, object, forgets)
@@ -459,6 +542,11 @@ impl engine.Engine for Cocoa {
         if kind == clib.MENU { return Some(engine.Menu(window, utf8.lossy(clib.taken(first)))) }
         if kind == clib.DROP { return Some(engine.Dropped(window, appkit.dropped(first))) }
         if kind == clib.BROKEN { return Some(engine.Broken(window)) }
+        if kind == clib.BUS {
+            let all = clib.taken(first)
+            let end = bytes.find_byte(all, 10, 0).unwrap_or(all.len() - 1)
+            return Some(engine.Heard(engine.Said(0, String.from(""), utf8.lossy(bytes.slice(all, 0, end)), utf8.lossy(bytes.slice(all, end + 1, all.len())))))
+        }
         Some(engine.Closing(window))
     }
 

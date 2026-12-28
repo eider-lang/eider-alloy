@@ -23,6 +23,7 @@ import std.strings
 import std.utf8
 import alloy.assets
 import alloy.cocoa
+import alloy.dock
 import alloy.command
 import alloy.dialog
 import alloy.engine
@@ -342,7 +343,10 @@ impl App {
         if host.marked("alloy_types") {
             host.print_last(self.api.typescript().bytes())
         }
-        comptime if sys.OS == "macos" { self.show(cocoa.load(self.desk.program, self.forgets)) } else { self.show(webkitgtk.load(self.id, self.desk.program, self.forgets)) }
+        comptime if sys.OS == "macos" {
+            if self.desk.opened.is_some() && dock.handed_over(given()) { host.leave() } // before AppKit knows this one
+            self.show(cocoa.load(self.desk.program, self.forgets))
+        } else { self.show(webkitgtk.load(self.id, self.desk.program, self.forgets)) }
     }
 
     fn show[E: engine.Engine](self, ui: E) uses threads, ffi {
@@ -366,7 +370,7 @@ fn first_page() -> List[u8] uses ffi {
 fn handed_over[E: engine.Engine](app: App, ui: E) -> bool uses ffi {
     if app.desk.opened.is_none() { return false }
     if bytes.find_byte(app.id.bytes(), 46, 0).is_none() { panic("alloy: on_opened needs an app.id like org.example.notes") }
-    freedesktop.handed_over(app.id, given(), ui.outside())
+    comptime if sys.OS == "macos" { false } else { freedesktop.handed_over(app.id, given(), ui.outside()) }
 }
 
 fn given() -> List[String] uses ffi {
@@ -723,7 +727,9 @@ impl Run {
             if words.len() > 0 { self.work(|| -> () { take(words) }) }
         }
         let s = self.app.system()
-        for one in freedesktop.begin(s, self.wants(), ui.outside()) { self.work(one) }
+        comptime if sys.OS == "macos" { if let Some(t) = self.app.desk.tray { dock.show_tray(t) } } else {
+            for one in freedesktop.begin(s, self.wants(), ui.outside()) { self.work(one) }
+        }
         let notes = self.app.link.notes
         self.work(|| -> () {
             if let Some(on) = s.theme().dark {
@@ -755,7 +761,8 @@ impl Run {
 
     /// Something from the desktop.
     fn heard[E: engine.Engine](inout self, ui: E, said: engine.Said) uses threads, ffi {
-        let what = match freedesktop.heard(self.app.system(), self.wants(), self.app.desk.tray, self.trays, said) {
+        let news = comptime if sys.OS == "macos" { dock.heard(said) } else { freedesktop.heard(self.app.system(), self.wants(), self.app.desk.tray, self.trays, said) }
+        let what = match news {
             Some(w) => w
             None => { return }
         }
@@ -897,7 +904,7 @@ impl Run {
             session.SetTray(t) => {
                 self.app.desk.tray = Some(t)
                 self.trays = self.trays + 1
-                freedesktop.renew_tray(self.trays)
+                comptime if sys.OS == "macos" { dock.show_tray(t) } else { freedesktop.renew_tray(self.trays) }
             }
             // How it was at the start, unless it has changed since: that came first.
             session.Dark(on) => { if !self.themed { ui.dark(on) } }

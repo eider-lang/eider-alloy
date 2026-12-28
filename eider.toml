@@ -19,6 +19,8 @@ symbols = [
     "CFArrayRemoveValueAtIndex",
     "CFDataCreate",
     "CFStringCreateWithBytes",
+    "LSRegisterURL",
+    "LSSetDefaultHandlerForURLScheme",
     "_Block_copy",
     "_Block_release",
     "_NSGetArgc",

@@ -150,7 +150,7 @@ fn link_mac(a: App, to: String, mark: str) -> Result[bool, String] uses io, fs, 
     let mut argv = List[cc().bytes(), "-mmacosx-version-min=11.0".bytes(), "-o".bytes(), to.bytes(), "-Wl,-e,_eider_alloy__start,-u,_eider_app_main,-u,_eider_alloy__start".bytes(), "libapp.a".bytes(), "app.s".bytes(), "engine.s".bytes()]
     for flag in strings.fields(variable("CFLAGS")) { argv.push(flag.bytes()) }
     if mark.len() > 0 { argv.push("-Wl,-alias,_eider_app_main,_{mark}".bytes()) }
-    for f in List["AppKit", "WebKit"] {
+    for f in List["AppKit", "WebKit", "CoreServices"] {
         argv.push("-framework".bytes())
         argv.push(f.bytes())
     }

@@ -210,6 +210,29 @@
         await act('first')
       }
       check('a menu at the pointer', (await alloy.invoke('heard')) === 'menu here in main')
+      if (mac) {
+        const hears = async (what, wanted) => {
+          const got = await alloy.invoke('heard')
+          check(`${what}: ${got}`, got === wanted)
+        }
+        const ends = await act('start')
+        check(`a second start ends: ${ends}`, ends === '0')
+        await hears('and the first gets what it was for', `opened ${from}/one.txt alloy-smoke://x?a=1&b=2`)
+        await alloy.invoke('links')
+        await act('link')
+        await hears('a link opens the app', 'opened alloy-smoke://open/7')
+        await act('tray1')
+        await hears('a choice in the tray', 'menu tray-one in main')
+        await alloy.invoke('tray')
+        await act('tray2')
+        await hears('its other menu', 'menu tray-two in main')
+        const notice = alloy.invoke('notice').catch((e) => e.message)
+        await act('allow')
+        const number = await said(notice)
+        check(`a notice: ${number}`, typeof number === 'number')
+        await act('click')
+        await hears('a click on it', `notice ${number} default`)
+      }
     } else {
       await alloy.invoke('menu', 'popup')
     }
@@ -271,6 +294,6 @@
     location.reload()
   }
   // So that a check that never ends is seen: what came before it is reported.
-  setTimeout(() => { check(`in time, after "${lines.at(-1)}"`, false); alloy.invoke('done', lines.join('\n')) }, 90000)
+  setTimeout(() => { check(`in time, after "${lines.at(-1)}"`, false); alloy.invoke('done', lines.join('\n')) }, 120000)
   addEventListener('load', () => run().catch((e) => { check(`the checks end: ${e}`, false); alloy.invoke('done', lines.join('\n')) }))
 </script>

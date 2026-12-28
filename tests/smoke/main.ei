@@ -5,10 +5,12 @@ import alloy.command
 import alloy.dialog
 import alloy.menu
 import alloy.scope
+import alloy.system
 import core.sys
 import std.atomic
 import std.env
 import std.fs
+import std.strings
 import alloy.types
 import std.serialization
 
@@ -26,7 +28,7 @@ type Make = | Size(width: i32, height: i32) | Maximize(on: bool) | Fullscreen(on
 @[derive(Serialize, Deserialize, Typed), types.ts(name = "State")]
 type State = { width: i32, height: i32, maximized: bool, fullscreen: bool, visible: bool }
 
-export fn app_main() uses io, fs, threads {
+export fn app_main() uses io, fs, threads, ffi {
     let mut app = alloy.app("Smoke", WEB)
     app.allow("connect-src", "http://127.0.0.1:59999")
     app.command("echo", |s: String| -> Result[String, String] { Ok(s) })
@@ -88,6 +90,29 @@ export fn app_main() uses io, fs, threads {
     // With a window manager scripts/window.sh is the user: it does what the file `do` in this directory says, and writes
     // what came of it into a file of that name.
     let desktop = env.get("ALLOY_TEST_DESKTOP".bytes())
+    // On Linux tests/system has these.
+    if sys.OS == "macos" {
+        app.on_opened(|all: List[String]| -> () {
+            let words = strings.join(all, " ")
+            if all.len() > 0 { heard.send("opened {words}") }
+        })
+        app.on_notice(|n: i64, action: String| -> () { heard.send("notice {n} {action}") })
+        let icon = app.tray("envelope", List[menu.item("tray-one", "One", ""), menu.quit()])
+        let s = app.system()
+        app.command("links", |_: types.Empty| -> Result[types.Empty, String] {
+            s.open_links("alloy-smoke")?
+            Ok(types.Nothing)
+        })
+        app.command("tray", |_: types.Empty| -> Result[types.Empty, String] {
+            icon.set(String.from("no such symbol"), List[menu.item("tray-two", "Two", "")])
+            Ok(types.Nothing)
+        })
+        app.command("notice", |_: types.Empty| -> Result[i64, String] {
+            let mut n = system.notice("Saved", "It is done")
+            n.actions.push((String.from("undo"), String.from("Undo")))
+            s.notify(n)
+        })
+    }
     app.command("desktop", |_: types.Empty| -> Result[bool, String] { Ok(desktop.is_some()) })
     app.command("do", |what: String| -> Result[String, String] {
         let place = sys.to_string(desktop.unwrap())

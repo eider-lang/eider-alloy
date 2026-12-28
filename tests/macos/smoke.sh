@@ -32,6 +32,11 @@ T_REAL=$(cd "$T" && pwd -P)
 mkdir -p "$here/target/seen"
 see() { screencapture -x -t jpg "$here/target/seen/$1.jpg"; }
 keys() { osascript -e "tell application \"System Events\" to $1"; }
+tray() { # the icons at the right are the second menu bar of a process
+  osascript -e 'tell application "System Events" to tell process "smoke" to click menu bar item 1 of menu bar 2' & sleep 1; see "tray-$1"
+  osascript -e "tell application \"System Events\" to tell process \"smoke\" to click menu item \"$1\" of menu 1 of menu bar item 1 of menu bar 2"
+}
+notices() { osascript -e 'tell application "System Events" to tell process "NotificationCenter" to get entire contents of windows'; }
 user() {
   last=
   while sleep 0.1; do
@@ -48,13 +53,19 @@ user() {
       paste-elsewhere) did=$(LC_CTYPE=en_US.UTF-8 pbpaste) ;;
       copy-elsewhere) printf 'from elsewhere' | pbcopy ;;
       first) echo done > "$T/did/first"; sleep 2; see first; keys 'key code 125'; sleep 0.3; keys 'key code 36' ;;
+      start) "$app/Contents/MacOS/smoke" "$T/files/one.txt" 'alloy-smoke://x?a=1&b=2' --not-this; did=$? ;;
+      link) open 'alloy-smoke://open/7' ;;
+      tray1) tray One ;;
+      tray2) tray Two ;;
+      allow) sleep 2; see allow; notices > "$here/target/seen/allow.txt" 2>&1 ;;
+      click) sleep 2; see click; notices > "$here/target/seen/click.txt" 2>&1 ;;
     esac
     echo "$did" > "$T/did/$what"
   done
 }
 user 2> "$T/user.log" & user=$!
 ALLOY_TEST_DESKTOP=$T/did HOME=$T/home "$app/Contents/MacOS/smoke" > "$T/out" 2> "$T/err" & pid=$!
-( sleep 110; kill $pid 2>/dev/null && echo "FAIL not done in 110 seconds" >> "$T/out" ) & watch=$!
+( sleep 150; kill $pid 2>/dev/null && echo "FAIL not done in 150 seconds" >> "$T/out" ) & watch=$!
 wait $pid; code=$?
 kill $watch $user 2>/dev/null
 cat "$T/out"; echo "-- its errors"; tail -40 "$T/err"; cat "$T/user.log"
