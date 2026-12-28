@@ -21,7 +21,8 @@ sh "$here/scripts/alloy.sh" package dmg "$here/tests/smoke" || { cat "$here"/tar
 image=$(ls "$here"/target/smoke-0.1.0-*.dmg) && ls -l "$here/target/smoke" "$image"
 hdiutil attach -quiet -nobrowse -mountpoint "$T/image" "$image" || { echo "FAIL the disk image does not open"; exit 1; }
 [ -d "$T/image/Applications/Utilities" ] || { echo "FAIL no link to the applications"; exit 1; }
-app="$T/Smoke & Co.app"
+app="$here/target/installed/Smoke & Co.app" # macOS does not take links to an app in a temporary directory
+rm -rf "$here/target/installed"; mkdir -p "$here/target/installed"
 cp -R "$T/image/Smoke & Co.app" "$app" && hdiutil detach -quiet "$T/image"
 plutil -lint "$app/Contents/Info.plist" && codesign --verify --strict --verbose=2 "$app" || { echo "FAIL the bundle"; exit 1; }
 file "$app/Contents/Resources/icon.icns" | grep -q 'Mac OS X icon' || { echo "FAIL the icon"; exit 1; }
@@ -36,7 +37,7 @@ tray() { # the icons at the right are the second menu bar of a process
   osascript -e 'tell application "System Events" to tell process "smoke" to click menu bar item 1 of menu bar 2' & sleep 1; see "tray-$1"
   osascript -e "tell application \"System Events\" to tell process \"smoke\" to click menu item \"$1\" of menu 1 of menu bar item 1 of menu bar 2"
 }
-notices() { osascript -e 'tell application "System Events" to tell process "NotificationCenter" to get entire contents of windows'; }
+notices() { osascript -e 'tell application "System Events" to tell process "NotificationCenter" to get entire contents of windows' || osascript -e 'tell application "System Events" to get name of every process'; }
 user() {
   last=
   while sleep 0.1; do
@@ -54,7 +55,7 @@ user() {
       copy-elsewhere) printf 'from elsewhere' | pbcopy ;;
       first) echo done > "$T/did/first"; sleep 2; see first; keys 'key code 125'; sleep 0.3; keys 'key code 36' ;;
       start) "$app/Contents/MacOS/smoke" "$T/files/one.txt" 'alloy-smoke://x?a=1&b=2' --not-this; did=$? ;;
-      link) open 'alloy-smoke://open/7' ;;
+      link) open 'alloy-smoke://open/7' || /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -dump | grep -i -B3 -A12 'alloy.smoke' > "$here/target/seen/links.txt" ;;
       tray1) tray One ;;
       tray2) tray Two ;;
       allow) sleep 2; see allow; notices > "$here/target/seen/allow.txt" 2>&1 ;;

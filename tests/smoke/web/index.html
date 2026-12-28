@@ -217,7 +217,8 @@
         }
         const ends = await act('start')
         check(`a second start ends: ${ends}`, ends === '0')
-        await hears('and the first gets what it was for', `opened ${from}/one.txt alloy-smoke://x?a=1&b=2`)
+        await hears('and the first gets what it was for', `opened ${from}/one.txt`)
+        await hears('links by themselves', 'opened alloy-smoke://x?a=1&b=2')
         await alloy.invoke('links')
         await act('link')
         await hears('a link opens the app', 'opened alloy-smoke://open/7')

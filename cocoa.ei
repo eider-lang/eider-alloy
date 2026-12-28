@@ -141,7 +141,7 @@ export fn on_noticed(self: u64, selector: u64, response: u64) uses ffi {
 
 /// The block of `appkit.notify` for whether the user allows notices, and the one for whether a notice was taken. On a thread of macOS.
 export fn on_said(block: u64, granted: u64, error: u64) uses ffi {
-    comptime if sys.OS == "macos" { settle(objc.carries(block), granted % 256 != 0, 0) }
+    comptime if sys.OS == "macos" { settle(objc.carries(block), granted % 256 != 0, error) }
 }
 
 export fn on_added(block: u64, error: u64) uses ffi {
@@ -169,6 +169,14 @@ export fn on_front(self: u64, selector: u64, notice: u64) uses ffi {
     comptime if sys.OS == "macos" {
         let bar = objc.noted(objc.get(notice, "object"), "alloy-menu")
         if bar != 0 { objc.tell(objc.get(objc.class("NSApplication"), "sharedApplication"), "setMainMenu:", bar) }
+    }
+}
+
+/// windowDidMiniaturize: and windowDidDeminiaturize: The way to the Dock or back takes a moment, and shows a window that was hidden meanwhile.
+export fn on_folded(self: u64, selector: u64, notice: u64) uses ffi {
+    comptime if sys.OS == "macos" {
+        let window = objc.get(notice, "object")
+        if objc.noted(window, "alloy-hidden") != 0 { objc.tell(window, "orderOut:", 0) }
     }
 }
 
@@ -258,6 +266,8 @@ pub fn load(program: String, forgets: bool) -> Cocoa uses ffi {
         ("webView:decidePolicyForNavigationAction:decisionHandler:", "eider_cocoa__on_policy", "v@:@@@?"),
         ("alloyChosen:", "eider_cocoa__on_chosen", "v@:@"),
         ("windowDidBecomeKey:", "eider_cocoa__on_front", "v@:@"),
+        ("windowDidMiniaturize:", "eider_cocoa__on_folded", "v@:@"),
+        ("windowDidDeminiaturize:", "eider_cocoa__on_folded", "v@:@"),
         ("windowWillEnterFullScreen:", "eider_cocoa__on_turning", "v@:@"),
         ("windowWillExitFullScreen:", "eider_cocoa__on_turning", "v@:@"),
         ("windowDidEnterFullScreen:", "eider_cocoa__on_turned", "v@:@"),
@@ -358,6 +368,7 @@ impl engine.Engine for Cocoa {
             }
             engine.Minimize => { objc.tell(window, "miniaturize:", 0) }
             engine.Visible(on) => {
+                objc.note(window, "alloy-hidden", if on { 0 } else { 1 })
                 if on {
                     let parent = objc.noted(window, "alloy-parent")
                     if parent != 0 { let above = objc.send(parent, "addChildWindow:ordered:", window, 1, 0, 0) }
