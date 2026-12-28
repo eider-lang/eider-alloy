@@ -1,10 +1,10 @@
 #!/bin/sh
-# Packs tests/smoke with `alloy package dmg` and runs the app out of the disk image in a window, with the Eider that the workflow has built.
+# Packs tests/smoke with `alloy package dmg` and runs the app out of the disk image in a window.
 here=$(cd "$(dirname "$0")/../.." && pwd -P)
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/home"
-. "$here/tests/macos/eider.sh"
+export ALLOY_OUT="$here/target"
 sh "$here/scripts/alloy.sh" package dmg "$here/tests/smoke" || { cat "$here"/target/smoke.build/*.log; exit 1; }
 image=$(ls "$here"/target/smoke-0.1.0-*.dmg) && ls -l "$here/target/smoke" "$image"
 hdiutil attach -quiet -nobrowse -mountpoint "$T/image" "$image" || { echo "FAIL the disk image does not open"; exit 1; }

@@ -36,7 +36,7 @@ says "but not one for development" "built" 0 build --dev "$T/out"
 says "accepted again" "wrote" 0 caps --accept "$T/out"
 # a package that comes to use files in a patch release, with the grant that its author asks for
 mkdir "$T/dep"
-printf '[package]\nname = "dep"\nversion = "1.0.0"\neider = "0.10"\n' > "$T/dep/eider.toml"
+printf '[package]\nname = "dep"\nversion = "1.0.0"\neider = "0.11"\n' > "$T/dep/eider.toml"
 printf 'pub fn name() -> str { "dep" }\n' > "$T/dep/dep.ei"
 printf '\n[deps.dep]\npath = "%s"\nuses = ["fs"]\n' "$T/dep" >> "$T/out/eider.toml"
 sed -i 's/^import alloy$/import alloy\nimport dep/; s/^    app.run()/    let called = dep.name()\n&/' "$T/out/main.ei"

@@ -6,7 +6,7 @@
 #   sh install.sh 0.10.3       that version, not the newest
 #   sh install.sh --here       from this checkout, as it is
 #
-# Needs Eider 0.10 and clang; afterwards `alloy doctor` says what else is missing. To remove it, delete those two.
+# Needs Eider 0.11 and clang; afterwards `alloy doctor` says what else is missing. To remove it, delete those two.
 set -eu
 die() { echo "install.sh: $*" >&2; exit 1; }
 repo=https://github.com/klxdev/eider-alloy

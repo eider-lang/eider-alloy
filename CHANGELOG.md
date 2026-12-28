@@ -1,15 +1,13 @@
 # Changelog
 
-## 0.11.1 (not released)
+## 0.11.1 (2026-12-28)
 
-What Linux had and macOS did not.
+A first version for Windows, and on macOS what only Linux had. There is no 0.11.0.
 
+- Needs Eider 0.11, the first with downloads for macOS and Windows.
+- Windows, a first version, with WebView2: windows, commands, files, menus, dialogs, the tray, updates and the tools (docs/on-windows.md).
 - macOS: updates, which replace the whole app, signed as it is; `system()` with the theme, language, battery, keeping awake, starting with the login, secrets and `reveal`; `on_system`; and `app.shortcut` (docs/macos.md).
 - macOS: windows follow the theme also after it changes. They kept the one of their start.
-
-## Unreleased
-
-- Windows, a first version, with WebView2: windows, commands, files, menus, dialogs, the tray, updates and the tools (docs/on-windows.md).
 
 ## 0.10.9 (2026-12-28)
 
