@@ -37,7 +37,6 @@ tray() { # the icons at the right are the second menu bar of a process
   osascript -e 'tell application "System Events" to tell process "smoke" to click menu bar item 1 of menu bar 2' & sleep 1; see "tray-$1"
   osascript -e "tell application \"System Events\" to tell process \"smoke\" to click menu item \"$1\" of menu 1 of menu bar item 1 of menu bar 2"
 }
-notices() { osascript -e 'tell application "System Events" to tell process "NotificationCenter" to get entire contents of windows' || osascript -e 'tell application "System Events" to get name of every process'; }
 user() {
   last=
   while sleep 0.1; do
@@ -58,15 +57,11 @@ user() {
       link) open 'alloy-smoke://open/7' || /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -dump | grep -i -B3 -A12 'alloy.smoke' > "$here/target/seen/links.txt" ;;
       tray1) tray One ;;
       tray2) tray Two ;;
-      allow) sleep 2; see allow; notices > "$here/target/seen/allow.txt" 2>&1 ;;
-      click) sleep 2; see click; notices > "$here/target/seen/click.txt" 2>&1 ;;
     esac
     echo "$did" > "$T/did/$what"
   done
 }
 user 2> "$T/user.log" & user=$!
-# GitHub's Macs do not run what shows notices.
-pgrep -x NotificationCenter > /dev/null || { open -g /System/Library/CoreServices/NotificationCenter.app; sleep 2; pgrep -lx 'NotificationCenter|usernoted'; }
 touch "$T/out" "$T/err"
 # As the Finder starts it; it says "ended" when it has ended in order.
 open -W --env ALLOY_TEST_DESKTOP="$T/did" --env HOME="$T/home" --stdout "$T/out" --stderr "$T/err" "$app" & pid=$!

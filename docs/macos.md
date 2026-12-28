@@ -8,7 +8,7 @@ Intel and on macOS 26 with Apple Silicon, with real keys. There is no Eider to d
 files and scopes; the clipboard; the menu bar, shortcuts and menus at the pointer; dialogs for files and messages;
 links and files that open the app, a second start that goes to the first, and the icon in the menu bar (`app.tray`).
 
-**Written and not tested:** files dropped on a window.
+**Written and not tested:** files dropped on a window; notices, of which the tests see only that the user is asked. macOS 26 refuses them to an app without a certificate on GitHub's machines.
 
 **Not there yet:** automatic updates, starting with the system, what `on_system` and `theme` tell, secrets, shortcuts while another app is in front.
 

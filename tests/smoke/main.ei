@@ -96,7 +96,6 @@ export fn app_main() uses io, fs, threads, ffi {
             let words = strings.join(all, " ")
             if all.len() > 0 { heard.send("opened {words}") }
         })
-        app.on_notice(|n: i64, action: String| -> () { heard.send("notice {n} {action}") })
         let icon = app.tray("envelope", List[menu.item("tray-one", "One", ""), menu.quit()])
         let s = app.system()
         app.command("links", |_: types.Empty| -> Result[types.Empty, String] {

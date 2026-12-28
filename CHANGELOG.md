@@ -1,9 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.10.9 (2026-12-28)
+
+Mac apps that can be installed, and open links and files.
 
 - `alloy package app` and `alloy package dmg`: Mac apps, signed with the certificate that `ALLOY_SIGN` names (docs/shipping.md).
-- On macOS links and files open the app, a second start goes to the first, and `app.tray` is an icon in the menu bar (docs/macos.md).
+- On macOS links and files open the app, a second start goes to the first, and `app.tray` is an icon in the menu bar (docs/macos.md). Notices are written, but not tested.
 - macOS: a window that is hidden on its way from the Dock stays hidden.
 
 ## 0.10.8 (2026-12-27)
