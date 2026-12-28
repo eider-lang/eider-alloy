@@ -223,6 +223,7 @@ fn answer(ticket: u64) -> Result[(), String] uses ffi {
             let why = objc.noted(ticket, "alloy-why")
             return Err(if why == 0 { String.from("the user does not want notices of this app") } else { utf8.lossy(clib.taken(why)) })
         }
+        if host.quitting() { return Err(String.from("the app ends")) } // which waits only two seconds for this
         let nothing = pause.recv_timeout(20)
     }
     Err(String.from("the user has not said whether this app may show notices"))
