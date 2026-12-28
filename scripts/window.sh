@@ -45,7 +45,7 @@ if [ "$(uname)" = Darwin ]; then # a .app, started as the Finder does it. The sm
     ( sleep 60; pkill -f "$2"; echo "alloy: ended after a minute" >> "$d/err" ) & w=$!
     wait $o
     while pgrep -f "$2" > /dev/null && kill -0 $w 2> /dev/null; do sleep 0.2; done # one that has started again
-    kill $w 2> /dev/null
+    kill $w 2> /dev/null; wait $w 2> /dev/null
     grep -q '^ended$' "$d/out"
   }
   return 0

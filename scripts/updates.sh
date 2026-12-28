@@ -73,6 +73,7 @@ else
   echo "skip a full disk: no user namespaces"
 fi
 ALLOY_SHARE=0 release 1.2.0 two false
+unset ALLOY_SHARE # the sh of macOS keeps it after a function
 start "a share of nobody" "runs 1.1.0" newest
 release 1.2.0 two false
 p=$T/site/updates-1.1.0-1.2.0-$machine.patch
