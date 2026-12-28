@@ -8,5 +8,6 @@
   setTimeout(() => { throw new Error('thrown on purpose') })
   Promise.reject(new TypeError('rejected on purpose'))
   await alloy.invoke('trap', 3).catch(() => {})
+  await new Promise((done) => setTimeout(done, 50)) // both errors are told by then: the test may end this process next
   await alloy.invoke('seen', dark.matches ? 'loaded dark' : 'loaded light')
 </script>
