@@ -98,4 +98,4 @@ from the app's own page, and new windows are refused. A handler that traps rejec
 
 On a 4-CPU Linux container with a virtual display, before the code was cleaned up: 1,000 calls one after the other took
 885 ms, and 10 MB of text went to Eider and back in 103 ms. The stripped `hello` was 188 KB then, with one engine. These are for orientation, not
-a benchmark. Eider in place of the C host changed neither beyond the noise (1,000 calls in 690 to 1,250 ms with both); `hello` is 229 KB.
+a benchmark. Eider in place of the C host changed neither beyond the noise (1,000 calls in 690 to 1,250 ms with both); `hello` was 229 KB when that was measured, and is about 530 KB built with Eider 0.11.2.

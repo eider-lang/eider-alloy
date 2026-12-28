@@ -12,7 +12,7 @@ die() { echo "install.sh: $*" >&2; exit 1; }
 repo=https://github.com/eider-lang/eider-alloy
 data=${XDG_DATA_HOME:-$HOME/.local/share}/alloy
 bin=${ALLOY_BIN:-$HOME/.local/bin}
-command -v eider > /dev/null || die "needs Eider: https://github.com/eider-lang/eider-lang#install"
+command -v eider > /dev/null || die "needs Eider: https://github.com/eider-lang/eider-lang#get-started"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 if [ "${1:-}" = --here ]; then
