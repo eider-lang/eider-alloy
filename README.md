@@ -1,11 +1,11 @@
 # eider-alloy
 
-Desktop apps with a web UI and a native [Eider](https://github.com/klxdev/eider-lang) core, for Linux, macOS and Windows. In the
+Desktop apps with a web UI and a native [Eider](https://github.com/eider-lang/eider-lang) core, for Linux, macOS and Windows. In the
 family of Tauri and Electron: the page runs in the system's webview, and what it may do is what your Eider code offers it.
 
 **Early: a prototype, on Linux.** On macOS a first version runs, for those who build Eider there themselves
 ([what works](docs/macos.md)), and on Windows too ([what works](docs/on-windows.md)). The
-[open issues](https://github.com/klxdev/eider-alloy/issues) are the roadmap.
+[open issues](https://github.com/eider-lang/eider-alloy/issues) are the roadmap.
 iOS and Android are not planned before 1.0.
 
 ```eider
@@ -62,15 +62,15 @@ Planned, not built; the reasons and sources are in [docs/research.md](docs/resea
 - **The backend has limits too.** `alloy build` stops when a package has come to reach files, the network or C.
   Still to come: limits while the app runs. Tauri and Electron leave the backend unrestricted.
 - **A pinned engine as an option** that renders the same everywhere, behind the interface that the system's engines use already.
-- **TypeScript backends** on [eider-bao](https://github.com/klxdev/eider-bao), for apps that come from Electron.
+- **TypeScript backends** on [eider-bao](https://github.com/eider-lang/eider-bao), for apps that come from Electron.
 
 ## Trying it
 
-Needs Eider 0.11 (`install.sh` of [eider-lang](https://github.com/klxdev/eider-lang)) and clang to build. To run, WebKitGTK 6.0 or 4.1:
+Needs Eider 0.11 (`install.sh` of [eider-lang](https://github.com/eider-lang/eider-lang)) and clang to build. To run, WebKitGTK 6.0 or 4.1:
 `webkitgtk6.0` or `webkit2gtk4.1` on Fedora, `libwebkitgtk-6.0-4` or `libwebkit2gtk-4.1-0` on Debian and Ubuntu. No development packages.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/klxdev/eider-alloy/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/eider-lang/eider-alloy/main/install.sh | sh
 alloy doctor
 ```
 

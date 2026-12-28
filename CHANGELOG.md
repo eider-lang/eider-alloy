@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- On macOS build with Eider 0.11.2 or later: apps that an earlier 0.11 has built can end without a word, rarely (docs/macos.md).
+- Alloy has moved to github.com/eider-lang/eider-alloy. The old addresses lead there.
+
 ## 0.11.2 (2026-12-28)
 
 Windows apps that can be installed.

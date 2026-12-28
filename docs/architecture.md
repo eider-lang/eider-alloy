@@ -33,7 +33,7 @@ All of it is Eider, except the few lines of JavaScript that the page sees. There
 
 ## Engines
 
-The page runs in the system's webview (decided on 2026-12-26, [#2](https://github.com/klxdev/eider-alloy/issues/2)), behind an
+The page runs in the system's webview (decided on 2026-12-26, [#2](https://github.com/eider-lang/eider-alloy/issues/2)), behind an
 interface, the trait `Engine` of `engine.ei`: open a window, take a turn of the UI, give the next event, answer a message, answer a
 request. `alloy.ei` knows no toolkit, an engine knows nothing of commands, and an app does not see which engine it got.
 
@@ -46,9 +46,9 @@ One program works with several. It takes one when it starts, by what is installe
 |---|---|---|
 | `webkitgtk-6.0` | Linux, GTK 4 | works; preferred |
 | `webkit2gtk-4.1` | Linux, GTK 3 | works; when 6.0 is not installed |
-| WKWebView | macOS | first version ([macos.md](macos.md), [#28](https://github.com/klxdev/eider-alloy/issues/28)) |
-| WebView2 | Windows | first version ([on-windows.md](on-windows.md), [#29](https://github.com/klxdev/eider-alloy/issues/29)) |
-| A pinned engine | all | [#42](https://github.com/klxdev/eider-alloy/issues/42) |
+| WKWebView | macOS | first version ([macos.md](macos.md), [#28](https://github.com/eider-lang/eider-alloy/issues/28)) |
+| WebView2 | Windows | first version ([on-windows.md](on-windows.md), [#29](https://github.com/eider-lang/eider-alloy/issues/29)) |
+| A pinned engine | all | [#42](https://github.com/eider-lang/eider-alloy/issues/42) |
 
 A program is not linked with GTK or WebKit. `webkitgtk.ei` opens the library of the engine it takes, and each function is looked up at
 its first call, so one program serves GTK 4 and GTK 3, which cannot share a process, and building it needs neither. An engine
@@ -62,14 +62,14 @@ late for another in the same process. `ALLOY_ENGINE=<name>` forces one, and `ALL
 **`app_main` is on the process's main thread.** AppKit wants its UI there, and Eider runs its own `main` on a thread of its runtime
 (`ei_main` in eider-lang's `core/eider_rt.c`). So an app is an Eider *library* with `export fn app_main()`, and `alloy build` (tool/build.ei)
 links it with `start` of `alloy.ei` as the program's `main`. Until 2026-12-26 a host in C did this
-([#3](https://github.com/klxdev/eider-alloy/issues/3)); now Eider does all of it, as the maintainer asked.
+([#3](https://github.com/eider-lang/eider-alloy/issues/3)); now Eider does all of it, as the maintainer asked.
 
 **No handler runs on the UI thread.** Each has a task, and so has the search for files. A handler may block for as long as it likes: the
 window goes on drawing, and other handlers go on answering. What `app_main` does before `run` is on the main thread, but there is no
 window yet.
 
 **Callbacks from C only take notes.** GTK calls `export fn`s of `webkitgtk.ei`. Such a function sees its arguments and nothing of the
-program ([eider-lang#289](https://github.com/klxdev/eider-lang/issues/289)), so it puts what it got into a queue, and `App.run` takes it
+program ([eider-lang#289](https://github.com/eider-lang/eider-lang/issues/289)), so it puts what it got into a queue, and `App.run` takes it
 out on the same thread. An app's state is ordinary Eider values.
 
 **A page reaches only what the app names.** An unknown command is refused, the page and its frames cannot navigate away

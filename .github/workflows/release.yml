@@ -1,5 +1,5 @@
 # After scripts/release.sh has pushed a tag: the sources as one file, its checksum, and GitHub's statement that this workflow made it from that tag.
-#   gh attestation verify eider-alloy-0.10.7.tar.gz --repo klxdev/eider-alloy
+#   gh attestation verify eider-alloy-0.10.7.tar.gz --repo eider-lang/eider-alloy
 name: Release
 on:
   push:

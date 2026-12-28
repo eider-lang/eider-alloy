@@ -66,7 +66,7 @@ fn webview2() -> String uses io, fs, net {
 fn look_on_windows() -> List[Finding] uses io, fs, net {
     let mut out: List[Finding] = List.new()
     let eider = run.said(run.words(List["eider", "eiderc", "--version"]))
-    out.push(Finding(String.from("Eider"), eider.is_some(), true, first_line(eider), String.from("see github.com/klxdev/eider-lang")))
+    out.push(Finding(String.from("Eider"), eider.is_some(), true, first_line(eider), String.from("see github.com/eider-lang/eider-lang")))
     let clang = run.said(run.words(List["clang", "--version"]))
     let tools = clang.is_some() && run.has("windres")
     out.push(Finding(String.from("clang and windres, of LLVM-MinGW"), tools, true, first_line(clang), String.from("winget install MartinStorsjo.LLVM-MinGW.UCRT")))
@@ -84,7 +84,7 @@ pub fn look() -> List[Finding] uses io, fs, net {
     let system = family(fs.read_text("/etc/os-release".bytes()).unwrap_or(String.from("")))
     let mut out: List[Finding] = List.new()
     let eider = run.said(run.words(List["eider", "eiderc", "--version"]))
-    out.push(Finding(String.from("Eider"), eider.is_some(), true, first_line(eider), String.from("gh release download --repo klxdev/eider-lang --pattern install.sh && sh install.sh --toolchain")))
+    out.push(Finding(String.from("Eider"), eider.is_some(), true, first_line(eider), String.from("gh release download --repo eider-lang/eider-lang --pattern install.sh && sh install.sh --toolchain")))
     let clang = run.said(run.words(List["clang", "--version"]))
     out.push(Finding(String.from("clang"), clang.is_some(), true, first_line(clang), install(system, "clang lld", "clang lld", "clang lld", "clang lld")))
 

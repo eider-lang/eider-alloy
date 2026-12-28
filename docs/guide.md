@@ -6,7 +6,7 @@ runs its tests. You need Linux, and no Eider: what is new is said as it comes.
 ## 1. Start
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/klxdev/eider-alloy/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/eider-lang/eider-alloy/main/install.sh | sh
 alloy doctor              # says what is missing, and what installs it
 alloy new html notes      # or react, vue, solid, svelte, preact, lit
 cd notes && alloy dev

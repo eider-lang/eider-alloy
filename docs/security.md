@@ -56,7 +56,7 @@ parts of it, as a video does.
   `WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1` turns that off, which this repository does only for tests in containers.
 - **Code with `ffi`.** It is C, or as good as C, and can do anything. Alloy itself has it, because it calls GTK and WebKit.
 - **The app's own process** is not confined by the system: a fault in C code there reaches what the user can reach
-  ([#41](https://github.com/klxdev/eider-alloy/issues/41)).
+  ([#41](https://github.com/eider-lang/eider-alloy/issues/41)).
 - **`fs` is all files.** The compiler does not know which ones; scopes do.
 - **A machine or an account that somebody else controls already.**
 - **Development.** Under `alloy dev` the pages come from a dev server, with its headers and not Alloy's, and the inspector is on.

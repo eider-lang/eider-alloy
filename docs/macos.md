@@ -1,13 +1,14 @@
 # macOS
 
-A first version ([#28](https://github.com/klxdev/eider-alloy/issues/28)), for macOS 11 and later. The smoke test runs on macOS 15 with
-Intel and on macOS 26 with Apple Silicon, with real keys. It needs Eider 0.11, the first with a
-download for macOS. The `install.sh` of Eider 0.11.0 fails on macOS; until a later one is out, take the program itself (`x86_64` for Intel):
+A first version ([#28](https://github.com/eider-lang/eider-alloy/issues/28)), for macOS 11 and later. The smoke test runs on macOS 15 with
+Intel and on macOS 26 with Apple Silicon, with real keys. It needs Eider 0.11.2 or a later 0.11:
 
 ```sh
-mkdir -p ~/.eider/bin && curl -fL -o ~/.eider/bin/eider https://github.com/klxdev/eider-lang/releases/download/v0.11.0/eider-0.11.0-macos-aarch64
-chmod +x ~/.eider/bin/eider && ~/.eider/bin/eider toolchain install 0.11.0   # and ~/.eider/bin into your PATH
+curl -fsSL https://raw.githubusercontent.com/eider-lang/eider-lang/v0.11.2/install.sh | sh -s -- --toolchain-version 0.11
 ```
+
+**Build apps again that Eider 0.11.0 or 0.11.1 has built for macOS.** With those a program can end without a word, rarely, when one of its threads ends
+([eider-lang#311](https://github.com/eider-lang/eider-lang/issues/311)).
 
 **Works:** `alloy build`; `alloy package app` and `dmg` ([shipping.md](shipping.md#macos)); windows, also without a frame and filling the screen; the app's pages, commands, streams, events and binary data;
 files and scopes; the clipboard; the menu bar, shortcuts and menus at the pointer; dialogs for files and messages;

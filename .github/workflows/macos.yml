@@ -21,17 +21,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install Eider # not with the install.sh of 0.11.0, which fails on macOS
+      - name: Install Eider
         env:
           GH_TOKEN: ${{ github.token }}
-          EIDER_VERSION: 0.11.0
+          EIDER_VERSION: 0.11.2
         run: |
-          name=eider-$EIDER_VERSION-macos-$(uname -m | sed s/arm64/aarch64/)
-          mkdir -p "$HOME/.eider/bin" && cd "$RUNNER_TEMP"
-          for f in "$name" SHA256SUMS; do curl -fsSL --retry 5 -O "https://github.com/klxdev/eider-lang/releases/download/v$EIDER_VERSION/$f"; done
-          grep " [ *]*$name\$" SHA256SUMS | shasum -a 256 -c -
-          install -m 755 "$name" "$HOME/.eider/bin/eider"
-          "$HOME/.eider/bin/eider" toolchain install "$EIDER_VERSION"
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/install.sh" "https://raw.githubusercontent.com/eider-lang/eider-lang/v$EIDER_VERSION/install.sh"
+          sh "$RUNNER_TEMP/install.sh" --version "$EIDER_VERSION" --toolchain-version "$EIDER_VERSION"
           echo "$HOME/.eider/bin" >> "$GITHUB_PATH"
       - name: The smoke test's app, built by alloy
         run: sh tests/macos/smoke.sh

@@ -63,14 +63,14 @@ over Tauri. Where Alloy can win is below.
 6. **Rendering differs or is heavy; pick one for ever.** An app should start on the system's webview and move to a pinned
    engine without changing its code. Tauri's alphas, Deno and Electrobun go this way too, so this is keeping up.
 7. **Moving from Electron means a rewrite in another language.** Deno and Electrobun have JavaScript backends but not Eider's
-   limits. [eider-bao](https://github.com/klxdev/eider-bao) runs Node-style TypeScript and could be an Alloy backend.
+   limits. [eider-bao](https://github.com/eider-lang/eider-bao) runs Node-style TypeScript and could be an Alloy backend.
 8. **Testing a real app on macOS is awkward.** There is no WKWebView driver; Tauri needs a plugin inside the app
    ([docs](https://v2.tauri.app/develop/tests/webdriver/)); Electron keeps no test tool of its own
    ([docs](https://www.electronjs.org/docs/latest/tutorial/automated-testing)).
 
 ## What Alloy starts behind on
 
-- **Eider runs on Linux only.** macOS is written but untested ([eider-lang#206](https://github.com/klxdev/eider-lang/issues/206)), and
+- **Eider runs on Linux only.** macOS is written but untested ([eider-lang#206](https://github.com/eider-lang/eider-lang/issues/206)), and
   the C core refuses to compile on Windows. The other frameworks have had all three for years. This is the
   largest risk to the project, and it is not in this repository.
 - No ecosystem: no plugins, no users, few Eider programmers.

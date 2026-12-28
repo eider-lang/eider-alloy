@@ -2,17 +2,17 @@
 # Install the `alloy` command for this user: a release of Alloy in ~/.local/share/alloy/<version>, built here, and a link to it in
 # ~/.local/bin.
 #
-#   curl -fsSL https://raw.githubusercontent.com/klxdev/eider-alloy/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/eider-lang/eider-alloy/main/install.sh | sh
 #   sh install.sh 0.10.3       that version, not the newest
 #   sh install.sh --here       from this checkout, as it is
 #
 # Needs Eider 0.11 and clang; afterwards `alloy doctor` says what else is missing. To remove it, delete those two.
 set -eu
 die() { echo "install.sh: $*" >&2; exit 1; }
-repo=https://github.com/klxdev/eider-alloy
+repo=https://github.com/eider-lang/eider-alloy
 data=${XDG_DATA_HOME:-$HOME/.local/share}/alloy
 bin=${ALLOY_BIN:-$HOME/.local/bin}
-command -v eider > /dev/null || die "needs Eider: https://github.com/klxdev/eider-lang#install"
+command -v eider > /dev/null || die "needs Eider: https://github.com/eider-lang/eider-lang#install"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 if [ "${1:-}" = --here ]; then

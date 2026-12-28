@@ -1,13 +1,13 @@
 # The `alloy` command
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/klxdev/eider-alloy/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/eider-lang/eider-alloy/main/install.sh | sh
 alloy new react notes     # or html, vue, solid, svelte, preact, lit
 cd notes
 alloy dev
 ```
 
-The installer builds the command on your machine, into `~/.local/share/alloy` and `~/.local/bin`. It needs [Eider](https://github.com/klxdev/eider-lang) 0.11 and
+The installer builds the command on your machine, into `~/.local/share/alloy` and `~/.local/bin`. It needs [Eider](https://github.com/eider-lang/eider-lang) 0.11 and
 clang. `alloy doctor` says what else is missing, with the command that installs it. In a checkout of Alloy, `sh scripts/alloy.sh` is the same command.
 
 | | |

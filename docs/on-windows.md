@@ -1,6 +1,6 @@
 # Windows
 
-A first version ([#29](https://github.com/klxdev/eider-alloy/issues/29)), for Windows 10 and 11 with WebView2, which Windows 11 has. It is tested on Windows 11 with an x86-64
+A first version ([#29](https://github.com/eider-lang/eider-alloy/issues/29)), for Windows 10 and 11 with WebView2, which Windows 11 has. It is tested on Windows 11 with an x86-64
 processor. It needs an Eider that runs on Windows, LLVM-MinGW, and a shell such as Git's for the scripts here; `alloy doctor` says what is missing.
 
 **Works:** `alloy new`, `build`, `run`, `dev`, `test`, `caps`, `release` and `package exe`, an installer ([shipping.md](shipping.md#windows)); windows, commands, streams, events and binary data; files and scopes; the clipboard; the menu bar, shortcuts

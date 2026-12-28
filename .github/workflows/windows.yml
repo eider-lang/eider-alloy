@@ -21,7 +21,7 @@ jobs:
       run:
         shell: bash
     env:
-      EIDER_VERSION: 0.11.0
+      EIDER_VERSION: 0.11.2
     steps:
       - name: Keep line ends
         run: git config --global core.autocrlf false
@@ -30,14 +30,14 @@ jobs:
           persist-credentials: false
       - name: LLVM-MinGW
         run: |
-          curl -fsSL --retry 5 -o "$RUNNER_TEMP/fetch.sh" "https://raw.githubusercontent.com/klxdev/eider-lang/v$EIDER_VERSION/scripts/fetch-llvm-mingw.sh"
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/fetch.sh" "https://raw.githubusercontent.com/eider-lang/eider-lang/v$EIDER_VERSION/scripts/fetch-llvm-mingw.sh"
           sh "$RUNNER_TEMP/fetch.sh" "$RUNNER_TEMP/llvm-mingw"
           cygpath -w "$RUNNER_TEMP/llvm-mingw/bin" >> "$GITHUB_PATH"
       - name: Eider
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          curl -fsSL --retry 5 -o "$RUNNER_TEMP/install.sh" "https://raw.githubusercontent.com/klxdev/eider-lang/v$EIDER_VERSION/install.sh"
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/install.sh" "https://raw.githubusercontent.com/eider-lang/eider-lang/v$EIDER_VERSION/install.sh"
           sh "$RUNNER_TEMP/install.sh" --version "$EIDER_VERSION" --toolchain-version "$EIDER_VERSION"
           cygpath -w "$HOME/.eider/bin" >> "$GITHUB_PATH"
       - name: NSIS

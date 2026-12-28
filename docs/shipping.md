@@ -15,7 +15,7 @@ app open those; it gets them through `app.on_opened` ([system.md](system.md)).
 **Build on the oldest system that you support.** A program needs the glibc that it was built with, or a newer one. The package says which, so that an older system refuses it and
 does not install a program that cannot start.
 
-There is no Flatpak and no AppImage yet ([#33](https://github.com/klxdev/eider-alloy/issues/33)).
+There is no Flatpak and no AppImage yet ([#33](https://github.com/eider-lang/eider-alloy/issues/33)).
 
 ### macOS
 
