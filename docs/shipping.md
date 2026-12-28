@@ -24,7 +24,7 @@ alloy package app    # target/Notes.app
 alloy package dmg    # target/notes-1.2.0-arm64.dmg: the app, to be dragged into the applications
 ```
 
-On a Mac, for the kind of processor it has. The icon has to be a PNG, best with 1024 pixels. macOS knows no `_` in an id: there it is a `-`. `links` and `files` do not open the app yet.
+On a Mac, for the kind of processor it has. The icon has to be a PNG, best with 1024 pixels. macOS knows no `_` in an id: there it is a `-`.
 
 Without a certificate the app is signed for no one. It runs on the Mac that built it; one that has downloaded it refuses to open it, until its user allows it in the settings. For others you need Apple's
 developer program: `ALLOY_SIGN="Developer ID Application: Ada Lovelace (TEAMID)" alloy package dmg` signs with its certificate, with the hardened runtime, and then Apple has to check the image:

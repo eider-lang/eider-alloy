@@ -1,7 +1,7 @@
 # The desktop around an app: notices, the tray, links, settings, secrets
 
 On Linux these are services of the desktop, over D-Bus. What a desktop does not have is an `Err` that says so. On macOS
-most of them are not there yet and are an `Err` too (docs/macos.md). Windows waits for Eider (docs/architecture.md).
+some are not there yet and are an `Err` too (docs/macos.md). Windows waits for Eider (docs/architecture.md).
 
 ```eider
 let mut app = alloy.app("Notes", WEB)

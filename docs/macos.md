@@ -5,15 +5,22 @@ Intel and on macOS 26 with Apple Silicon, with real keys. There is no Eider to d
 0.10.11 or later, as `.github/workflows/macos.yml` and `tests/macos/smoke.sh` do.
 
 **Works:** `alloy build`; `alloy package app` and `dmg` ([shipping.md](shipping.md#macos)); windows, also without a frame and filling the screen; the app's pages, commands, streams, events and binary data;
-files and scopes; the clipboard; the menu bar, shortcuts and menus at the pointer; dialogs for files and messages.
+files and scopes; the clipboard; the menu bar, shortcuts and menus at the pointer; dialogs for files and messages;
+links and files that open the app, a second start that goes to the first, and the icon in the menu bar (`app.tray`).
 
 **Written and not tested:** files dropped on a window.
 
-**Not there yet:** the tray, notices, automatic updates, starting with the system, links that open the app, a second start that goes to the
-first.
+**Not there yet:** automatic updates, starting with the system, what `on_system` and `theme` tell, secrets, shortcuts while another app is in front.
 
 ## What differs from Linux
 
+- Links, notices and running once need an app from `alloy package`: macOS has none of them for a program without a bundle.
+- `links` and `files` of `alloy.toml` go into the bundle, and macOS learns them when the app lies in a folder such as Applications, not in a temporary one. `open_links` makes the app the first
+  choice for its links.
+- Files and links that come together reach `on_opened` in one call for each kind. Other words of a second start are lost.
+- A click on the icon in the menu bar opens its menu. `"tray"` comes only from an icon without one. The icon is a file, or the name of one of Apple's symbols such as `envelope`; a file whose name ends
+  in `Template.png` takes the colour of the bar. With neither, the title is shown.
+- The first notice asks the user whether the app may show them, and `notify` waits for the answer.
 - The app's name and Quit come first in the menu bar, and there is always an Edit menu: without it Cmd+C and Cmd+V would do nothing.
 - While a menu is open or the user drags the edge of a window, commands wait.
 - Escape closes a message only if it has a button called "Cancel".

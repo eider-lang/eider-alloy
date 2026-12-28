@@ -3,6 +3,8 @@
 ## Unreleased
 
 - `alloy package app` and `alloy package dmg`: Mac apps, signed with the certificate that `ALLOY_SIGN` names (docs/shipping.md).
+- On macOS links and files open the app, a second start goes to the first, and `app.tray` is an icon in the menu bar (docs/macos.md).
+- macOS: a window that is hidden on its way from the Dock stays hidden.
 
 ## 0.10.8 (2026-12-27)
 
