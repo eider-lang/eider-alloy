@@ -65,12 +65,16 @@ user() {
   done
 }
 user 2> "$T/user.log" & user=$!
-ALLOY_TEST_DESKTOP=$T/did HOME=$T/home "$app/Contents/MacOS/smoke" > "$T/out" 2> "$T/err" & pid=$!
-( sleep 150; kill $pid 2>/dev/null && echo "FAIL not done in 150 seconds" >> "$T/out" ) & watch=$!
+# GitHub's Macs do not run what shows notices.
+pgrep -x NotificationCenter > /dev/null || { open -g /System/Library/CoreServices/NotificationCenter.app; sleep 2; pgrep -lx 'NotificationCenter|usernoted'; }
+touch "$T/out" "$T/err"
+# As the Finder starts it; it says "ended" when it has ended in order.
+open -W --env ALLOY_TEST_DESKTOP="$T/did" --env HOME="$T/home" --stdout "$T/out" --stderr "$T/err" "$app" & pid=$!
+( sleep 150; pkill -f "$app/Contents/MacOS/smoke" && echo "FAIL not done in 150 seconds" >> "$T/out" ) & watch=$!
 wait $pid; code=$?
 kill $watch $user 2>/dev/null
 cat "$T/out"; echo "-- its errors"; tail -40 "$T/err"; cat "$T/user.log"
-if [ $code != 0 ]; then # where it was
+if ! grep -q '^ended$' "$T/out"; then # where it was
   sleep 5; for f in "$HOME"/Library/Logs/DiagnosticReports/smoke*.ips; do [ -f "$f" ] && head -c 6000 "$f"; done
 fi
 [ $code = 0 ] && ! grep -q '^FAIL' "$T/out" && grep -q '^ok ' "$T/out" && grep -q '^ended$' "$T/out" && echo "ALL OK" && exit 0
