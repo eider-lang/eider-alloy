@@ -67,6 +67,7 @@ touch "$T/out" "$T/err"
 open -W --env ALLOY_TEST_DESKTOP="$T/did" --env HOME="$T/home" --stdout "$T/out" --stderr "$T/err" "$app" & pid=$!
 ( sleep 150; pkill -f "$app/Contents/MacOS/smoke" && echo "FAIL not done in 150 seconds" >> "$T/out" ) & watch=$!
 wait $pid; code=$?
+for i in 1 2 3 4 5 6 7 8 9 10; do pgrep -f "$app/Contents/MacOS/smoke" > /dev/null || break; sleep 0.5; done # `open` may be back before the app has ended
 kill $watch $user 2>/dev/null
 cat "$T/out"; echo "-- its errors"; tail -40 "$T/err"; cat "$T/user.log"
 if ! grep -q '^ended$' "$T/out"; then # where it was
