@@ -1,15 +1,43 @@
 //! alloy.host: the process, and what the app's core needs of the system before there is a window: files, time, its own program.
 //! With alloy.freedesktop and the engine it is what a system has to have for Alloy (#28).
 //!
-//! On Linux it is GLib, which `begin` loads and every engine there needs; on macOS Foundation, and what C has there.
+//! On Linux it is GLib, which `begin` loads and every engine there needs; on macOS Foundation, and what C has there; on Windows Win32.
 
 import core.sys
 import std.bytes
 import std.utf8
 import alloy.clib
 import alloy.objc
+import alloy.win32
 
 extern "c" fn _exit(code: i32)
+// Windows
+extern "c" fn _wgetenv(name: u64) -> u64
+extern "c" fn _wopen(path: u64, how: i32, mode: i32) -> i32
+extern "c" fn _close(file: i32) -> i32
+extern "c" fn _read(file: i32, inout into: List[u8]) -> i32
+extern "c" fn _write(file: i32, text: List[u8]) -> i32
+extern "c" fn _commit(file: i32) -> i32
+pub extern "c" fn CloseHandle(handle: u64) -> i32
+extern "c" fn CommandLineToArgvW(line: u64, count: u64) -> u64
+extern "c" fn CreateProcessW(program: u64, line: u64, process: u64, thread: u64, inherit: i32, flags: u32, env: u64, dir: u64, how: u64, out: u64) -> i32
+pub extern "c" fn DestroyWindow(window: u64) -> i32
+extern "c" fn GetCommandLineW() -> u64
+extern "c" fn GetCurrentProcessId() -> u32
+extern "c" fn GetExitCodeProcess(process: u64, code: u64) -> i32
+extern "c" fn GetFileAttributesW(path: u64) -> u32
+extern "c" fn GetFullPathNameW(path: u64, most: u32, into: u64, name: u64) -> u32
+extern "c" fn GetModuleFileNameW(library: u64, into: u64, most: u32) -> u32
+extern "c" fn LocalFree(memory: u64) -> u64
+extern "c" fn MoveFileExW(from: u64, to: u64, how: u32) -> i32
+extern "c" fn OpenProcess(may: u32, inherit: i32, process: u32) -> u64
+pub extern "c" fn PostMessageW(window: u64, message: u32, w: u64, l: u64) -> i32
+extern "c" fn QueryPerformanceCounter(into: u64) -> i32
+extern "c" fn QueryPerformanceFrequency(into: u64) -> i32
+extern "c" fn SHCreateDirectoryExW(window: u64, path: u64, security: u64) -> i32
+extern "c" fn SetProcessDpiAwarenessContext(how: u64) -> i32
+extern "c" fn SetEvent(event: u64) -> i32
+extern "c" fn DeleteFileW(path: u64) -> i32
 extern "c" fn execv(path: u64, words: u64) -> i32
 extern "c" fn fflush(stream: u64) -> i32
 extern "c" fn g_canonicalize_filename(name: u64, from: u64) -> u64
@@ -50,10 +78,28 @@ pub fn about() -> List[String] uses ffi {
 }
 
 /// Microseconds since some start.
-pub fn now() -> i64 uses ffi { comptime if sys.OS == "macos" { unsafe { (clock_gettime_nsec_np(8) / 1000) as i64 } } else { unsafe { g_get_monotonic_time() } } }
+pub fn now() -> i64 uses ffi { comptime if sys.OS == "macos" { unsafe { (clock_gettime_nsec_np(8) / 1000) as i64 } } else { comptime if sys.OS == "windows" { ticks() } else { unsafe { g_get_monotonic_time() } } } }
+
+fn ticks() -> i64 uses ffi {
+    comptime if sys.OS == "windows" {
+        let at = win32.room(16)
+        let a = unsafe { QueryPerformanceCounter(at) }
+        let b = unsafe { QueryPerformanceFrequency(at + 8) }
+        let (count, each) = (win32.get(at), win32.get(at + 8))
+        win32.free(at)
+        (count / each * 1000000 + count % each * 1000000 / each) as i64
+    } else { 0 }
+}
 
 /// A variable of the environment, empty without one.
-pub fn variable(name: str) -> List[u8] uses ffi { clib.env(name) }
+pub fn variable(name: str) -> List[u8] uses ffi {
+    comptime if sys.OS == "windows" {
+        let n = win32.wide(name.bytes())
+        let out = win32.text(unsafe { _wgetenv(n) })
+        win32.free(n)
+        out
+    } else { clib.env(name) }
+}
 
 /// Text that nobody can guess.
 pub fn secret() -> List[u8] uses ffi {
@@ -99,13 +145,20 @@ pub fn leave() uses ffi {
 pub fn begin() -> String uses ffi {
     comptime if sys.OS == "macos" {
         program(pid())
+    } else { comptime if sys.OS == "windows" {
+        let sharp = unsafe { SetProcessDpiAwarenessContext(18446744073709551612) } // -4: each screen has its own scale
+        let at = win32.room(65536)
+        let size = unsafe { GetModuleFileNameW(0, at, 32767) }
+        let out = win32.slashes(win32.text(at))
+        win32.free(at)
+        out
     } else {
         let library = unsafe { dlopen("libgio-2.0.so.0", 257) }
         let mut path: List[u8] = List.new()
         for i in 0..4096 { path.push(0) }
         let size = unsafe { readlink("/proc/self/exe", inout path) }
         utf8.lossy(bytes.slice(path, 0, if size > 0 { size as usize } else { 0 }))
-    }
+    } }
 }
 
 /// macOS: the program that a process runs, empty when there is none of this number.
@@ -126,12 +179,17 @@ pub fn folder(path: String) -> bool uses ffi {
         let made = objc.send(objc.get(objc.class("NSFileManager"), "defaultManager"), "createDirectoryAtPath:withIntermediateDirectories:attributes:error:", objc.string(path.bytes()), 1, 0, 0) % 256
         objc.drained(pool)
         made != 0
+    } else { comptime if sys.OS == "windows" {
+        let at = win32.path(path)
+        let failed = unsafe { SHCreateDirectoryExW(0, at, 0) }
+        win32.free(at)
+        failed == 0 || failed == 80 || failed == 183 // it was there
     } else {
         let at = unsafe { g_strndup(path.bytes()) }
         let made = unsafe { g_mkdir_with_parents(at, 448) }
         unsafe { g_free(at) }
         made == 0
-    }
+    } }
 }
 
 /// What the program was started with, after its own name.
@@ -142,19 +200,40 @@ pub fn words() -> List[String] uses ffi {
         let mut out: List[String] = List.new()
         for i in 1..count { out.push(utf8.lossy(clib.text(clib.pointer(all, i as u64)))) }
         out
+    } else { comptime if sys.OS == "windows" {
+        let count = win32.room(4)
+        let all = unsafe { CommandLineToArgvW(GetCommandLineW(), count) }
+        let mut out: List[String] = List.new()
+        for i in 1..win32.get_int(count) { out.push(utf8.lossy(win32.text(clib.pointer(all, i as u64)))) }
+        let gone = unsafe { LocalFree(all) }
+        win32.free(count)
+        out
     } else {
         let mut out: List[String] = List.new()
         for w in bytes.split(file(String.from("/proc/self/cmdline")), 0) { out.push(utf8.lossy(w)) }
         if out.len() > 0 { out.remove(0) }
         if out.len() > 0 { let end = out.pop() } // after the last zero
         out
-    }
+    } }
 }
 
 /// The same for a program in another directory: a file that is there gets its whole path.
 pub fn whole(word: String) -> String uses ffi {
     let b = word.bytes()
     if b.len() == 0 || b[0] == 45 { return word }
+    comptime if sys.OS == "windows" {
+        let at = win32.path(word)
+        let mut out = word.copy()
+        let kind = unsafe { GetFileAttributesW(at) }
+        if kind != 4294967295 {
+            let to = win32.room(65536)
+            let size = unsafe { GetFullPathNameW(at, 32767, to, 0) }
+            out = win32.slashes(win32.text(to))
+            win32.free(to)
+        }
+        win32.free(at)
+        return out
+    }
     let at = unsafe { g_strndup(b) }
     let mut out = word.copy()
     comptime if sys.OS == "macos" {
@@ -168,9 +247,16 @@ pub fn whole(word: String) -> String uses ffi {
     out
 }
 
+/// Windows: where the program keeps the number of this name, in memory that the build has given it (tool/build.ei).
+fn kept(name: str) -> u64 uses ffi {
+    let all = List["alloy-again", "alloy-program", "alloy-quit", "alloy-queue", "alloy-desk", "alloy-origin", "alloy-once", "alloy-id", "alloy-icon", "alloy-clip", "alloy-forgets", "alloy-notice", "alloy-environment", "alloy-screen", "alloy-dark", "alloy-taskbar", "alloy-news", "alloy-wake"]
+    for i in 0..all.len() { if all[i] == name { return clib.address("alloy_state") + i as u64 * 8 } }
+    panic("alloy: no place for {name}")
+}
+
 /// Eider has no globals: what the process knows about itself is kept beside GLib's own, or beside a class.
-pub fn mark(name: str, value: u64) uses ffi { comptime if sys.OS == "macos" { objc.note(objc.class("NSObject"), name, value) } else { unsafe { g_dataset_id_set_data_full(g_main_context_default(), g_quark_from_string(name), value, 0) } } }
-fn marked_as(name: str) -> u64 uses ffi { comptime if sys.OS == "macos" { objc.noted(objc.class("NSObject"), name) } else { unsafe { g_dataset_id_get_data(g_main_context_default(), g_quark_from_string(name)) } } }
+pub fn mark(name: str, value: u64) uses ffi { comptime if sys.OS == "macos" { objc.note(objc.class("NSObject"), name, value) } else { comptime if sys.OS == "windows" { win32.put(kept(name), value) } else { unsafe { g_dataset_id_set_data_full(g_main_context_default(), g_quark_from_string(name), value, 0) } } } }
+pub fn marked_as(name: str) -> u64 uses ffi { comptime if sys.OS == "macos" { objc.noted(objc.class("NSObject"), name) } else { comptime if sys.OS == "windows" { win32.get(kept(name)) } else { unsafe { g_dataset_id_get_data(g_main_context_default(), g_quark_from_string(name)) } } } }
 
 /// Has `again` start the program anew once the app has ended.
 pub fn then() uses ffi { mark("alloy-again", 1) }
@@ -187,6 +273,13 @@ pub fn again() uses ffi {
     if marked_as("alloy-again") == 0 { return }
     let path = marked_as("alloy-program")
     let flushed = unsafe { fflush(0) }
+    comptime if sys.OS == "windows" {
+        // The new one must not find this one, and take itself for a second start.
+        let gone = unsafe { DestroyWindow(marked_as("alloy-desk")) }
+        let free = unsafe { CloseHandle(marked_as("alloy-once")) }
+        if start(utf8.lossy(clib.text(path)), List.new()) == 0 { clib.say("alloy: the program did not start again".bytes()) }
+        unsafe { _exit(0) }
+    }
     let words = unsafe { g_malloc0(16) } // the program's name, and the end
     let mut n = path
     let mut first: List[u8] = List.new()
@@ -217,8 +310,32 @@ fn post() uses ffi {
     objc.drained(pool)
 }
 
+/// Windows: starts a program, which has this one's streams, and gives its process, or 0. The caller closes it.
+pub fn start(program: String, words: List[String]) -> u64 uses ffi { start_into(program, words, 0) }
+
+/// The same, and what it prints goes into the handle `to`, if that is not 0.
+pub fn start_into(program: String, words: List[String], to: u64) -> u64 uses ffi {
+    comptime if sys.OS == "windows" {
+        let mut line = "\"{program}\""
+        for w in words { line.append(" \"{w}\"") } // no word of ours has a quote in it
+        let (at, l) = (win32.path(program), win32.wide(line.bytes()))
+        let how = win32.room(104) // STARTUPINFOW, which begins with its size
+        win32.put(how, 104)
+        if to != 0 {
+            win32.put_int(how + 60, 256) // it has streams
+            win32.put(how + 88, to)
+        }
+        let out = win32.room(24)
+        let ok = unsafe { CreateProcessW(at, l, 0, 0, 1, 0, 0, 0, how, out) }
+        let process = if ok != 0 { win32.get(out) } else { 0 }
+        if ok != 0 { let closed = unsafe { CloseHandle(win32.get(out + 8)) } }
+        for m in List[at, l, how, out] { win32.free(m) }
+        process
+    } else { 0 }
+}
+
 /// Makes `turn` return, from any thread, once the engine is loaded.
-pub fn wake() uses ffi { comptime if sys.OS == "macos" { post() } else { unsafe { g_main_context_wakeup(0) } } }
+pub fn wake() uses ffi { comptime if sys.OS == "macos" { post() } else { comptime if sys.OS == "windows" { let told = unsafe { SetEvent(marked_as("alloy-wake")) } } else { unsafe { g_main_context_wakeup(0) } } } }
 
 /// Ends the app, from any thread.
 pub fn quit() uses ffi {
@@ -236,6 +353,21 @@ pub fn file(path: String) -> List[u8] uses ffi {
         let out = objc.contents(objc.send(objc.class("NSData"), "dataWithContentsOfFile:", objc.string(path.bytes()), 0, 0, 0))
         objc.drained(pool)
         out
+    } else { comptime if sys.OS == "windows" {
+        let at = win32.path(path)
+        let from = unsafe { _wopen(at, 32768 + 128, 0) } // to read, as it is, and not for the programs that this one starts
+        win32.free(at)
+        let mut out: List[u8] = List.new()
+        if from < 0 { return out }
+        let mut some: List[u8] = List.new()
+        for i in 0..65536 { some.push(0) }
+        while true {
+            let n = unsafe { _read(from, inout some) }
+            if n <= 0 { break }
+            out.extend(if n == 65536 { some } else { bytes.slice(some, 0, n as usize) })
+        }
+        let done = unsafe { _close(from) }
+        out
     } else {
         let at = unsafe { g_strndup(path.bytes()) }
         let into = unsafe { g_malloc0(16) }
@@ -249,7 +381,7 @@ pub fn file(path: String) -> List[u8] uses ffi {
         }
         unsafe { g_free(into) }
         out
-    }
+    } }
 }
 
 /// Writes a file, and makes its directory: the file has what it had or all of `text`, never a part. Without std.fs, whose
@@ -261,6 +393,27 @@ pub fn put_file(dir: String, name: String, text: List[u8]) -> Result[(), String]
         let wrote = objc.send(objc.data(text), "writeToFile:atomically:", objc.string("{dir}/{name}".bytes()), 1, 0, 0) % 256
         objc.drained(pool)
         if wrote == 0 { Err("cannot write {dir}/{name}") } else { Ok(()) }
+    } else { comptime if sys.OS == "windows" {
+        let made = folder(dir)
+        let end = utf8.lossy(bytes.hex(clib.random(8)))
+        let (new, at) = (win32.path("{dir}/{name}.{end}"), win32.path("{dir}/{name}"))
+        let to = unsafe { _wopen(new, 32768 + 128 + 1 + 256 + 1024, 384) } // to write, and it must not be there
+        let mut ok = to >= 0
+        if ok {
+            let mut from: usize = 0
+            while ok && from < text.len() {
+                let end = if text.len() - from > 1048576 { from + 1048576 } else { text.len() }
+                let n = unsafe { _write(to, bytes.slice(text, from, end)) }
+                if n <= 0 { ok = false } else { from = from + n as usize }
+            }
+            let kept = unsafe { _commit(to) }
+            let done = unsafe { _close(to) }
+            if ok { ok = unsafe { MoveFileExW(new, at, 9) != 0 } } // in place of the old one, and on the disk
+            if !ok { let gone = unsafe { DeleteFileW(new) } }
+        }
+        win32.free(new)
+        win32.free(at)
+        if ok { Ok(()) } else { Err("cannot write {dir}/{name}") }
     } else {
         let d = unsafe { g_strndup(dir.bytes()) }
         let f = unsafe { g_strndup("{dir}/{name}".bytes()) }
@@ -269,12 +422,46 @@ pub fn put_file(dir: String, name: String, text: List[u8]) -> Result[(), String]
         unsafe { g_free(d) }
         unsafe { g_free(f) }
         if wrote == 0 { Err("cannot write {dir}/{name}") } else { Ok(()) }
+    } }
+}
+
+/// Windows: whether there is a file.
+pub fn is_there(path: String) -> bool uses ffi {
+    comptime if sys.OS == "windows" {
+        let at = win32.path(path)
+        let kind = unsafe { GetFileAttributesW(at) }
+        win32.free(at)
+        kind != 4294967295
+    } else { false }
+}
+
+/// Windows: gives a file another name, in place of what has that.
+pub fn moved(from: String, to: String) -> bool uses ffi {
+    comptime if sys.OS == "windows" {
+        let (a, b) = (win32.path(from), win32.path(to))
+        let ok = unsafe { MoveFileExW(a, b, 9) != 0 }
+        win32.free(a)
+        win32.free(b)
+        ok
+    } else { false }
+}
+
+/// Removes a file, if it is there.
+pub fn remove(path: String) uses ffi {
+    comptime if sys.OS == "windows" {
+        let at = win32.path(path)
+        let gone = unsafe { DeleteFileW(at) }
+        win32.free(at)
+    } else {
+        let at = unsafe { g_strndup(path.bytes()) }
+        let gone = unsafe { unlink(at) }
+        unsafe { g_free(at) }
     }
 }
 
 /// The time, for people and in order: 2026-12-26T09:30:00Z.
 pub fn stamp() -> String uses ffi {
-    comptime if sys.OS == "macos" {
+    comptime if sys.OS == "macos" || sys.OS == "windows" {
         let at = unsafe { g_malloc0(8) }
         let same = unsafe { time(at) }
         let mut out: List[u8] = List.new()
@@ -290,7 +477,19 @@ pub fn stamp() -> String uses ffi {
     }
 }
 
-pub fn pid() -> i32 uses ffi { unsafe { getpid() } }
+pub fn pid() -> i32 uses ffi { comptime if sys.OS == "windows" { unsafe { GetCurrentProcessId() as i32 } } else { unsafe { getpid() } } }
 
 /// Whether the process of this number runs.
-pub fn alive(number: String) -> bool uses ffi { comptime if sys.OS == "macos" { program(bytes.parse_u64(number.bytes()).unwrap_or(0) as i32).len() > 0 } else { file("/proc/{number}/stat").len() > 0 } }
+pub fn alive(number: String) -> bool uses ffi {
+    comptime if sys.OS == "windows" {
+        let process = unsafe { OpenProcess(4096, 0, bytes.parse_u64(number.bytes()).unwrap_or(0) as u32) }
+        if process == 0 { return false }
+        let code = win32.room(4)
+        let asked = unsafe { GetExitCodeProcess(process, code) }
+        let runs = win32.get_int(code) == 259
+        win32.free(code)
+        let closed = unsafe { CloseHandle(process) }
+        return runs
+    }
+    comptime if sys.OS == "macos" { program(bytes.parse_u64(number.bytes()).unwrap_or(0) as i32).len() > 0 } else { file("/proc/{number}/stat").len() > 0 }
+}

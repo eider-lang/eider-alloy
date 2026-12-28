@@ -46,7 +46,5 @@ pub fn begin(state: String) -> bool uses ffi {
 pub fn end(state: String) uses ffi {
     let me = host.pid()
     if strings.trim(utf8.lossy(host.file("{state}/running"))) != "{me}" { return }
-    let at = unsafe { g_strndup("{state}/running".bytes()) }
-    let gone = unsafe { unlink(at) }
-    unsafe { g_free(at) }
+    host.remove("{state}/running")
 }

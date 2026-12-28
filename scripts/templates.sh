@@ -9,8 +9,9 @@
 here=$(cd "$(dirname "$0")/.." && pwd -P)
 all=${*:-html react vue solid svelte preact lit}
 . "$here/scripts/window.sh"
-engines=
-for e in webkitgtk-6.0 webkit2gtk-4.1; do has_engine "$e" && engines="$engines $e"; done
+have=
+for e in $engines; do has_engine "$e" && have="$have $e"; done
+engines=$have
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 . "$here/scripts/env.sh"

@@ -27,9 +27,9 @@ test('keeps a draft', async (app) => {
 })
 
 test('exports to the file that the user chooses', async (app) => {
-  await app.answer('/tmp/alloy-notes-test.txt')
+  await app.answer('target/exported.txt')
   await app.click('Export')
-  await app.see('Written to /tmp/alloy-notes-test.txt')
+  await app.see('Written to target/exported.txt')
 })
 
 test('and to none when the dialog is closed', async (app) => {

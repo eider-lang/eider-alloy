@@ -1,14 +1,18 @@
 //! alloy.freedesktop: the app among the others on a Linux desktop: running once, the tray, and what the desktop tells it. All of it goes
-//! over D-Bus. The app's core sees only what has happened, as `What`; another system has a module like this one (#28).
+//! over D-Bus. The app's core sees only what has happened, as `What`. On Windows each function here hands over to alloy.shell.
 
+import core.sys
+import std.bytes
 import std.strings
 import std.utf8
 import alloy.bus
 import alloy.engine
 import alloy.host
+import alloy.shell
 import alloy.system
 import alloy.tray
 import alloy.variant
+import alloy.winui
 
 /// What the app wants to hear of. `shortcuts` are an id, what it does, and the keys that are proposed, for each.
 pub type Wants = { notices: bool, changes: bool, shortcuts: List[(String, String, String)], tray: bool }
@@ -37,6 +41,7 @@ fn place(id: String) -> String {
 
 /// Whether the app runs already, and has been told what this start was for: `words`. `queue` is the engine's (`Engine.outside`).
 pub fn handed_over(id: String, words: List[String], queue: u64) -> bool uses ffi {
+    comptime if sys.OS == "windows" { return shell.handed_over(id, words) }
     let b = bus.session()
     // First the object, then the name: who finds the name can call.
     if !b.offer(place(id), ONCE_XML, ONCE, queue) { return false }
@@ -57,6 +62,12 @@ pub fn handed_over(id: String, words: List[String], queue: u64) -> bool uses ffi
 /// Makes the app known to the desktop. What it gives is to be done in a task.
 pub fn begin(s: system.System, wants: Wants, queue: u64) -> List[fn()] uses ffi {
     let mut work: List[fn()] = List.new()
+    comptime if sys.OS == "windows" {
+        if wants.changes { shell.hear_changes() }
+        for i in 0..wants.shortcuts.len() { shell.take_keys(i, wants.shortcuts[i].2) }
+        if wants.tray { shell.renew_tray() }
+        return work
+    }
     let b = bus.session()
     if wants.notices { b.listen("org.freedesktop.Notifications", "org.freedesktop.Notifications", "ActionInvoked", "", queue) }
     if wants.changes {
@@ -92,12 +103,17 @@ fn enter_tray() -> fn() uses ffi {
 
 /// The tray's icon or menu is another one now, for the time `revision`.
 pub fn renew_tray(revision: u64) uses ffi {
+    comptime if sys.OS == "windows" {
+        shell.renew_tray()
+        return
+    }
     bus.session().emit(tray.ITEM, "org.kde.StatusNotifierItem", "NewIcon", "()", String.from("()"))
     bus.session().emit(tray.MENU, "com.canonical.dbusmenu", "LayoutUpdated", "(ui)", "({revision}, 0)")
 }
 
 /// What a call or a signal means, after a call has been answered. `icon` is the app's in the tray, for the time `revision`.
 pub fn heard(s: system.System, wants: Wants, icon: Option[tray.Tray], revision: u64, said: engine.Said) -> Option[What] uses ffi {
+    comptime if sys.OS == "windows" { return from_windows(wants, icon, said) }
     let args = variant.parse(said.args.bytes()).unwrap_or(variant.Items(List.new()))
     let first = args.part(0).unwrap_or(variant.Int(0))
     let member = said.member
@@ -120,6 +136,34 @@ pub fn heard(s: system.System, wants: Wants, icon: Option[tray.Tray], revision: 
         }
     }
     bus.refuse(said.id, "not known")
+    None
+}
+
+/// What alloy.shell has said.
+fn from_windows(wants: Wants, icon: Option[tray.Tray], said: engine.Said) -> Option[What] uses ffi {
+    let member = said.member
+    if member == String.from(shell.OPENED) {
+        let mut words: List[String] = List.new()
+        for w in bytes.split(said.args.bytes(), 10) { if w.len() > 0 { words.push(shell.path_of(utf8.lossy(w))) } }
+        return Some(Opened(words))
+    }
+    let number = bytes.parse_u64(said.args.bytes()).unwrap_or(0)
+    let on = number == 1
+    if member == String.from(shell.NOTICED) { return if wants.notices { Some(Noticed(number as i64, String.from("default"))) } else { None } }
+    if member == String.from(shell.PRESSED) { return if (number as usize) < wants.shortcuts.len() { Some(Pressed(wants.shortcuts[number as usize].0)) } else { None } }
+    if member == String.from(shell.DARK) { return Some(Changed(system.Dark(on))) }
+    if member == String.from(shell.SLEEP) { return Some(Changed(if on { system.Sleep } else { system.Wake })) }
+    if member == String.from(shell.LOCK) { return Some(Changed(if on { system.Lock } else { system.Unlock })) }
+    if member == String.from(shell.TRAY) {
+        if let Some(t) = icon {
+            if number == 1 { return Some(Chosen(String.from("tray"))) }
+            if number == 3 { shell.put_icon(t.icon, t.title) }
+            if number == 2 {
+                let id = winui.popup(shell.desk(), t.items)
+                if id.len() > 0 { return Some(Chosen(id)) }
+            }
+        }
+    }
     None
 }
 

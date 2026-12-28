@@ -1,0 +1,43 @@
+read a.txt: a
+read sub/b.txt: b
+read sub/../a.txt: a
+read ./a.txt: a
+read good: refused
+read ../secret: refused
+read sub/../../secret: refused
+read link: refused
+read up/secret: refused
+read whole: refused
+read /etc/passwd: refused
+read ../inside/c: refused
+read fds/0: refused
+read ..: refused
+read .: refused
+read : refused
+read sub: refused
+read nothing: refused
+read a.txt/: refused
+write new.txt: done
+write sub/new.txt: done
+write a.txt: done
+write link: done
+write up/new: refused
+write ../new: refused
+write /tmp/alloy-new: refused
+write no/new: refused
+write ..: refused
+write sub/..: refused
+write : refused
+write sub: refused
+the secret is secret
+make up/x: refused
+make x: done
+remove ../secret: refused
+remove whole: done
+remove x: done
+remove sub: refused
+in : a.txt fds good link new.txt sub up
+in sub: b.txt new.txt
+in ..:
+in up:
+in a.txt:

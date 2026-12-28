@@ -13,6 +13,7 @@ import std.strings
 import std.utf8
 import alloy_tool.manifest
 import alloy_tool.run
+import alloy_tool.win
 
 /// Where an app is, and where what is built of it goes.
 pub type App = { dir: String, name: String, out: String, program: String, about: manifest.Manifest }
@@ -28,7 +29,7 @@ pub fn find(dir: String) -> Result[App, String] uses io, fs {
     if target.len() == 0 { target = "{at}/target" }
     let out = "{target}/{name}.build"
     let made = fs.mkdir_all(out.bytes())?
-    Ok(App(at, name, out, "{target}/{name}", manifest.read(at)?))
+    Ok(App(at, name, out, win.program("{target}/{name}"), manifest.read(at)?))
 }
 
 /// Runs a step, and gives what it said when it fails.
@@ -62,13 +63,13 @@ pub fn library(a: App) -> Result[String, String] uses io, fs {
     let lock = fs.read_text("{a.dir}/eider.lock".bytes())?
     let source = locked(lock, "alloy", "source")
     if source.len() == 0 { return Err("{a.dir} does not depend on alloy") }
-    if let Some(path) = strings.strip_prefix(source, "path+") { return Ok(if strings.starts_with(path, "/") { path } else { "{a.dir}/{path}" }) }
+    if let Some(path) = strings.strip_prefix(source, "path+") { return Ok(if strings.starts_with(path, "/") || (path.len() > 1 && path.bytes()[1] == 58) { path } else { "{a.dir}/{path}" }) }
     if fs.is_dir("{a.dir}/.vendor/alloy".bytes()) { return Ok("{a.dir}/.vendor/alloy") }
     let hash = strings.trim_prefix(locked(lock, "alloy", "hash"), "sha256-").bytes()
     let short = bytes.slice(hash, 0, if hash.len() < 16 { hash.len() } else { 16 })
     let mut home = variable("EIDER_HOME")
     if home.len() == 0 {
-        let user = variable("HOME")
+        let user = if variable("HOME").len() > 0 { variable("HOME") } else { variable("USERPROFILE") }
         home = "{user}/.eider"
     }
     Ok("{home}/pkg/alloy-{utf8.lossy(short)}")
@@ -107,9 +108,16 @@ fn quoted(text: String) -> String {
 /// Whether functions with this beginning are those of macOS.
 fn mac(start: str) -> bool { start == "objc_" || start == "class_" || start == "sel_" || start == "CF" }
 
+/// Whether a function is one of Windows: its own begin with a capital, as elsewhere only those of macOS do that are named here, and the rest are of its C library.
+fn windows(name: String) -> bool {
+    for own in List["_close", "_commit", "_read", "_wgetenv", "_wopen", "_write", "lstrlenW", "memcpy_s"] { if name == String.from(own) { return true } }
+    let b = name.bytes()
+    b.len() > 0 && b[0] >= 65 && b[0] <= 90 && !strings.starts_with(name, "CF") && !strings.starts_with(name, "LS")
+}
+
 /// The engine's functions are found while the program runs. The linker has to be told that they will be there: a library with their
-/// names and nothing in them stands for them. The program then names libdl.so.2 for it, which every glibc has; `-z lazy` has
-/// each looked up at its first call. app.s is what the program knows about itself.
+/// names and nothing in them stands for them, and for what only Windows has: a build for development keeps the code that is for another
+/// system. The program then names libdl.so.2 for it, which every glibc has; `-z lazy` has each looked up at its first call. app.s is what the program knows about itself.
 fn prepare(a: App) -> Result[bool, String] uses io, fs, net {
     let from = library(a)?
     let mut names: List[String] = List.new()
@@ -117,12 +125,14 @@ fn prepare(a: App) -> Result[bool, String] uses io, fs, net {
     for line in strings.lines(table) {
         if let Some(rest) = strings.strip_prefix(strings.trim(line), "\"") {
             let name = strings.trim_suffix(rest, "\",")
+            if !win.on() && windows(name) { names.push(name) }
             for p in List["g_", "gcry_", "gdk_", "gtk_", "webkit_", "jsc_", "soup_", "objc_", "class_", "sel_", "CF"] {
                 if strings.starts_with(name, p) && (sys.OS != "macos" || !mac(p)) { names.push(name) }
             }
         }
     }
     if sys.OS == "macos" { return prepare_mac(a, names) }
+    if win.on() { return prepare_win(a, from, names) }
     let mut text = String.from("")
     for name in names { text.append(".globl {name}\n.type {name},%function\n{name}:\n") }
     let wrote = fs.write_text("{a.out}/engine.s".bytes(), text)?
@@ -146,6 +156,27 @@ fn prepare_mac(a: App, names: List[String]) -> Result[bool, String] uses fs {
     Ok(true)
 }
 
+fn prepare_win(a: App, from: String, names: List[String]) -> Result[bool, String] uses io, fs, net {
+    let about = quoted("{a.about.id}\n{a.about.version}\n{a.about.name}")
+    let icon = if a.about.icon.len() > 0 { "{a.dir}/{a.about.icon}" } else { String.from("") }
+    let made = win.prepare(a.out, from, names, about, win.About(a.about.name, a.about.version, a.about.publisher, icon))?
+    let tool = variable("WINDRES")
+    step(List[if tool.len() > 0 { tool.bytes() } else { "windres".bytes() }, "-O".bytes(), "coff".bytes(), "app.rc".bytes(), "app.res".bytes()], a.out, "{a.out}/link.log")
+}
+
+fn link_win(a: App, to: String, mark: str) -> Result[bool, String] uses io, fs, net {
+    let mut argv = List[cc().bytes()]
+    argv.extend(win.link(a.out, to, mark, mark.len() == 0)?)
+    for flag in strings.fields(variable("CFLAGS")) { argv.push(flag.bytes()) }
+    // A program that runs, as in `alloy dev`, cannot be written, but it can have another name.
+    let old = "{a.out}/before-{mark}.exe"
+    let gone = fs.remove_all(old.bytes())
+    let moved = fs.exists(to.bytes()) && fs.rename(to.bytes(), old.bytes()).is_ok()
+    let done = step(argv, a.out, "{a.out}/link.log")
+    if done.is_err() && moved { let back = fs.rename(old.bytes(), to.bytes()) }
+    done
+}
+
 fn link_mac(a: App, to: String, mark: str) -> Result[bool, String] uses io, fs, net {
     let mut argv = List[cc().bytes(), "-mmacosx-version-min=11.0".bytes(), "-o".bytes(), to.bytes(), "-Wl,-e,_eider_alloy__start,-u,_eider_app_main,-u,_eider_alloy__start".bytes(), "libapp.a".bytes(), "app.s".bytes(), "engine.s".bytes()]
     for flag in strings.fields(variable("CFLAGS")) { argv.push(flag.bytes()) }
@@ -160,6 +191,7 @@ fn link_mac(a: App, to: String, mark: str) -> Result[bool, String] uses io, fs, 
 /// `mark` is a name that the program finds in itself (webkitgtk.marked).
 fn link(a: App, to: String, mark: str) -> Result[bool, String] uses io, fs, net {
     if sys.OS == "macos" { return link_mac(a, to, mark) }
+    if win.on() { return link_win(a, to, mark) }
     let mut argv = List[cc().bytes(), "-pie".bytes(), "-o".bytes(), to.bytes(), "-Wl,-u,eider_app_main,-u,eider_alloy__start".bytes(), "libapp.a".bytes(), "app.s".bytes(), "engine.so".bytes()]
     for flag in strings.fields(variable("CFLAGS")) { argv.push(flag.bytes()) }
     argv.push("-Wl,--defsym=main=eider_alloy__start,--defsym=alloy_app_main=eider_app_main,-z,lazy,--export-dynamic-symbol=alloy_about".bytes())
@@ -173,9 +205,9 @@ fn link(a: App, to: String, mark: str) -> Result[bool, String] uses io, fs, net 
 /// The app's commands as TypeScript: a program with this mark prints them instead of opening its window. For it, `app_main` runs up
 /// to `app.run()`, so what it does before that is done at each build.
 fn types(a: App) -> Result[String, String] uses io, fs, net {
-    let linked = link(a, "{a.out}/types", "alloy_types")?
+    let program = win.program("{a.out}/types")
+    let linked = link(a, program, "alloy_types")?
     let log = "{a.out}/types.log"
-    let program = "{a.out}/types"
     let code = run.quiet(List[program.bytes()], a.dir, log, List.new())?
     let text = fs.read_text(log.bytes())?
     if code != 0 { return Err("{text}\n{a.name} failed before app.run(), so its types are not known") }
@@ -185,13 +217,11 @@ fn types(a: App) -> Result[String, String] uses io, fs, net {
     }
 }
 
-fn words(command: String) -> List[List[u8]] { List["sh".bytes(), "-c".bytes(), command.bytes()] }
-
 /// The app's `npm install`, the first time, and a page to embed until there is a real one.
 fn packages(a: App) -> Result[bool, String] uses io, fs, net {
     if !fs.exists("{a.dir}/package.json".bytes()) { return Ok(false) }
     if !fs.is_dir("{a.dir}/node_modules".bytes()) {
-        let done = step(List["npm".bytes(), "install".bytes(), "--no-audit".bytes(), "--no-fund".bytes(), "--loglevel".bytes(), "error".bytes()], a.dir, "{a.out}/npm.log")?
+        let done = step(win.shell(String.from("npm install --no-audit --no-fund --loglevel error")), a.dir, "{a.out}/npm.log")?
     }
     // The program embeds dist, which the page's build makes; that needs the types, which come out of the program.
     if !fs.is_dir("{a.dir}/dist".bytes()) {
@@ -220,11 +250,11 @@ pub fn build(a: App, what: What) -> Result[String, String] uses io, fs, net {
         if fs.read_text("{to}/commands.d.ts".bytes()).unwrap_or(String.from("")) != text { let wrote = fs.write_text("{to}/commands.d.ts".bytes(), text)? }
     }
     if npm && (what == Release || what == Test) {
-        let done = step(words(a.about.build), a.dir, "{a.out}/page.log")?
+        let done = step(win.shell(a.about.build), a.dir, "{a.out}/page.log")?
         let again = compile(a, what)?
     }
     if what == Test {
-        let linked = link(a, "{a.out}/test", "alloy_test")?
+        let linked = link(a, win.program("{a.out}/test"), "alloy_test")?
         return Ok(String.from(""))
     }
     let linked = link(a, a.program, if what == Dev { "alloy_dev" } else { "" })?

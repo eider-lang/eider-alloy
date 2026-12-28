@@ -1,0 +1,167 @@
+// What tests/system is on Linux: the desktop's services, on a desktop without a taskbar (scripts/system.sh). What Windows tells programs it tells
+// itself, and the user's part of the registry is an empty one, so nothing of the user's is changed. The app runs twice: it starts itself again.
+import alloy
+import alloy.host
+import alloy.menu
+import alloy.report
+import alloy.shell
+import alloy.system
+import alloy.types
+import alloy.win32
+import core.sys
+import std.env
+import std.fs
+import std.proc
+import std.serialization
+import std.strings
+
+extern "c" fn RegCloseKey(key: u64) -> i32
+extern "c" fn RegCreateKeyExW(key: u64, path: u64, none: u32, class: u64, how: u32, may: u32, security: u64, out: u64, made: u64) -> i32
+extern "c" fn RegOverridePredefKey(key: u64, by: u64) -> i32
+
+const WEB: List[u8] = comptime embed_dir("web")
+
+@[derive(Serialize, Deserialize)]
+type Settings = { round: i32, name: String }
+
+fn check(what: str, got: String, wanted: String) uses io { if got == wanted { print("ok {what}") } else { print("FAIL {what}: {got}, not {wanted}") } }
+
+fn yes(what: str, right: bool) uses io { if right { print("ok {what}") } else { print("FAIL {what}") } }
+
+fn shown[T](r: Result[T, String]) -> String { match r { Ok(t) => String.from("ok"), Err(e) => e } }
+
+fn tell(message: u32, w: u64, l: u64) uses ffi { let told = unsafe { PostMessageW(host.marked_as("alloy-desk"), message, w, l) } }
+
+/// Puts a key of this test in the place of the user's, for this process.
+fn own_registry(name: String) uses ffi {
+    let (at, key) = (win32.wide(name.bytes()), win32.room(8))
+    let made = unsafe { RegCreateKeyExW(win32.USER, at, 0, 0, 0, 983103, 0, key, 0) }
+    if made != 0 { panic("no key in the registry: error {made}") }
+    let instead = unsafe { RegOverridePredefKey(win32.USER, win32.get(key)) }
+    let closed = unsafe { RegCloseKey(win32.get(key)) } // else it would stay when it is deleted
+    if instead != 0 { panic("the registry is still that of the user: error {instead}") }
+}
+
+fn registry_back() uses io, ffi {
+    let back = unsafe { RegOverridePredefKey(win32.USER, 0) }
+    if back != 0 { print("FAIL the registry is not as it was: error {back}") }
+}
+
+export fn app_main() uses io, fs, net, threads, ffi {
+    let mut app = alloy.app("System test", WEB)
+    app.id = String.from("org.example.alloy-test")
+    app.window.remember = true
+    let place = strings.replace(sys.to_string(env.get("ALLOY_TEST_PLACE".bytes()).unwrap()), "\\", "/")
+    let key = sys.to_string(env.get("ALLOY_TEST_KEY".bytes()).unwrap()) // the script removes it
+    let heard: Chan[String] = Chan.new()
+    let pages: Chan[String] = Chan.new()
+    let next = || -> String { heard.recv_timeout(5000).unwrap_or(String.from("nothing")) }
+    app.command("seen", |what: String| -> Result[types.Empty, String] {
+        pages.send(what)
+        Ok(types.Nothing)
+    })
+    app.command("trap", |n: u32| -> Result[i64, String] {
+        let none: List[i64] = List.new()
+        Ok(none[n as usize])
+    })
+    app.on_opened(|all: List[String]| -> () {
+        let mut line = "opened {all.len()}"
+        for w in all { line.append(" [{w}]") }
+        heard.send(line)
+    })
+    app.on_menu(|id: String, w: alloy.Window| -> () { heard.send("menu {id} in {w.name}") })
+    app.on_system(|c: system.Change| -> () {
+        heard.send(match c {
+            system.Dark(on) => "dark {on}"
+            system.Sleep => String.from("sleep")
+            system.Wake => String.from("wake")
+            system.Lock => String.from("lock")
+            system.Unlock => String.from("unlock")
+        })
+    })
+    app.shortcut("note", "A \"new\" note", "CTRL+ALT+SHIFT+F11", || -> () { heard.send(String.from("shortcut")) })
+    let icon = app.tray("mail-unread", List[menu.item("new", "New \"note\"", ""), menu.quit()])
+    let s = app.system()
+    let app_windows = app.windows()
+    let window = app_windows.named(String.from("main"))
+    let program = sys.to_string(fs.canonical("/proc/self/exe".bytes()).unwrap())
+    let checks = spawn(|| -> () {
+        own_registry(key) // here, because a second start does not come so far
+        let first = pages.recv_timeout(20000).unwrap_or(String.from("no page"))
+        yes("the page", strings.starts_with(first, "loaded "))
+        let old: Result[Option[Settings], String] = s.load()
+        let dirs = s.dirs()
+        if old.unwrap().is_some() {
+            check("settings are there after a restart", old.unwrap().unwrap().name, String.from("Ada \"L\""))
+            let now = window.state().unwrap()
+            check("the window has its size again", "{now.width}x{now.height}", String.from("640x480"))
+            let log = sys.to_string(fs.read("{dirs.state}/reports.log".bytes()).unwrap())
+            for w in List["handler trap", "page main", "index out of bounds", "main.ei:", "Error: thrown on purpose", "TypeError: rejected on purpose"] { check("a report says so", if strings.contains(log, w) { String.from(w) } else { log }, String.from(w)) }
+            registry_back()
+            alloy.quit()
+            return
+        }
+        let light = win32.registry_number(win32.USER, "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", "AppsUseLightTheme")
+        yes("the registry is not the user's", light.is_none())
+        tell(786, 0, 0)
+        check("a shortcut", next(), String.from("shortcut"))
+        // One with an address cannot be posted.
+        let sent = unsafe { SendMessageTimeoutW(host.marked_as("alloy-desk"), 26, 0, win32.wide("ImmersiveColorSet".bytes()), 0, 5000, 0) }
+        check("light or dark", next(), String.from("dark false"))
+        tell(536, 4, 0)
+        tell(536, 18, 0)
+        let (one, two) = (next(), next())
+        check("sleep and wake", if one < two { "{one} {two}" } else { "{two} {one}" }, String.from("sleep wake"))
+        tell(689, 7, 0)
+        check("lock", next(), String.from("lock"))
+        tell(689, 8, 0)
+        check("unlock", next(), String.from("unlock"))
+        tell(32769, 0, 1024)
+        check("a click on the icon", next(), String.from("menu tray in main"))
+        yes("a screen", app_windows.displays().len() == 1)
+        yes("language", s.language().len() >= 2)
+        let awake = s.stay_awake(String.from("a film"))
+        check("stay awake", shown(awake), String.from("ok"))
+        check("rest", shown(s.rest(awake.unwrap())), String.from("ok"))
+        check("no notice without a taskbar", shown(s.notify(system.notice("Saved", "done"))), String.from("Windows did not take the notice"))
+        check("no program from an address", shown(s.open(String.from("file:///C:/Windows/notepad.exe"))), String.from("not an address of the web or of mail: file:///C:/Windows/notepad.exe"))
+        check("no program as a file", shown(s.open_file("{place}/run.bat")), "{place}/run.bat is a program: it is not opened")
+        check("no path that is not whole", shown(s.open_file(String.from("a.txt"))), String.from("not a whole path: a.txt"))
+
+        let word = "say \"it\" \\"
+        let started = proc.output(List[program.bytes(), "{place}/a b.txt".bytes(), "notes://x?a=1&b=2".bytes(), "--new".bytes(), word.bytes(), "grün ☂".bytes()]).unwrap()
+        check("a second start ends", "{started.code}", String.from("0"))
+        check("and the first gets what it was for", next(), "opened 5 [{place}/a b.txt] [notes://x?a=1&b=2] [--new] [{word}] [grün ☂]")
+        let started2 = proc.output(List[program.bytes()]).unwrap()
+        check("a second start for nothing", next(), String.from("opened 0"))
+
+        let before = s.forget(String.from("token"))
+        yes("no secret yet", s.secret(String.from("token")).unwrap().is_none())
+        check("a secret is kept", shown(s.keep(String.from("token"), "s3\ncret'".bytes())), String.from("ok"))
+        check("another", shown(s.keep(String.from("other"), List[0 as u8, 255, 10])), String.from("ok"))
+        check("kept again", shown(s.keep(String.from("token"), "s4\ncret'".bytes())), String.from("ok"))
+        yes("and found", s.secret(String.from("token")).unwrap().unwrap() == "s4\ncret'".bytes())
+        yes("as bytes too", s.secret(String.from("other")).unwrap().unwrap() == List[0 as u8, 255, 10])
+        let both = (s.forget(String.from("token")), s.forget(String.from("other")))
+        yes("and gone", s.secret(String.from("token")).unwrap().is_none() && s.secret(String.from("other")).unwrap().is_none())
+
+        let run = "Software\\Microsoft\\Windows\\CurrentVersion\\Run"
+        check("starts with the login", shown(s.autostart(true)), String.from("ok"))
+        check("by its path", sys.to_string(win32.registry(win32.USER, run, "org.example.alloy-test")), "\"{program}\"")
+        check("and not any more", shown(s.autostart(false)), String.from("ok"))
+        yes("without a value", win32.registry(win32.USER, run, "org.example.alloy-test").len() == 0)
+        check("opens its links", shown(s.open_links("alloytest")), String.from("ok"))
+        check("with the link as one word", sys.to_string(win32.registry(win32.USER, "Software\\Classes\\alloytest\\shell\\open\\command", "")), "\"{program}\" \"%1\"")
+        yes("not a scheme that is none", s.open_links("a\\b").is_err())
+
+        yes("directories", strings.starts_with(dirs.data, "{place}/config/org.example.alloy-test") && strings.starts_with(dirs.cache, "{place}/local/org.example.alloy-test"))
+        check("settings are written", shown(s.save(Settings(1, String.from("Ada \"L\"")))), String.from("ok"))
+        window.size(640, 480)
+        let pause: Chan[bool] = Chan.new()
+        let w3 = pause.recv_timeout(500)
+        registry_back()
+        alloy.restart()
+    })
+    app.run()
+    print("ended")
+}

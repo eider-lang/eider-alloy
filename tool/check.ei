@@ -9,6 +9,7 @@ import std.strings
 import std.utf8
 import alloy_tool.build
 import alloy_tool.run
+import alloy_tool.win
 
 /// How the app ends when a test has failed, which its page has told. Alloy up to 0.10.7 ended with 1, as an app does that cannot start.
 const FAILED: i32 = 3
@@ -23,7 +24,7 @@ pub fn run_all(a: build.App, home: String) -> Result[bool, String] uses io, fs, 
     }
     if files.len() == 0 { return Err("{a.dir}/tests has no files that end in .test.js") }
     let mut argv: List[List[u8]] = List.new()
-    if build.variable("DISPLAY").len() == 0 && build.variable("WAYLAND_DISPLAY").len() == 0 {
+    if !win.on() && build.variable("DISPLAY").len() == 0 && build.variable("WAYLAND_DISPLAY").len() == 0 {
         if !run.has("Xvfb") { return Err(String.from("there is no display here, and no Xvfb, which makes one")) }
         for w in List["sh", "-c", DISPLAY, "sh"] { argv.push(w.bytes()) }
     }
@@ -31,8 +32,9 @@ pub fn run_all(a: build.App, home: String) -> Result[bool, String] uses io, fs, 
         argv.push("dbus-run-session".bytes())
         argv.push("--".bytes())
     }
-    if run.has("timeout") { for w in List["timeout", "300"] { argv.push(w.bytes()) } }
-    argv.push("{a.out}/test".bytes())
+    // Windows has another program of that name.
+    if !win.on() && run.has("timeout") { for w in List["timeout", "300"] { argv.push(w.bytes()) } }
+    argv.push(win.program("{a.out}/test").bytes())
     let built = build.build(a, build.Test)?
     let mut good = true
     for f in files {
@@ -44,7 +46,7 @@ pub fn run_all(a: build.App, home: String) -> Result[bool, String] uses io, fs, 
         let around = fs.read_text("{home}/js/test.js".bytes())?
         let wrote = fs.write_text(script.bytes(), "{f}\n{around}\n{text}")?
         let mut o = child.options().with_cwd(a.dir.bytes()).with_env("ALLOY_TEST".bytes(), script.bytes()).with_env("ALLOY_TEST_HOME".bytes(), place.bytes()).with_stderr(child.File("{a.out}/test.log".bytes()))
-        for (name, dir) in List[("XDG_DATA_HOME", "data"), ("XDG_CONFIG_HOME", "config"), ("XDG_CACHE_HOME", "cache"), ("XDG_STATE_HOME", "state")] { o = o.with_env(name.bytes(), "{place}/{dir}".bytes()) }
+        for (name, dir) in List[("XDG_DATA_HOME", "data"), ("XDG_CONFIG_HOME", "config"), ("XDG_CACHE_HOME", "cache"), ("XDG_STATE_HOME", "state"), ("APPDATA", "config"), ("LOCALAPPDATA", "cache")] { o = o.with_env(name.bytes(), "{place}/{dir}".bytes()) }
         let c = child.start_with(argv, o)?
         let e = child.wait(c.pid)?
         let code = if e.signal != 0 { 128 + e.signal } else { e.code }

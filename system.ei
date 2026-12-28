@@ -13,6 +13,7 @@ import alloy.bus
 import alloy.clib
 import alloy.host
 import alloy.objc
+import alloy.shell
 import alloy.variant
 
 extern "c" fn g_app_info_launch_default_for_uri(uri: u64, context: u64, error: u64) -> i32
@@ -89,6 +90,7 @@ impl System {
             appkit.notify(number, n.title, n.body, n.actions)?
             return Ok(number)
         }
+        comptime if sys.OS == "windows" { return shell.notify(n.title, n.body, self.name) }
         let mut actions: List[String] = List.new()
         actions.push(String.from("default"))
         actions.push(n.title)
@@ -103,6 +105,10 @@ impl System {
 
     fn withdraw(self, number: i64) -> Result[(), String] uses ffi {
         comptime if sys.OS == "macos" { return appkit.withdraw(number) }
+        comptime if sys.OS == "windows" {
+            shell.withdraw(number)
+            return Ok(())
+        }
         let v = call(bus.session(), "org.freedesktop.Notifications", String.from("/org/freedesktop/Notifications"), "org.freedesktop.Notifications.CloseNotification", "(u)", "(uint32 {number},)")?
         Ok(())
     }
@@ -118,6 +124,7 @@ impl System {
     }
 
     fn open_with(self, address: String) -> Result[(), String] uses ffi {
+        comptime if sys.OS == "windows" { return shell.open_with(address) }
         comptime if sys.OS == "macos" {
             let pool = objc.pool()
             let url = objc.send(objc.class("NSURL"), "URLWithString:", objc.string(address.bytes()), 0, 0, 0)
@@ -133,15 +140,17 @@ impl System {
     }
 
     /// Opens a file in its usual program.
-    fn open_file(self, path: String) -> Result[(), String] uses ffi { self.open_with(uri_of(path)?) }
+    fn open_file(self, path: String) -> Result[(), String] uses ffi { comptime if sys.OS == "windows" { shell.open_file(path) } else { self.open_with(uri_of(path)?) } }
 
     /// Shows a file in the file manager.
     fn reveal(self, path: String) -> Result[(), String] uses ffi {
+        comptime if sys.OS == "windows" { return shell.reveal(path) }
         let v = call(bus.session(), "org.freedesktop.FileManager1", String.from("/org/freedesktop/FileManager1"), "org.freedesktop.FileManager1.ShowItems", "(ass)", "({variant.texts(List[uri_of(path)?])}, '')")?
         Ok(())
     }
 
     fn theme(self) -> Theme uses ffi {
+        comptime if sys.OS == "windows" { return Theme(Some(shell.dark()), shell.accent(), shell.contrast(), shell.still()) }
         let dark = match setting("color-scheme") {
             Some(v) => match v.int() {
                 Some(n) => if n == 0 { None } else { Some(n == 1) }
@@ -166,6 +175,7 @@ impl System {
 
     /// The user's language, like "de-CH".
     fn language(self) -> String uses ffi {
+        comptime if sys.OS == "windows" { return shell.language() }
         for name in List["LC_ALL", "LC_MESSAGES", "LANG"] {
             let v = host.variable(name)
             if v.len() == 0 { continue }
@@ -181,6 +191,10 @@ impl System {
     }
 
     fn battery(self) -> Result[Battery, String] uses ffi {
+        comptime if sys.OS == "windows" {
+            let (percent, charging) = shell.battery()?
+            return Ok(Battery(percent, charging))
+        }
         let at = "/org/freedesktop/UPower/devices/DisplayDevice"
         let b = bus.system()
         let all = call(b, "org.freedesktop.UPower", String.from(at), "org.freedesktop.DBus.Properties.GetAll", "(s)", String.from("('org.freedesktop.UPower.Device',)"))?.part(0).unwrap_or(variant.Pairs(List.new()))
@@ -196,17 +210,23 @@ impl System {
 
     /// Keeps the screen on and the computer awake, until `rest` with the number that this gives, or the app ends.
     fn stay_awake(self, why: String) -> Result[i64, String] uses ffi {
+        comptime if sys.OS == "windows" { return shell.stay_awake("{self.name}: {why}") }
         let v = call(bus.session(), "org.freedesktop.ScreenSaver", String.from("/org/freedesktop/ScreenSaver"), "org.freedesktop.ScreenSaver.Inhibit", "(ss)", "({variant.quote(self.name)}, {variant.quote(why)})")?
         Ok(v.int().unwrap_or(0))
     }
 
     fn rest(self, number: i64) -> Result[(), String] uses ffi {
+        comptime if sys.OS == "windows" {
+            shell.rest(number)
+            return Ok(())
+        }
         let v = call(bus.session(), "org.freedesktop.ScreenSaver", String.from("/org/freedesktop/ScreenSaver"), "org.freedesktop.ScreenSaver.UnInhibit", "(u)", "(uint32 {number},)")?
         Ok(())
     }
 
     /// Whether the desktop has shortcuts for apps in the background (`App.shortcut`), or why not.
     fn has_shortcuts(self) -> Result[(), String] uses ffi {
+        comptime if sys.OS == "windows" { return Ok(()) }
         match call(bus.session(), PORTAL, String.from(PORTAL_AT), "org.freedesktop.DBus.Properties.Get", "(ss)", String.from("('org.freedesktop.portal.GlobalShortcuts', 'version')")) {
             Ok(v) => Ok(())
             Err(e) => Err("this desktop has no global shortcuts: {e}")
@@ -239,6 +259,7 @@ impl System {
     /// Whether the desktop shows tray icons. Do not hide the only window of an app when it does not.
     fn has_tray(self) -> bool uses ffi {
         comptime if sys.OS == "macos" { return true }
+        comptime if sys.OS == "windows" { return true }
         match call(bus.session(), "org.kde.StatusNotifierWatcher", String.from("/StatusNotifierWatcher"), "org.freedesktop.DBus.Properties.Get", "(ss)", String.from("('org.kde.StatusNotifierWatcher', 'IsStatusNotifierHostRegistered')")) {
             Ok(v) => v.bare() == variant.Bool(true)
             Err(e) => false
@@ -250,6 +271,12 @@ impl System {
     /// The app's own directories, which may not be there yet: `data` for what the user made, `config` for settings, `cache` for
     /// what can be made again, `state` for logs and the like.
     fn dirs(self) -> Dirs uses ffi {
+        comptime if sys.OS == "windows" {
+            let (data, here) = (utf8.lossy(host.variable("APPDATA")), utf8.lossy(host.variable("LOCALAPPDATA")))
+            let own = "{win_path(data)}/{self.id}"
+            let local = "{win_path(here)}/{self.id}"
+            return Dirs(own, own, "{local}/Cache", "{local}/State")
+        }
         comptime if sys.OS == "macos" {
             let home = utf8.lossy(host.variable("HOME"))
             let library = "{home}/Library"
@@ -289,6 +316,7 @@ impl System {
 
     /// Whether the app starts when the user logs in.
     fn autostart(self, on: bool) -> Result[(), String] uses ffi {
+        comptime if sys.OS == "windows" { return shell.autostart(self.id, self.program, on) }
         comptime if sys.OS == "macos" {
             Err(String.from("not on macOS yet"))
         } else {
@@ -310,6 +338,7 @@ impl System {
     /// Makes this the app that opens links like `notes://..`, for this user: they come to `App.on_opened`. A package
     /// does this for all users when it is installed, so this is for apps without one, and for trying it.
     fn open_links(self, scheme: str) -> Result[(), String] uses ffi {
+        comptime if sys.OS == "windows" { return shell.open_links(scheme, self.name, self.program) }
         comptime if sys.OS == "macos" {
             // The bundle says which links it opens (`links` in alloy.toml): this makes it the first choice.
             let pool = objc.pool()
@@ -344,6 +373,7 @@ impl System {
 
     /// The secret that `keep` has put under `name`. An Err when there is no keyring: there is no other place that is safe.
     fn secret(self, name: String) -> Result[Option[List[u8]], String] uses ffi {
+        comptime if sys.OS == "windows" { return shell.secret(self.id, name) }
         let k = keyring()?
         match k.find(self.id, name)? {
             Some(item) => {
@@ -355,6 +385,7 @@ impl System {
     }
 
     fn keep(self, name: String, secret: List[u8]) -> Result[(), String] uses ffi {
+        comptime if sys.OS == "windows" { return shell.keep(self.id, self.name, name, secret) }
         let k = keyring()?
         let mut raw = String.from("@ay [")
         for i in 0..secret.len() {
@@ -369,12 +400,23 @@ impl System {
     }
 
     fn forget(self, name: String) -> Result[(), String] uses ffi {
+        comptime if sys.OS == "windows" {
+            shell.forget(self.id, name)
+            return Ok(())
+        }
         let k = keyring()?
         if let Some(item) = k.find(self.id, name)? {
             let v = call(k.bus, SECRETS, item, "org.freedesktop.Secret.Item.Delete", "()", String.from("()"))?
         }
         Ok(())
     }
+}
+
+/// A directory of Windows with the slashes that Eider has.
+fn win_path(p: String) -> String {
+    let mut out: List[u8] = List.new()
+    for c in p.bytes() { out.push(if c == 92 { 47 } else { c }) }
+    utf8.lossy(out)
 }
 
 fn uri_of(path: String) -> Result[String, String] uses ffi {
@@ -394,6 +436,7 @@ fn uri_of(path: String) -> Result[String, String] uses ffi {
 
 /// The path that a `file://` address is, or what it is otherwise.
 pub fn path_of(address: String) -> String uses ffi {
+    comptime if sys.OS == "windows" { return shell.path_of(address) }
     comptime if sys.OS == "macos" {
         if !bytes.starts_with(address.bytes(), "file://".bytes()) { return address }
         let pool = objc.pool()

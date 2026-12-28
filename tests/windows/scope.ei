@@ -1,0 +1,47 @@
+// The tricks with names that only Windows has, against real files. A junction is a link that needs no rights.
+// links GLib
+import alloy.host
+import alloy.scope
+import std.env
+import std.fs
+import std.proc
+import std.strings
+import std.utf8
+
+fn said(r: Result[(), String]) -> str { if r.is_ok() { "done" } else { "refused" } }
+
+fn main() uses io, fs, net, ffi {
+    let base = strings.replace(utf8.lossy(env.get("TEMP".bytes()).unwrap()), "\\", "/")
+    let number = host.pid()
+    let top = "{base}/alloy-scope-{number}"
+    let m1 = fs.mkdir_all("{top}/in/sub".bytes())
+    let m2 = fs.mkdir_all("{top}/out".bytes())
+    let w1 = fs.write("{top}/out/secret".bytes(), "secret".bytes())
+    let w2 = fs.write("{top}/in/a.txt".bytes(), "a".bytes())
+    let w3 = fs.write("{top}/in/sub/b.txt".bytes(), "b".bytes())
+    let from = strings.replace("{top}/in/up", "/", "\\")
+    let to = strings.replace("{top}/out", "/", "\\")
+    let made = proc.output(List["cmd".bytes(), "/d".bytes(), "/c".bytes(), "mklink".bytes(), "/J".bytes(), from.bytes(), to.bytes()]).unwrap()
+    let through = fs.exists("{top}/in/up/secret".bytes())
+    print("a junction: {made.code} {through}")
+    let s = scope.dir("{top}/in")
+    for name in List["a.txt", "A.TXT", "sub/b.txt", "up/secret", "sub\\b.txt", "..\\out\\secret", "sub/..\\..\\out\\secret", "a.txt:x", "a.txt::$DATA", "C:/Windows/win.ini", "C:win.ini", "//./C:/Windows/win.ini", "\\\\?\\C:\\Windows\\win.ini", "NUL", "con", "COM1", "a.txt.", "a.txt ", "...", ".. /out/secret"] {
+        match s.read(String.from(name)) {
+            Ok(b) => { print("read {name}: {utf8.lossy(b)}") }
+            Err(why) => { print("read {name}: refused") }
+        }
+    }
+    for name in List["up/new", "a.txt:x", "..\\new", "C:/alloy-new", "NUL", "new.", "new "] {
+        let how = said(s.write(String.from(name), "new".bytes()))
+        print("write {name}: {how}")
+    }
+    let made2 = said(s.make_dir(String.from("up/x")))
+    let removed = said(s.remove(String.from("up/secret")))
+    print("make up/x: {made2}, remove up/secret: {removed}")
+    let kept = utf8.lossy(fs.read("{top}/out/secret".bytes()).unwrap())
+    let count = fs.list("{top}/out".bytes()).unwrap().len()
+    print("the secret is {kept}, one of {count}")
+    // Not remove_all first: the junction goes, never what it leads to.
+    let gone = proc.output(List["cmd".bytes(), "/d".bytes(), "/c".bytes(), "rmdir".bytes(), from.bytes()])
+    let gone2 = fs.remove_all(top.bytes())
+}

@@ -170,12 +170,17 @@ export fn app_main() uses io, fs, threads, ffi {
         asked.add(1, atomic.SeqCst) > 0
     })
     app.grant("second", List["say", "tick"])
+    // A large file, a text with NAME= or TZ in it, and what is outside of its directory.
+    let on_windows = sys.OS == "windows"
+    let large = if on_windows { "C:/Windows/System32/shell32.dll" } else if sys.OS == "macos" { "/bin/bash" } else { "/proc/self/exe" }
+    let (place, one) = if on_windows { ("C:/Windows/Globalization/Time Zone", "timezoneMapping.xml") } else if sys.OS == "macos" { ("/usr/share/zoneinfo", "zone.tab") } else { ("/usr/lib", "os-release") }
+    let (out_of, outside) = if on_windows { ("C:/Windows/System32", "../win.ini") } else { ("/usr/lib", "../../etc/passwd") }
     // Paths of the app's own: from memory, from the disk, and one that fails.
     app.provide("/given/", |name: String| -> Option[assets.Answer] {
         if name == String.from("a b.txt") { return Some(assets.Bytes("text/plain", "0123456789".bytes())) }
-        if name == String.from("disk") { return Some(assets.Disk(String.from(if sys.OS == "macos" { "/bin/bash" } else { "/proc/self/exe" }))) }
-        if name == String.from("held") { return scope.dir(String.from(if sys.OS == "macos" { "/usr/share/zoneinfo" } else { "/usr/lib" })).give(String.from(if sys.OS == "macos" { "zone.tab" } else { "os-release" })) }
-        if name == String.from("out") { return scope.dir(String.from("/usr/lib")).give(String.from("../../etc/passwd")) }
+        if name == String.from("disk") { return Some(assets.Disk(String.from(large))) }
+        if name == String.from("held") { return scope.dir(String.from(place)).give(String.from(one)) }
+        if name == String.from("out") { return scope.dir(String.from(out_of)).give(String.from(outside)) }
         if name == String.from("missing") { return Some(assets.Disk(String.from("/nowhere/at/all"))) }
         if name == String.from("trap") { panic("trapped") }
         None

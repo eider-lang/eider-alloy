@@ -5,6 +5,15 @@ here=$(cd "$(dirname "$0")/.." && pwd -P)
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 . "$here/scripts/window.sh"
+if [ -n "$exe" ]; then
+  sh "$here/scripts/alloy.sh" build "$here/tests/windows/system" || exit $?
+  export ALLOY_TEST_PLACE="$T/home" WINDOW_HOME="$T/home" ALLOY_TEST_KEY="Software\\alloy-test-$$"
+  trap 'reg delete "HKCU\\$ALLOY_TEST_KEY" //f > /dev/null 2>&1; rm -rf "$T"' EXIT
+  in_window system "$here/target/system" webview2 webview2; fail=$?
+  cat "$T/system/out"
+  [ $fail = 0 ] && echo "ALL OK"
+  exit $fail
+fi
 sh "$here/scripts/alloy.sh" build "$here/tests/system" || exit $?
 /usr/bin/python3 -c 'from gi.repository import Gio' && command -v gnome-keyring-daemon > /dev/null || { echo "system.sh: needs python3 with gi, and gnome-keyring" >&2; exit 2; }
 cat > "$T/run" <<'X'
@@ -32,7 +41,7 @@ X
 chmod +x "$T/run"
 export ALLOY_TEST_DESK=$here/tests/system/desk.py ALLOY_TEST_APP=$here/target/system
 jobs=
-for e in webkitgtk-6.0 webkit2gtk-4.1; do
+for e in $engines; do
   has_engine "$e" || { echo "skip $e: not installed"; continue; }
   in_window "$e" "$T/run" "$e" "$e" & jobs="$jobs $e:$!"
 done

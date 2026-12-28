@@ -3,6 +3,36 @@
 #
 # WebKit's own sandbox needs user namespaces: ALLOY_NO_WEBKIT_SANDBOX=1 turns it off where a
 # container has none. That is for these tests only, whose pages are ours.
+#
+# On Windows the display is a desktop that nobody sees, with a clipboard of its own (tests/windows/desk.c), which also is the user.
+engines="webkitgtk-6.0 webkit2gtk-4.1" exe=
+if command -v cygpath > /dev/null; then
+  engines=webview2 exe=.exe
+  here=$(cygpath -m "$here") T=$(cygpath -ml "$T") # not RUNNER~1
+  export ALLOY_OUT="$here/target"
+  mkdir -p "$here/target"
+  for p in desk serve; do
+    [ "$here/target/$p.exe" -nt "$here/tests/windows/$p.c" ] || ${CC:-clang} -O1 "$here/tests/windows/$p.c" -o "$here/target/$p.exe" -lgdi32 -luser32 -lws2_32 || exit 2
+  done
+  sh "$here/scripts/alloy.sh" version > /dev/null || exit 1
+  has_engine() { [ "$1" = webview2 ]; }
+  in_window() {
+    d=$T/$1
+    mkdir -p "$d/did" "$d/home"
+    [ -z "$ALLOY_WM" ] || export DESK_USER="$d/did" ALLOY_TEST_DESKTOP="$d/did"
+    set -- "$1" "$2" "$3" "$4" "${WINDOW_HOME:-$d/home}"
+    case $(head -c 2 "$2$exe" 2> /dev/null || head -c 2 "$2") in "#!") shell=$(cygpath -m "$(command -v sh)") ;; *) shell= ;; esac
+    ${DESK_SHARED:-env DESK_STATION=1} APPDATA=$5/config LOCALAPPDATA=$5/local ALLOY_CONSOLE=1 ALLOY_ENGINE=$3 ALLOY_ENGINE_LOG=1 \
+      "$here/target/desk.exe" 80 ${shell:+"$shell"} "$2" > "$d/out" 2> "$d/err"
+    code=$?
+    if [ $code != 0 ] || grep -q '^FAIL' "$d/out" || ! grep -q '^ok ' "$d/out" || ! grep -q '^ended' "$d/out" || ! grep -q "^alloy: engine $4: used" "$d/err"; then
+      grep -E "^alloy|^desk|CONSOLE" "$d/err" | tail -20 >> "$d/out"
+      echo "FAIL $1 (exit $code)" >> "$d/out"
+      return 1
+    fi
+  }
+  return 0
+fi
 command -v Xvfb >/dev/null && command -v dbus-run-session >/dev/null || { echo "$(basename "$0"): needs Xvfb and dbus-run-session" >&2; exit 2; }
 [ -z "$ALLOY_NO_WEBKIT_SANDBOX" ] || export WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1
 

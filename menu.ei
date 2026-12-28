@@ -113,6 +113,54 @@ fn mac_named(w: List[u8]) -> Option[List[u8]] {
     None
 }
 
+/// A shortcut as Windows takes it: the number of the key, and those that are held with it as RegisterHotKey has them: 1 for Alt, 2 for Ctrl, 4 for
+/// Shift, 8 for the Windows key. None when it is not one.
+pub fn win_key(key: List[u8]) -> Option[(u32, u32)] {
+    let words = bytes.split(key, 43)
+    let mut held: u32 = 0
+    for i in 0..words.len() {
+        let w = lower(words[i])
+        if i + 1 == words.len() {
+            return match win_named(w) {
+                Some(code) => Some((code, held))
+                None => None
+            }
+        }
+        let one: u32 = if w == "cmdorctrl".bytes() || w == "ctrl".bytes() || w == "control".bytes() { 2 } else if w == "alt".bytes() || w == "option".bytes() { 1 } else if w == "shift".bytes() { 4 } else if w == "super".bytes() || w == "cmd".bytes() || w == "logo".bytes() { 8 } else { 0 }
+        if one == 0 { return None }
+        held = held | one
+    }
+    None
+}
+
+fn win_named(w: List[u8]) -> Option[u32] {
+    if w.len() == 1 {
+        let c = w[0] as u32
+        if c >= 97 && c <= 122 { return Some(c - 32) }
+        if c >= 48 && c <= 57 { return Some(c) }
+        for (sign, code) in List[(44 as u32, 188 as u32), (45, 189), (46, 190), (47, 191), (61, 187)] { if c == sign { return Some(code) } }
+        return None
+    }
+    for (name, code) in List[("plus", 187 as u32), ("enter", 13), ("return", 13), ("escape", 27), ("esc", 27), ("tab", 9), ("space", 32), ("backspace", 8), ("delete", 46), ("insert", 45), ("home", 36), ("end", 35), ("pageup", 33), ("pagedown", 34), ("left", 37), ("up", 38), ("right", 39), ("down", 40)] { if w == name.bytes() { return Some(code) } }
+    if w.len() > 1 && w[0] == 102 {
+        if let Some(f) = bytes.parse_u64(bytes.slice(w, 1, w.len())) { if f >= 1 && f <= 24 { return Some(111 + f as u32) } }
+    }
+    None
+}
+
+/// A shortcut as people read it in a menu on Windows: "Ctrl+Shift+S".
+pub fn win_label(key: List[u8]) -> List[u8] {
+    let mut out: List[u8] = List.new()
+    for word in bytes.split(key, 43) {
+        if out.len() > 0 { out.push(43) }
+        let w = lower(word)
+        if w == "cmdorctrl".bytes() || w == "control".bytes() { out.extend("Ctrl".bytes()) } else if w == "option".bytes() { out.extend("Alt".bytes()) } else if w == "super".bytes() || w == "cmd".bytes() { out.extend("Win".bytes()) } else {
+            for i in 0..w.len() { out.push(if i == 0 && w[i] >= 97 && w[i] <= 122 { w[i] - 32 } else { word[i] }) }
+        }
+    }
+    out
+}
+
 /// U+F700 + n in UTF-8.
 fn private(n: u64) -> List[u8] { List[239 as u8, 156, (128 + n) as u8] }
 

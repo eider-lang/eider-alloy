@@ -11,6 +11,7 @@ import std.strings
 import std.time
 import std.utf8
 import alloy_tool.build
+import alloy_tool.win
 
 fn say(what: String) uses io { io.errln("alloy: {what}".bytes()) }
 
@@ -41,12 +42,27 @@ fn sources(a: build.App, page: bool) -> String uses fs {
 }
 
 fn start(a: build.App, url: String) -> Result[child.Child, String] uses io, fs, net {
+    let gone = fs.remove_all("{a.out}/error.txt.stop".bytes())
     child.start_with(List[a.program.bytes()], child.options().with_cwd(a.dir.bytes()).with_env("ALLOY_DEV_URL".bytes(), url.bytes()).with_env("ALLOY_DEV_ERROR".bytes(), "{a.out}/error.txt".bytes()))
+}
+
+/// Ends the app. Windows has no signal for it, so there the app looks for a file (alloy/shell.ei), and has three seconds.
+fn stop(a: build.App, app: child.Child) uses io, fs, net, clock {
+    if win.on() {
+        let wrote = fs.write_text("{a.out}/error.txt.stop".bytes(), "")
+        for i in 0..60 {
+            if child.try_wait(app.pid).unwrap_or(None).is_some() { return }
+            time.sleep_ms(50)
+        }
+    }
+    let k = child.kill(app.pid, signal.TERM)
+    let e = child.wait(app.pid)
 }
 
 /// Tells the running app what is wrong with its new code, or that nothing is.
 fn show(a: build.App, app: child.Child, why: String) uses io, fs, net {
     let wrote = fs.write_text("{a.out}/error.txt".bytes(), why)
+    if win.on() { return } // it looks at the file itself
     let told = child.kill(app.pid, signal.HUP)
 }
 
@@ -63,7 +79,7 @@ pub fn run(a: build.App) -> Result[i32, String] uses io, fs, net, clock {
     let mut server: Option[child.Child] = None
     if served {
         // In a process group of its own, so that npm's children end with it.
-        let s = child.start_with(List["sh".bytes(), "-c".bytes(), a.about.dev.bytes()], child.options().with_cwd(a.dir.bytes()).with_group())?
+        let s = child.start_with(win.shell(a.about.dev), child.options().with_cwd(a.dir.bytes()).with_group())?
         server = Some(s)
         let until = time.mono_ms() + 60000
         while !answers(url) {
@@ -88,8 +104,7 @@ fn watch(a: build.App, url: String, page: bool) -> Result[i32, String] uses io, 
         time.sleep_ms(200)
         if let Some(e) = child.try_wait(app.pid)? { return Ok(if e.signal != 0 { 128 + e.signal } else { e.code }) }
         if signal.pending()?.len() > 0 {
-            let k = child.kill(app.pid, signal.TERM)
-            let e = child.wait(app.pid)
+            stop(a, app)
             return Ok(130)
         }
         let now = sources(a, page)
@@ -98,8 +113,7 @@ fn watch(a: build.App, url: String, page: bool) -> Result[i32, String] uses io, 
         let from = time.mono_ms()
         match build.build(a, build.Dev) {
             Ok(t) => {
-                let k = child.kill(app.pid, signal.TERM)
-                let e = child.wait(app.pid)
+                stop(a, app)
                 let none = fs.write_text("{a.out}/error.txt".bytes(), "")
                 app = start(a, url)?
                 say("built again in {time.mono_ms() - from} ms")

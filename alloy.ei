@@ -38,6 +38,7 @@ import alloy.tray
 import alloy.types
 import alloy.updater
 import alloy.webkitgtk
+import alloy.webview2
 
 const BRIDGE: List[u8] = comptime embed("js/bridge.js")
 const OVERLAY: List[u8] = comptime embed("js/overlay.js")
@@ -58,7 +59,8 @@ pub type App = { id: String, desk: Desk, window: engine.Options, web: List[u8], 
 pub fn app(title: str, web: List[u8]) -> App uses ffi {
     let program = host.begin()
     let path = program.bytes()
-    let name = bytes.slice(path, bytes.rfind_byte(path, 47).unwrap_or(0) + 1, path.len())
+    let from = bytes.rfind_byte(path, 47).unwrap_or(0) + 1
+    let name = bytes.slice(path, from, if sys.OS == "windows" && bytes.ends_with(path, ".exe".bytes()) { path.len() - 4 } else { path.len() })
     let about = host.about()
     let link = Link(Chan.new(), session.credits(), atomic.new(0))
     let mut api = command.new()
@@ -346,7 +348,9 @@ impl App {
         comptime if sys.OS == "macos" {
             if self.desk.opened.is_some() && dock.handed_over(given()) { host.leave() } // before AppKit knows this one
             self.show(cocoa.load(self.desk.program, self.forgets))
-        } else { self.show(webkitgtk.load(self.id, self.desk.program, self.forgets)) }
+        } else {
+            comptime if sys.OS == "windows" { self.show(webview2.load(self.id, self.desk.program, self.forgets)) } else { self.show(webkitgtk.load(self.id, self.desk.program, self.forgets)) }
+        }
     }
 
     fn show[E: engine.Engine](self, ui: E) uses threads, ffi {

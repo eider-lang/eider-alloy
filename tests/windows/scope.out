@@ -1,0 +1,30 @@
+a junction: 0 true
+read a.txt: a
+read A.TXT: a
+read sub/b.txt: b
+read up/secret: refused
+read sub\b.txt: refused
+read ..\out\secret: refused
+read sub/..\..\out\secret: refused
+read a.txt:x: refused
+read a.txt::$DATA: refused
+read C:/Windows/win.ini: refused
+read C:win.ini: refused
+read //./C:/Windows/win.ini: refused
+read \\?\C:\Windows\win.ini: refused
+read NUL: refused
+read con: refused
+read COM1: refused
+read a.txt.: refused
+read a.txt : refused
+read ...: refused
+read .. /out/secret: refused
+write up/new: refused
+write a.txt:x: refused
+write ..\new: refused
+write C:/alloy-new: refused
+write NUL: refused
+write new.: refused
+write new : refused
+make up/x: refused, remove up/secret: refused
+the secret is secret, one of 1

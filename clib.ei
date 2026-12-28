@@ -29,6 +29,10 @@ pub extern "c" fn g_signal_connect_data(object: u64, signal: str, call: u64, dat
 pub extern "c" fn g_strndup(text: List[u8]) -> u64
 pub extern "c" fn gdk_display_get_default() -> u64
 extern "c" fn getentropy(inout into: List[u8]) -> i32
+extern "c" fn memcpy_s(inout to: List[u8], from: u64, count: usize) -> i32 // Windows, and all below
+extern "c" fn BCryptGenRandom(with: u64, inout into: List[u8], flags: u32) -> i32
+extern "c" fn GetModuleHandleA(name: u64) -> u64
+pub extern "c" fn GetProcAddress(library: u64, name: str) -> u64
 extern "c" fn CFArrayCreateMutable(allocator: u64, most: usize, calls: u64) -> u64
 extern "c" fn CFArrayAppendValue(array: u64, value: u64)
 extern "c" fn CFArrayGetCount(array: u64) -> usize
@@ -44,7 +48,7 @@ pub extern "c" fn write(to: i32, text: List[u8]) -> i64
 pub fn copied(from: u64, size: usize) -> List[u8] uses ffi {
     let mut out: List[u8] = List.new()
     for i in 0..size { out.push(0) }
-    unsafe { bcopy(from, inout out) }
+    comptime if sys.OS == "windows" { let failed = unsafe { memcpy_s(inout out, from, size) } } else { unsafe { bcopy(from, inout out) } }
     out
 }
 
@@ -83,14 +87,14 @@ pub fn env(name: str) -> List[u8] uses ffi { text(unsafe { getenv(name) }) }
 
 /// The address of a function or a mark of this program, or 0.
 pub fn address(name: str) -> u64 uses ffi {
-    comptime if sys.OS == "macos" { unsafe { dlsym(18446744073709551614, name) } } else { unsafe { dlsym(0, name) } } // RTLD_DEFAULT: -2 or 0
+    comptime if sys.OS == "macos" { unsafe { dlsym(18446744073709551614, name) } } else { comptime if sys.OS == "windows" { unsafe { GetProcAddress(GetModuleHandleA(0), name) } } else { unsafe { dlsym(0, name) } } } // RTLD_DEFAULT: -2 or 0
 }
 
 /// `count` bytes, at most 256, that nobody can guess. Empty when the system has none.
 pub fn random(count: usize) -> List[u8] uses ffi {
     let mut out: List[u8] = List.new()
     for i in 0..count { out.push(0) }
-    let failed = unsafe { getentropy(inout out) }
+    let failed = comptime if sys.OS == "windows" { unsafe { BCryptGenRandom(0, inout out, 2) } } else { unsafe { getentropy(inout out) } }
     if failed != 0 { List.new() } else { out }
 }
 
@@ -103,13 +107,21 @@ pub fn say(line: List[u8]) uses ffi {
 /// The window that `open` has noted on an object of it.
 pub fn window_of(object: u64) -> u64 uses ffi { if object == 0 { 0 } else { unsafe { g_object_get_data(object, "alloy-window") } } }
 
-/// A queue of numbers, for one thread. GLib's, or on macOS an array of CoreFoundation that holds them as they are.
+/// A queue of numbers, for one thread. GLib's, or on macOS an array of CoreFoundation that holds them as they are. On Windows it is a chain of
+/// pairs, a number and where the next pair is, of which the queue has the first and the last.
 pub fn queue() -> u64 uses ffi {
-    comptime if sys.OS == "macos" { unsafe { CFArrayCreateMutable(0, 0, 0) } } else { unsafe { g_queue_new() } }
+    comptime if sys.OS == "macos" { unsafe { CFArrayCreateMutable(0, 0, 0) } } else { comptime if sys.OS == "windows" { unsafe { g_malloc0(16) } } else { unsafe { g_queue_new() } } }
 }
 
 fn add(queue: u64, n: u64) uses ffi {
-    comptime if sys.OS == "macos" { unsafe { CFArrayAppendValue(queue, n) } } else { unsafe { g_queue_push_tail(queue, n) } }
+    comptime if sys.OS == "macos" { unsafe { CFArrayAppendValue(queue, n) } } else { comptime if sys.OS == "windows" { chain(queue, n) } else { unsafe { g_queue_push_tail(queue, n) } } }
+}
+
+fn chain(queue: u64, n: u64) uses ffi {
+    let one = numbers(List[n, 0])
+    let last = pointer(queue, 1)
+    let linked = unsafe { memcpy(if last == 0 { queue } else { last + 8 }, raw(one)) }
+    let ends = unsafe { memcpy(queue + 8, raw(one)) }
 }
 
 /// The next of the queue; 0 when it is empty.
@@ -120,7 +132,18 @@ pub fn take(queue: u64) -> u64 uses ffi {
         let out = unsafe { CFArrayGetValueAtIndex(queue, 0) }
         unsafe { CFArrayRemoveValueAtIndex(queue, 0) }
         out
-    } else { unsafe { g_queue_pop_head(queue) } }
+    } else {
+        comptime if sys.OS == "windows" {
+            let one = pointer(queue, 0)
+            if one == 0 { return 0 }
+            let next = pointer(one, 1)
+            let on = unsafe { memcpy(queue, raw(next)) }
+            if next == 0 { let empty = unsafe { memcpy(queue + 8, raw(0)) } }
+            let out = pointer(one, 0)
+            unsafe { g_free(one) }
+            out
+        } else { unsafe { g_queue_pop_head(queue) } }
+    }
 }
 
 pub fn put(queue: u64, kind: u64, window: u64, first: u64, second: u64) uses ffi { for n in List[kind, window, first, second] { add(queue, n) } }

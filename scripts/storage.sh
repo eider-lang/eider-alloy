@@ -10,7 +10,7 @@ app=$here/target/storage
 
 # finds <run> <engine> <id> <forget or ""> <what the page must find>: runs of one engine share a home
 finds() {
-  printf '#!/bin/sh\nexport HOME="%s/home-%s" STORAGE_ID=%s STORAGE_DO=%s\nexec "%s"\n' "$T" "$2" "$3" "$4" "$app" > "$T/$2-$1.sh"; chmod +x "$T/$2-$1.sh"
+  printf '#!/bin/sh\nexport HOME="%s/home-%s" STORAGE_ID=%s STORAGE_DO=%s\nexport APPDATA="$HOME/config" LOCALAPPDATA="$HOME/local"\nexec "%s"\n' "$T" "$2" "$3" "$4" "$app" > "$T/$2-$1.sh"; chmod +x "$T/$2-$1.sh"
   if in_window "$2-$1" "$T/$2-$1.sh" "$2" "$2" && grep -q "^ok found $5\$" "$T/$2-$1/out"; then echo "ok   $2: $1"
   else cat "$T/$2-$1/out"; echo "FAIL $2: $1"; return 1; fi
 }
@@ -24,7 +24,7 @@ engine() {
 }
 kills() {
   mkdir "$T/settings"; bad=0
-  export HOME="$T/settings" STORAGE_ID=org.example.killed
+  export HOME="$T/settings" APPDATA="$T/settings/config" LOCALAPPDATA="$T/settings/local" STORAGE_ID=org.example.killed
   for i in 1 3 5 7 9; do
     : > "$T/writing"
     STORAGE_DO=write "$app" > "$T/writing" & p=$!
@@ -38,7 +38,7 @@ kills() {
   return $bad
 }
 fail=0 jobs=
-for e in webkitgtk-6.0 webkit2gtk-4.1; do has_engine "$e" && { engine "$e" & jobs="$jobs $!"; }; done
+for e in $engines; do has_engine "$e" && { engine "$e" & jobs="$jobs $!"; }; done
 kills 2> /dev/null & jobs="$jobs $!"
 for j in $jobs; do wait "$j" || fail=1; done
 [ $fail = 0 ] && echo "ALL OK"

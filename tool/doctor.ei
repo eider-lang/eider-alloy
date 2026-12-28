@@ -4,6 +4,7 @@ import std.fs
 import std.strings
 import alloy_tool.build
 import alloy_tool.run
+import alloy_tool.win
 
 pub type Finding = { what: String, ok: bool, needed: bool, detail: String, fix: String }
 
@@ -44,9 +45,39 @@ fn library(cache: String, name: str) -> String {
     String.from("")
 }
 
-fn first_line(text: Option[String]) -> String { strings.lines(text.unwrap_or(String.from("")))[0] }
+fn first_line(text: Option[String]) -> String {
+    let all = strings.lines(text.unwrap_or(String.from("")))
+    if all.len() == 0 { String.from("") } else { all[0] }
+}
+
+/// The version of WebView2 that is installed for all, or for this user, or "".
+fn webview2() -> String uses io, fs, net {
+    for place in List["HKLM\\SOFTWARE\\WOW6432Node", "HKLM\\SOFTWARE", "HKCU\\Software"] {
+        let key = "{place}\\Microsoft\\EdgeUpdate\\Clients\\{{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}}"
+        for line in strings.lines(run.said(List["reg".bytes(), "query".bytes(), key.bytes(), "/v".bytes(), "pv".bytes()]).unwrap_or(String.from(""))) {
+            let words = strings.fields(line)
+            if words.len() == 3 && words[0] == String.from("pv") && words[2] != String.from("0.0.0.0") { return words[2] }
+        }
+    }
+    String.from("")
+}
+
+fn look_on_windows() -> List[Finding] uses io, fs, net {
+    let mut out: List[Finding] = List.new()
+    let eider = run.said(run.words(List["eider", "eiderc", "--version"]))
+    out.push(Finding(String.from("Eider"), eider.is_some(), true, first_line(eider), String.from("see github.com/klxdev/eider-lang")))
+    let clang = run.said(run.words(List["clang", "--version"]))
+    let tools = clang.is_some() && run.has("windres")
+    out.push(Finding(String.from("clang and windres, of LLVM-MinGW"), tools, true, first_line(clang), String.from("winget install MartinStorsjo.LLVM-MinGW.UCRT")))
+    let page = webview2()
+    out.push(Finding(String.from("WebView2"), page.len() > 0, true, page, String.from("winget install Microsoft.EdgeWebView2Runtime")))
+    let node = run.said(run.words(List["node", "--version"]))
+    out.push(Finding(String.from("Node, for pages with a web framework"), node.is_some() && run.has("npm"), false, first_line(node), String.from("winget install OpenJS.NodeJS.LTS")))
+    out
+}
 
 pub fn look() -> List[Finding] uses io, fs, net {
+    if win.on() { return look_on_windows() }
     let system = family(fs.read_text("/etc/os-release".bytes()).unwrap_or(String.from("")))
     let mut out: List[Finding] = List.new()
     let eider = run.said(run.words(List["eider", "eiderc", "--version"]))

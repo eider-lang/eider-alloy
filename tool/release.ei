@@ -1,6 +1,7 @@
 //! `alloy key` and `alloy release`: new versions for `app.updates` (alloy/updater.ei), as files that any web server can give. The key
 //! is an Ed25519 key in PEM, which `openssl` makes and signs with.
 
+import core.sys
 import std.bytes
 import std.encoding
 import std.fs
@@ -10,6 +11,7 @@ import std.utf8
 import alloy_tool.build
 import alloy_tool.patch
 import alloy_tool.run
+import alloy_tool.win
 
 /// For how many versions before there are patches.
 const PATCHES: usize = 5
@@ -42,11 +44,21 @@ pub fn make_key(key: String) -> Result[String, String] uses io, fs, net {
 }
 
 fn hash(file: String) -> Result[String, String] uses io, fs, net {
+    if win.on() { // the second line of three
+        let said = strings.lines(run.said(List["certutil".bytes(), "-hashfile".bytes(), strings.replace(file, "/", "\\").bytes(), "SHA256".bytes()]).unwrap_or(String.from("")))
+        if said.len() > 1 {
+            let sum = strings.trim(strings.replace(said[1], " ", ""))
+            if sum.len() == 64 { return Ok(sum) }
+        }
+        return Err(String.from("certutil failed"))
+    }
     match run.said(List["sha256sum".bytes(), file.bytes()]) {
         Some(line) => Ok(strings.split(line, " ")[0])
         None => Err(String.from("sha256sum failed"))
     }
 }
+
+fn machine() -> String uses io, fs, net { strings.trim(run.said(run.words(List["uname", "-m"])).unwrap_or(String.from("x86_64"))) }
 
 /// `file` and its size and hash, as the list has them.
 fn piece(site: String, name: String) -> Result[String, String] uses io, fs, net {
@@ -65,8 +77,7 @@ pub fn publish(a: build.App, site: String, key: String, channel: String, share: 
         Some(n) => { if n > 100 { return Err(String.from("ALLOY_SHARE is 0 to 100")) } }
         None => { return Err(String.from("ALLOY_SHARE is 0 to 100")) }
     }
-    let machine = strings.trim(run.said(run.words(List["uname", "-m"])).unwrap_or(String.from("x86_64")))
-    let platform = "linux-{machine}"
+    let platform = if win.on() { "windows-{sys.ARCH}" } else { "linux-{machine()}" }
     let version = a.about.version
     let made = fs.mkdir_all(site.bytes())?
     let name = "{a.name}-{version}-{platform}"
@@ -75,8 +86,10 @@ pub fn publish(a: build.App, site: String, key: String, channel: String, share: 
     if !fs.exists("{site}/{name}".bytes()) {
         let built = build.build(a, build.Release)?
         let to = "{site}/{name}"
-        let o = proc.output(if run.has("strip") { List["strip".bytes(), "-o".bytes(), to.bytes(), a.program.bytes()] } else { List["cp".bytes(), a.program.bytes(), to.bytes()] })?
-        if o.code != 0 { return Err(utf8.lossy(o.err)) }
+        if run.has("strip") {
+            let o = proc.output(List["strip".bytes(), "-o".bytes(), to.bytes(), a.program.bytes()])?
+            if o.code != 0 { return Err(utf8.lossy(o.err)) }
+        } else { let wrote = fs.write_mode(to.bytes(), fs.read(a.program.bytes())?, 493)? }
     }
     let mut text = "id {a.about.id}\nplatform {platform}\nversion {version}\nshare {share}\nfile {piece(site, name)?}\n"
     // The versions that are there, the newest first.

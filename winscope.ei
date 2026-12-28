@@ -1,0 +1,275 @@
+//! alloy.winscope: what alloy.scope does on Windows.
+//!
+//! A name is taken apart here, and each part is opened by the kernel in the directory that has been opened before it (NtCreateFile), without
+//! following what is a link: a link, a junction or a mount point is refused wherever it leads. `..` goes back to a directory that is open,
+//! and never above the root. So nothing that somebody puts there in between leads outside.
+//!
+//! Names that Windows itself takes for something else are refused: with one of `\ : * ? " < > |` in them, with a dot or a space at the end, and those of
+//! devices, such as `con` and `nul.txt`.
+
+import std.bytes
+import std.utf8
+import alloy.clib
+import alloy.win32
+
+extern "c" fn NtCreateFile(out: u64, access: u32, what: u64, status: u64, size: u64, attributes: u32, share: u32, how: u32, options: u32, more: u64, length: u32) -> i32
+extern "c" fn NtSetInformationFile(file: u64, status: u64, data: u64, size: u32, what: i32) -> i32
+pub extern "c" fn CreateFileW(path: u64, access: u32, share: u32, security: u64, how: u32, flags: u32, template: u64) -> u64
+extern "c" fn FlushFileBuffers(file: u64) -> i32
+extern "c" fn GetFileInformationByHandleEx(file: u64, what: i32, data: u64, size: u32) -> i32
+pub extern "c" fn ReadFile(file: u64, inout into: List[u8], got: u64, later: u64) -> i32
+extern "c" fn SetFileInformationByHandle(file: u64, what: i32, data: u64, size: u32) -> i32
+extern "c" fn WriteFile(file: u64, data: List[u8], wrote: u64, later: u64) -> i32
+
+const READ: u32 = 0x80100000    // GENERIC_READ and SYNCHRONIZE
+const WRITE: u32 = 0x40110000   // GENERIC_WRITE, DELETE and SYNCHRONIZE
+const REMOVE: u32 = 0x00110080  // DELETE, SYNCHRONIZE and its attributes
+const OPEN: u32 = 1
+const CREATE: u32 = 2
+const FOLDER: u32 = 0x200021    // a directory, one thing at a time, and a link as what it is
+const FILE: u32 = 0x200060
+const EITHER: u32 = 0x200020
+
+pub fn close(file: u64) uses ffi { let done = unsafe { CloseHandle(file) } }
+
+/// Whether Windows has a part of a name for what it is.
+fn good(part: List[u8]) -> bool {
+    if part.len() == 0 || part.len() > 255 { return false }
+    for c in part { if c < 32 || c == 92 || c == 58 || c == 42 || c == 63 || c == 34 || c == 60 || c == 62 || c == 124 || c == 47 { return false } }
+    let last = part[part.len() - 1]
+    if last == 46 || last == 32 { return false }
+    let mut first: List[u8] = List.new()
+    for c in part {
+        if c == 46 { break }
+        first.push(if c >= 65 && c <= 90 { c + 32 } else { c })
+    }
+    while first.len() > 0 && first[first.len() - 1] == 32 { let space = first.pop() }
+    for device in List["con", "prn", "aux", "nul", "conin$", "conout$"] { if first == device.bytes() { return false } }
+    if bytes.starts_with(first, "com".bytes()) || bytes.starts_with(first, "lpt".bytes()) {
+        let end = bytes.slice(first, 3, first.len())
+        if end.len() == 1 && end[0] >= 48 && end[0] <= 57 { return false }
+        for sign in List["¹", "²", "³"] { if end == sign.bytes() { return false } }
+    }
+    true
+}
+
+/// Opens or makes `part` in an open directory: its handle, or 0. What is a link is not given.
+fn at(dir: u64, part: List[u8], access: u32, share: u32, how: u32, options: u32) -> u64 uses ffi {
+    if !good(part) { return 0 }
+    let text = win32.wide(part)
+    let size = unsafe { lstrlenW(text) as u64 * 2 }
+    let name = clib.numbers(List[size + size * 65536, text])
+    let what = clib.numbers(List[48, dir, name, 64, 0, 0])
+    let out = win32.room(24)
+    let status = unsafe { NtCreateFile(out, access, what, out + 8, 0, 128, share, how, options, 0, 0) }
+    let file = if status >= 0 { win32.get(out) } else { 0 }
+    for m in List[text, name, what, out] { win32.free(m) }
+    if file == 0 || how == CREATE || access == REMOVE { return file }
+    // FileAttributeTagInfo: its attributes, of which 1024 is that of a link.
+    let tag = win32.room(8)
+    let known = unsafe { GetFileInformationByHandleEx(file, 9, tag, 8) }
+    let link = known == 0 || win32.get(tag) / 1024 % 2 == 1
+    win32.free(tag)
+    if link {
+        close(file)
+        return 0
+    }
+    file
+}
+
+fn root(path: String) -> u64 uses ffi {
+    let p = win32.path(path)
+    let out = unsafe { CreateFileW(p, READ, 7, 0, 3, 0x02000000, 0) }
+    win32.free(p)
+    if out == 18446744073709551615 { 0 } else { out }
+}
+
+/// Opens the directory that `parts` lead to: its handle, or 0.
+fn walk(from: String, parts: List[List[u8]]) -> u64 uses ffi {
+    let first = root(from)
+    if first == 0 { return 0 }
+    let mut open = List[first] // the way to where we are
+    let mut fine = true
+    for part in parts {
+        if part.len() == 0 || part == ".".bytes() { continue }
+        if part == "..".bytes() {
+            if open.len() == 1 {
+                fine = false
+                break
+            }
+            close(open.remove(open.len() - 1))
+            continue
+        }
+        let next = at(open[open.len() - 1], part, READ, 7, OPEN, FOLDER)
+        if next == 0 {
+            fine = false
+            break
+        }
+        open.push(next)
+    }
+    let out = if fine { open.remove(open.len() - 1) } else { 0 }
+    for h in open { close(h) }
+    out
+}
+
+/// The parts of a name, or None for a whole path.
+fn parts(name: String) -> Option[List[List[u8]]] {
+    let n = name.bytes()
+    if n.len() > 0 && n[0] == 47 { None } else { Some(bytes.split(n, 47)) }
+}
+
+pub fn open_dir(from: String, name: String) -> u64 uses ffi {
+    match parts(name) {
+        Some(p) => walk(from, p)
+        None => 0
+    }
+}
+
+/// The directory that `name` is in, and its last part.
+fn above(from: String, name: String) -> (u64, List[u8]) uses ffi {
+    match parts(name) {
+        Some(p) => {
+            let last = p[p.len() - 1]
+            if !good(last) { return (0, last) }
+            let mut before: List[List[u8]] = List.new()
+            for i in 0..p.len() - 1 { before.push(p[i]) }
+            (walk(from, before), last)
+        }
+        None => (0, List.new())
+    }
+}
+
+/// Opens a file for reading. `held`: nobody can remove it or put another in its place as long as it is open.
+pub fn open(from: String, name: String, held: bool) -> u64 uses ffi {
+    let (dir, last) = above(from, name)
+    if dir == 0 { return 0 }
+    let file = at(dir, last, READ, if held { 3 } else { 7 }, OPEN, FILE)
+    close(dir)
+    file
+}
+
+pub fn read(from: String, name: String) -> Result[List[u8], String] uses ffi {
+    let file = open(from, name, false)
+    if file == 0 { return Err("cannot open {name}") }
+    let mut out: List[u8] = List.new()
+    let mut some: List[u8] = List.new()
+    for i in 0..65536 { some.push(0) }
+    let got = win32.room(8)
+    let mut ok = true
+    while true {
+        win32.put(got, 0)
+        ok = unsafe { ReadFile(file, inout some, got, 0) != 0 }
+        let n = win32.get_int(got)
+        if !ok || n <= 0 { break }
+        out.extend(if n == 65536 { some } else { bytes.slice(some, 0, n as usize) })
+    }
+    win32.free(got)
+    close(file)
+    if ok { Ok(out) } else { Err("cannot read {name}") }
+}
+
+/// Gives an open file another name in the same directory, in place of what has it.
+fn renamed(file: u64, dir: u64, to: List[u8]) -> bool uses ffi {
+    let text = win32.wide(to)
+    let size = unsafe { lstrlenW(text) as usize * 2 }
+    let info = win32.room(24 + size)
+    win32.put(info + 8, dir)
+    win32.put_int(info + 16, size as i32)
+    let same = unsafe { memcpy(info + 20, clib.copied(text, size)) }
+    let status = win32.room(16)
+    let pause: Chan[bool] = Chan.new()
+    let mut done = false
+    for i in 0..40 {
+        // Also when others have the old one open (FileRenameInformationEx); older file systems have only the plain way.
+        win32.put_int(info, 3)
+        done = unsafe { NtSetInformationFile(file, status, info, (20 + size) as u32, 65) >= 0 }
+        if !done {
+            win32.put_int(info, 1)
+            done = unsafe { NtSetInformationFile(file, status, info, (20 + size) as u32, 10) >= 0 }
+        }
+        if done { break }
+        let nothing = pause.recv_timeout(25) // somebody may only just be reading the old one
+    }
+    for m in List[text, info, status] { win32.free(m) }
+    done
+}
+
+fn removed(file: u64) -> bool uses ffi {
+    let how = win32.room(8)
+    win32.put_int(how, 19) // at once, and also when it is only to be read
+    let mut ok = unsafe { SetFileInformationByHandle(file, 21, how, 4) }
+    if ok == 0 {
+        win32.put_int(how, 1)
+        ok = unsafe { SetFileInformationByHandle(file, 4, how, 1) }
+    }
+    win32.free(how)
+    ok != 0
+}
+
+pub fn write(from: String, name: String, data: List[u8]) -> bool uses ffi {
+    let (dir, last) = above(from, name)
+    if dir == 0 { return false }
+    let mut fresh = ".alloy-".bytes()
+    for b in clib.random(8) { fresh.push(97 + b % 26) }
+    let file = at(dir, fresh, WRITE, 0, CREATE, FILE)
+    let mut ok = file != 0
+    let wrote = win32.room(8)
+    let mut start: usize = 0
+    while ok && start < data.len() {
+        let end = if data.len() - start > 1048576 { start + 1048576 } else { data.len() }
+        ok = unsafe { WriteFile(file, bytes.slice(data, start, end), wrote, 0) != 0 }
+        let n = win32.get_int(wrote)
+        if n <= 0 { ok = false } else { start = start + n as usize }
+    }
+    win32.free(wrote)
+    if file != 0 {
+        if ok { ok = unsafe { FlushFileBuffers(file) != 0 } }
+        if ok { ok = renamed(file, dir, last) }
+        if !ok { let gone = removed(file) }
+        close(file)
+    }
+    close(dir)
+    ok
+}
+
+/// A file, a link, or an empty directory.
+pub fn remove(from: String, name: String) -> bool uses ffi {
+    let (dir, last) = above(from, name)
+    if dir == 0 { return false }
+    let file = at(dir, last, REMOVE, 7, OPEN, EITHER)
+    let ok = file != 0 && removed(file)
+    if file != 0 { close(file) }
+    close(dir)
+    ok
+}
+
+pub fn make_dir(from: String, name: String) -> bool uses ffi {
+    let (dir, last) = above(from, name)
+    if dir == 0 { return false }
+    let made = at(dir, last, READ, 7, CREATE, FOLDER)
+    if made != 0 { close(made) }
+    close(dir)
+    made != 0
+}
+
+pub fn list(from: String, name: String) -> Option[List[String]] uses ffi {
+    let dir = open_dir(from, name)
+    if dir == 0 { return None }
+    let mut out: List[String] = List.new()
+    let some = win32.room(65536)
+    while true {
+        let more = unsafe { GetFileInformationByHandleEx(dir, 10, some, 65536) } // FILE_ID_BOTH_DIR_INFO, one after the other
+        if more == 0 { break }
+        let mut one = some
+        while true {
+            let n = utf8.lossy(win32.narrow(one + 104, win32.get_int(one + 60) / 2))
+            if n != String.from(".") && n != String.from("..") { out.push(n) }
+            let next = win32.get_int(one)
+            if next <= 0 { break }
+            one = one + next as u64
+        }
+    }
+    win32.free(some)
+    close(dir)
+    Some(out)
+}

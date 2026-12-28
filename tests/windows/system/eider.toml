@@ -1,0 +1,11 @@
+[package]
+name = "system"
+version = "0.1.0"
+eider = "0.10"
+
+[ffi]
+symbols = ["RegCloseKey", "RegCreateKeyExW", "RegOverridePredefKey"]
+
+[deps.alloy]
+path = "../../.."
+uses = ["ffi", "threads"]

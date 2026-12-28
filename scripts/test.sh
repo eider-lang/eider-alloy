@@ -17,14 +17,29 @@ fi
 . "$here/scripts/env.sh"
 cd "$here" || exit 1
 fail=0
-for f in tests/*.ei examples/*/tests/*.ei; do
+windows=
+if command -v cygpath > /dev/null; then
+  # Nothing of the other systems is there to link with, and nothing calls it.
+  windows=tests/windows/*.ei
+  mkdir -p target/t && ${CC:-clang} -O1 -c tests/windows/glib.c -o target/t/glib.o || exit 1
+  stand="$(cygpath -m "$here")/target/t/glib.o -Wno-unused-command-line-argument -Wl,-Xlink=-force:unresolved -lbcrypt -lntdll"
+fi
+for f in tests/*.ei $windows examples/*/tests/*.ei; do
   [ -f "$f" ] && [ -f "${f%.ei}.out" ] || continue
   flags=
   # an app finds GLib when it runs; a test that calls it is linked with it. What macOS has instead stays open: nothing calls it here.
-  if grep -q "^// links GLib" "$f"; then flags="-Wl,--unresolved-symbols=ignore-all,--no-as-needed -l:libglib-2.0.so.0 -l:libgobject-2.0.so.0"; fi
-  if grep -q "^// links gcrypt" "$f"; then flags="$flags -l:libgcrypt.so.20"; fi
+  out=${f%.ei}.out
+  if [ -n "$windows" ]; then
+    ! grep -q "^// links GLib" "$f" || flags=$stand
+    # Links need a right there that not everybody has (Settings, System, For developers).
+    if grep -q "fs.symlink" "$f" && ! (MSYS=winsymlinks:nativestrict ln -s nothing "target/t/link.$$") 2> /dev/null; then out=${f%.ei}.nolinks.out; echo "note: $f without links, which this user may not make"; fi
+    # with them, a link is refused also where it leads to a file inside (winscope.ei)
+    [ "$out" != "${f%.ei}.out" ] || [ ! -f "${f%.ei}.windows.out" ] || out=${f%.ei}.windows.out
+    rm -f "target/t/link.$$"
+  elif grep -q "^// links GLib" "$f"; then flags="-Wl,--unresolved-symbols=ignore-all,--no-as-needed -l:libglib-2.0.so.0 -l:libgobject-2.0.so.0"; fi
+  if [ -z "$windows" ] && grep -q "^// links gcrypt" "$f"; then flags="$flags -l:libgcrypt.so.20"; fi
   got=$(EIDER_CFLAGS=$flags; export EIDER_CFLAGS; ei run "$f" 2>&1 < /dev/null)
-  if [ "$got" = "$(cat "${f%.ei}.out")" ]; then echo "ok   $f"; else echo "FAIL $f"; echo "$got" | diff "${f%.ei}.out" - | head -10; fail=1; fi
+  if [ "$got" = "$(cat "$out")" ]; then echo "ok   $f"; else echo "FAIL $f"; echo "$got" | diff "$out" - | head -10; fail=1; fi
 done
 if [ -n "$TSAN" ]; then
   CC=${CC:-clang}

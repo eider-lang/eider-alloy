@@ -10,7 +10,8 @@ sh "$here/scripts/alloy.sh" build "$here/tests/smoke" || exit $?
 smoke=$here/target/smoke
 export ALLOY_DEV_URL=http://127.0.0.1:9/ # a release build must not follow it
 jobs=
-for e in webkitgtk-6.0 webkit2gtk-4.1; do
+[ -z "$exe" ] || export ALLOY_WM=user # the program that makes the desktop is the user too
+for e in $engines; do
   has_engine "$e" || { echo "skip $e: not installed"; continue; }
   if [ -n "$jobs" ]; then
     mkdir "$T/broken"

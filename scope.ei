@@ -7,7 +7,7 @@
 //!
 //! Whatever the name says, nothing outside is reached: not by `..`, not by a whole path, not by a link, and not by a link
 //! that somebody puts there in between, because the kernel checks while it opens (Linux 5.6, openat2; on macOS 11 O_NOFOLLOW_ANY,
-//! with which it follows no link at all, not even to a place inside). An app that has no
+//! with which it follows no link at all, not even to a place inside; on Windows no link either, see alloy.winscope). An app that has no
 //! `fs` in its functions can only use files this way, and the compiler holds it to that.
 
 import core.sys
@@ -16,6 +16,7 @@ import std.utf8
 import alloy.assets
 import alloy.clib
 import alloy.host
+import alloy.winscope
 
 extern "c" fn syscall(number: i64, dir: i64, name: u64, how: u64, size: usize) -> i64
 extern "c" fn open(path: u64, flags: i32, mode: i32) -> i32
@@ -52,11 +53,12 @@ pub fn of_file(path: String) -> (Scope, String) {
     let b = path.bytes()
     let mut cut: usize = 0
     for i in 0..b.len() { if b[i] == 47 { cut = i } }
+    if sys.OS == "windows" && cut == 2 && b[1] == 58 { return (Scope(utf8.lossy(bytes.slice(b, 0, 3))), utf8.lossy(bytes.slice(b, 3, b.len()))) } // C:/
     let above = if cut == 0 { String.from("/") } else { utf8.lossy(bytes.slice(b, 0, cut)) }
     (Scope(above), utf8.lossy(bytes.slice(b, cut + 1, b.len())))
 }
 
-pub fn close_it(file: i32) uses ffi { let done = unsafe { close(file) } }
+pub fn close_it(file: i32) uses ffi { comptime if sys.OS == "windows" { winscope.close(file as u64) } else { let done = unsafe { close(file) } } }
 
 fn cloexec() -> i32 { comptime if sys.OS == "macos" { 16777216 } else { CLOEXEC } }
 
@@ -145,6 +147,7 @@ impl Scope {
     }
 
     fn read(self, name: String) -> Result[List[u8], String] uses ffi {
+        comptime if sys.OS == "windows" { return winscope.read(self.root, name) }
         let file = self.open(name, 0)?
         let mut out: List[u8] = List.new()
         let mut some: List[u8] = List.new()
@@ -164,6 +167,7 @@ impl Scope {
 
     /// Writes a file, whose directory is there. It has what it had or all of `data`, never a part.
     fn write(self, name: String, data: List[u8]) -> Result[(), String] uses ffi {
+        comptime if sys.OS == "windows" { return if winscope.write(self.root, name, data) { Ok(()) } else { Err("cannot write {name}") } }
         let failed: Result[(), String] = Err("cannot write {name}")
         let (dir, last) = self.parent(name)?
         let mut fresh = ".alloy-".bytes()
@@ -192,6 +196,7 @@ impl Scope {
 
     /// Removes a file, or an empty directory. A link goes, not what it leads to.
     fn remove(self, name: String) -> Result[(), String] uses ffi {
+        comptime if sys.OS == "windows" { return if winscope.remove(self.root, name) { Ok(()) } else { Err("cannot remove {name}") } }
         let (dir, last) = self.parent(name)?
         let at = unsafe { g_strndup(last) }
         let mut ok = unsafe { unlinkat(dir, at, 0) == 0 }
@@ -203,6 +208,7 @@ impl Scope {
 
     /// Makes a directory in one that is there.
     fn make_dir(self, name: String) -> Result[(), String] uses ffi {
+        comptime if sys.OS == "windows" { return if winscope.make_dir(self.root, name) { Ok(()) } else { Err("cannot make {name}") } }
         let (dir, last) = self.parent(name)?
         let at = unsafe { g_strndup(last) }
         let ok = unsafe { mkdirat(dir, at, 448) == 0 }
@@ -213,6 +219,12 @@ impl Scope {
 
     /// The names in a directory, in no order. "" is the root.
     fn list(self, name: String) -> Result[List[String], String] uses ffi {
+        comptime if sys.OS == "windows" {
+            return match winscope.list(self.root, name) {
+                Some(all) => Ok(all)
+                None => Err("cannot list {name}")
+            }
+        }
         let dir = self.open(name, FOLDER)?
         comptime if sys.OS == "macos" { return listed(dir) }
         let at = unsafe { g_strndup("/proc/self/fd/{dir}".bytes()) }
@@ -232,6 +244,10 @@ impl Scope {
 
     /// The file as an answer of `App.provide`, or None.
     fn give(self, name: String) -> Option[assets.Answer] uses ffi {
+        comptime if sys.OS == "windows" {
+            let file = winscope.open(self.root, name, true)
+            return if file == 0 { None } else { Some(assets.Held(file as i32, name)) } // a handle has 32 bits that count
+        }
         match self.open(name, 0) {
             Ok(file) => Some(assets.Held(file, name))
             Err(why) => None

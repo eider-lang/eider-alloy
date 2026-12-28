@@ -9,6 +9,9 @@ unset ALLOY_OUT
 fail=0
 alloy() { sh "$here/scripts/alloy.sh" "$@"; }
 mkdir "$T/site" "$T/app"
+if [ -n "$exe" ]; then
+  "$here/target/serve" "$T/site" > "$T/port" 2>> "$T/log" & server=$!
+else
 python3 - "$T/site" > "$T/port" 2>> "$T/log" <<'X' & server=$!
 import functools, http.server, sys
 h = functools.partial(http.server.SimpleHTTPRequestHandler, directory=sys.argv[1])
@@ -16,9 +19,10 @@ s = http.server.ThreadingHTTPServer(("127.0.0.1", 0), h)
 print(s.server_address[1], flush=True)
 s.serve_forever()
 X
+fi
 for i in $(seq 50); do [ -s "$T/port" ] && break; sleep 0.1; done
 one=$(alloy key "$T/one.pem") && two=$(alloy key "$T/two.pem") && other=$(alloy key "$T/other.pem") || { echo "FAIL alloy key"; exit 1; }
-[ "$(stat -c %a "$T/one.pem")" = 600 ] || { echo "FAIL others can read the key"; fail=1; }
+[ -n "$exe" ] || [ "$(stat -c %a "$T/one.pem")" = 600 ] || { echo "FAIL others can read the key"; fail=1; }
 # release <version> <key> <broken>: into the site
 release() {
   mkdir -p "$T/$1/updates" && cp -r "$here/tests/updates/." "$T/$1/updates/"
@@ -26,27 +30,28 @@ release() {
   sed -i "s|PORT|$(cat "$T/port")|; s|KEY1|$one|; s|KEY2|$two|; s/BROKEN: bool = false/BROKEN: bool = $3/" "$T/$1/updates/main.ei"
   ALLOY_KEY=$T/$2.pem alloy release "${4:-$T/site}" "$T/$1/updates" > "$T/release.log" 2>&1 || { cat "$T/release.log"; echo "FAIL alloy release $1"; exit 1; }
 }
-list=$T/site/stable-linux-$(uname -m).txt
-machine=linux-$(uname -m)
+if [ -n "$exe" ]; then machine=windows-x86_64; else machine=linux-$(uname -m); fi
+[ "$PROCESSOR_ARCHITECTURE" != ARM64 ] || machine=windows-aarch64
+list=$T/site/stable-$machine.txt
 engine=
-for e in webkitgtk-6.0 webkit2gtk-4.1; do [ -n "$engine" ] || ! has_engine "$e" || engine=$e; done
+for e in $engines; do [ -n "$engine" ] || ! has_engine "$e" || engine=$e; done
 # start <what> <the lines it has to print>: the installed program
 n=0
 start() {
   what=$1; shift; n=$((n + 1))
   in_window "run$n" "$T/app/updates" "$engine" "$engine"
-  got=$(grep -E '^(runs|installed|not installed|refused|newest)' "$T/run$n/out")
+  got=$(grep -E '^(runs|installed|not installed|refused|newest)' "$T/run$n/out" | tr -d '\r')
   if [ "$got" = "$([ $# = 0 ] || printf '%s\n' "$@")" ]; then echo "ok   $what"; else echo "FAIL $what: $got"; tail -5 "$T/run$n/err"; fail=1; fi
 }
 is() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: $2"; fail=1; fi; }
 
 release 1.0.0 one false
-cp "$T/site/updates-1.0.0-$machine" "$T/app/updates"
+cp "$T/site/updates-1.0.0-$machine" "$T/app/updates$exe"
 release 1.1.0 one false
 : > "$T/log"
 start "a new version" "runs 1.0.0" "installed 1.1.0" "runs 1.1.0" newest
-is "as a patch" "$(grep -o 'GET /updates[^ ]*' "$T/log")" "GET /updates-1.0.0-1.1.0-$machine.patch"
-is "and nothing is left of it" "$(ls "$T/app")" updates
+is "as a patch" "$(grep -a -o 'GET /updates[^ ]*' "$T/log")" "GET /updates-1.0.0-1.1.0-$machine.patch"
+is "and nothing is left of it" "$(ls "$T/app")" "updates$exe"
 cp "$list" "$T/list-1.1.0"
 
 sed 's/^version .*/version 9.0.0/' "$T/list-1.1.0" > "$list"
@@ -70,7 +75,7 @@ p=$T/site/updates-1.1.0-1.2.0-$machine.patch
 printf 'XXXX' | dd of="$p" bs=1 seek=30 conv=notrunc 2> /dev/null
 : > "$T/log"
 start "a damaged patch, and another key" "runs 1.1.0" "installed 1.2.0" "runs 1.2.0" newest
-is "the whole file then" "$(grep -o 'GET /updates[^ ]*' "$T/log" | tail -1)" "GET /updates-1.2.0-$machine"
+is "the whole file then" "$(grep -a -o 'GET /updates[^ ]*' "$T/log" | tail -1)" "GET /updates-1.2.0-$machine"
 
 release 1.3.0 one true
 start "a version that crashes" "runs 1.2.0" "installed 1.3.0"
@@ -83,9 +88,9 @@ printf 'no program' > "$T/bad"
 printf 'XXXX' | dd of="$T/site/updates-1.5.1-$machine" bs=1 seek=5000 conv=notrunc 2> /dev/null; rm "$T"/site/*-1.5.1-*.patch
 start "the next one is tried, but is damaged" "runs 1.2.0" "not installed: updates-1.5.1-$machine is damaged"
 if [ "$(id -u)" != 0 ]; then
-  chmod a-w "$T/app"
+  if [ -n "$exe" ]; then MSYS2_ARG_CONV_EXCL="*" icacls "$T/app" /deny "$USERNAME:(WD,AD)" > /dev/null; else chmod a-w "$T/app"; fi
   got=$(in_window last "$T/app/updates" "$engine" "$engine"; grep "^not installed" "$T/last/out")
-  chmod u+w "$T/app"
+  if [ -n "$exe" ]; then MSYS2_ARG_CONV_EXCL="*" icacls "$T/app" /remove:d "$USERNAME" > /dev/null; else chmod u+w "$T/app"; fi
   case $got in *"is not the user's to change"*) echo "ok   not where the user may not write" ;; *) echo "FAIL a directory that is not the user's: $got"; fail=1 ;; esac
 fi
 [ $fail = 0 ] && echo "ALL OK"

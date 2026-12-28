@@ -14,6 +14,8 @@ import alloy.host
 import alloy.patch
 import alloy.scope
 import alloy.update
+import alloy.win32
+import alloy.winscope
 
 // libsoup comes with WebKitGTK.
 extern "c" fn soup_session_new() -> u64
@@ -25,6 +27,19 @@ extern "c" fn chmod(path: u64, mode: i32) -> i32
 extern "c" fn link(from: u64, to: u64) -> i32
 extern "c" fn rename(from: u64, to: u64) -> i32
 extern "c" fn access(path: u64, how: i32) -> i32
+// Windows
+extern "c" fn CreatePipe(from: u64, to: u64, security: u64, size: u32) -> i32
+extern "c" fn SetErrorMode(mode: u32) -> u32
+extern "c" fn SetHandleInformation(handle: u64, which: u32, to: u32) -> i32
+extern "c" fn WinHttpCloseHandle(handle: u64) -> i32
+extern "c" fn WinHttpConnect(session: u64, host: u64, port: u32, none: u32) -> u64
+extern "c" fn WinHttpCrackUrl(url: u64, size: u32, how: u32, out: u64) -> i32
+extern "c" fn WinHttpOpen(agent: u64, how: u32, proxy: u64, without: u64, flags: u32) -> u64
+extern "c" fn WinHttpOpenRequest(connection: u64, method: u64, path: u64, version: u64, from: u64, kinds: u64, flags: u32) -> u64
+extern "c" fn WinHttpQueryHeaders(request: u64, what: u32, name: u64, out: u64, size: u64, index: u64) -> i32
+extern "c" fn WinHttpReadData(request: u64, into: u64, most: u32, count: u64) -> i32
+extern "c" fn WinHttpReceiveResponse(request: u64, none: u64) -> i32
+extern "c" fn WinHttpSendRequest(request: u64, headers: u64, size: u32, body: u64, length: u32, total: u32, mark: u64) -> i32
 
 const STARTS: u64 = 3
 /// A list of updates is small, whatever a server says.
@@ -42,6 +57,7 @@ fn dir_of(path: String) -> String { utf8.lossy(bytes.slice(path.bytes(), 0, byte
 fn name_of(path: String) -> String { utf8.lossy(bytes.slice(path.bytes(), bytes.rfind_byte(path.bytes(), 47).unwrap_or(0) + 1, path.len())) }
 
 fn moved(from: String, to: String) -> bool uses ffi {
+    comptime if sys.OS == "windows" { return host.moved(from, to) }
     let a = unsafe { g_strndup(from.bytes()) }
     let b = unsafe { g_strndup(to.bytes()) }
     let ok = unsafe { rename(a, b) == 0 }
@@ -50,11 +66,7 @@ fn moved(from: String, to: String) -> bool uses ffi {
     ok
 }
 
-fn gone(path: String) uses ffi {
-    let at = unsafe { g_strndup(path.bytes()) }
-    let done = unsafe { unlink(at) }
-    unsafe { g_free(at) }
-}
+fn gone(path: String) uses ffi { host.remove(path) }
 
 /// Beside the program: `trying`, the starts and the version; or `bad` and the version.
 fn state(program: String) -> List[String] uses ffi { strings.fields(utf8.lossy(host.file(with(program, ".update")))) }
@@ -64,13 +76,23 @@ fn note(program: String, line: String) -> Result[(), String] uses ffi { scope.di
 /// At every start, before the app's own code. True: the version before is in place again, and has to be started.
 pub fn at_start(program: String) -> bool uses ffi {
     let s = state(program)
+    comptime if sys.OS == "windows" {
+        // What could not be removed while it ran.
+        gone(with(program, ".gone"))
+        if s.len() == 0 { gone(with(program, ".old")) }
+    }
     if s.len() != 3 || s[0] != String.from("trying") { return false }
     let n = bytes.parse_u64(s[1].bytes()).unwrap_or(0)
     if n < STARTS {
         let noted = note(program, "trying {n + 1} {s[2]}")
         return false
     }
-    if !moved(with(program, ".old"), program) { return false }
+    // On Windows a program that runs, as this one does, can have another name, but nothing can take its place.
+    comptime if sys.OS == "windows" { if !host.is_there(with(program, ".old")) || !moved(program, with(program, ".gone")) { return false } }
+    if !moved(with(program, ".old"), program) {
+        comptime if sys.OS == "windows" { let back = moved(with(program, ".gone"), program) }
+        return false
+    }
     let noted = note(program, "bad {s[2]}")
     clib.say("alloy: version {s[2]} did not come up in {STARTS} starts: the one before is back".bytes())
     true
@@ -88,7 +110,7 @@ pub fn up(program: String) uses ffi {
 fn fetch(url: String, most: u64) -> Result[List[u8], String] uses ffi {
     comptime if sys.OS == "macos" {
         Err(String.from("there are no updates on macOS yet"))
-    } else {
+    } else { comptime if sys.OS == "windows" { asked(url, most) } else {
         let at = unsafe { g_strndup(url.bytes()) }
         let message = unsafe { soup_message_new("GET", at) }
         unsafe { g_free(at) }
@@ -114,11 +136,96 @@ fn fetch(url: String, most: u64) -> Result[List[u8], String] uses ffi {
         unsafe { g_object_unref(message) }
         unsafe { g_object_unref(session) }
         if why.len() > 0 { Err(why) } else { Ok(out) }
-    }
+    } }
 }
+
+/// The same with WinHTTP, which takes the system's proxy and its certificates.
+fn asked(url: String, most: u64) -> Result[List[u8], String] uses ffi {
+    comptime if sys.OS == "windows" {
+        let at = win32.wide(url.bytes())
+        let parts = win32.room(104) // URL_COMPONENTS: its size, and -1 for each length that it is to find
+        win32.put(parts, 104)
+        for n in List[16 as u64, 32, 80] { win32.put_int(parts + n, -1) }
+        let mut why = String.from("")
+        let mut out: List[u8] = List.new()
+        let agent = win32.wide("Alloy".bytes())
+        let session = unsafe { WinHttpOpen(agent, 4, 0, 0, 0) }
+        let mut connection: u64 = 0
+        let mut request: u64 = 0
+        if unsafe_cracked(at, parts) {
+            let host = win32.wide(win32.narrow(win32.get(parts + 24), win32.get_int(parts + 32)))
+            let get = win32.wide("GET".bytes())
+            let secure: u32 = if win32.get_int(parts + 20) == 2 { 8388608 } else { 0 }
+            connection = unsafe { WinHttpConnect(session, host, (win32.get_int(parts + 36) % 65536) as u32, 0) }
+            request = unsafe { WinHttpOpenRequest(connection, get, win32.get(parts + 72), 0, 0, 0, secure) }
+            win32.free(host)
+            win32.free(get)
+            if !unsafe_answered(request) { why = "{url} cannot be reached" } else {
+                let word = win32.room(16)
+                win32.put_int(word + 8, 4)
+                let told = unsafe { WinHttpQueryHeaders(request, 536870931, 0, word, word + 8, 0) } // the status, as a number
+                let status = win32.get_int(word)
+                if told == 0 || status != 200 { why = "{url} answers {status}" }
+                let some = win32.room(65536)
+                while why.len() == 0 {
+                    if !unsafe_more(request, some, word) {
+                        why = "{url} broke off"
+                        break
+                    }
+                    let n = win32.get_int(word)
+                    if n == 0 { break }
+                    out.extend(clib.copied(some, n as usize))
+                    if out.len() as u64 > most { why = "{url} is larger than it should be" }
+                }
+                win32.free(some)
+                win32.free(word)
+            }
+        } else { why = "{url} is no address" }
+        for h in List[request, connection, session] { if h != 0 { let closed = unsafe { WinHttpCloseHandle(h) } } }
+        for m in List[at, parts, agent] { win32.free(m) }
+        if why.len() > 0 { Err(why) } else { Ok(out) }
+    } else { Err(String.from("")) }
+}
+
+fn unsafe_cracked(url: u64, parts: u64) -> bool uses ffi { unsafe { WinHttpCrackUrl(url, 0, 0, parts) != 0 } }
+fn unsafe_answered(request: u64) -> bool uses ffi {
+    let sent = unsafe { WinHttpSendRequest(request, 0, 0, 0, 0, 0, 0) }
+    if sent == 0 { return false }
+    unsafe { WinHttpReceiveResponse(request, 0) != 0 }
+}
+fn unsafe_more(request: u64, into: u64, count: u64) -> bool uses ffi { unsafe { WinHttpReadData(request, into, 65536, count) != 0 } }
+
+/// What a program prints, when it has ended.
+fn printed(program: String, word: str) -> List[u8] uses ffi {
+    comptime if sys.OS == "windows" {
+        let ends = win32.room(24)
+        let made = unsafe { CreatePipe(ends, ends + 8, 0, 0) }
+        let (from, to) = (win32.get(ends), win32.get(ends + 8))
+        let given = unsafe { SetHandleInformation(to, 1, 1) } // the program gets this end
+        let before = unsafe { SetErrorMode(1) } // no message on the screen when it lacks a library
+        let process = host.start_into(program, List[String.from(word)], to)
+        let after = unsafe { SetErrorMode(before) }
+        let closed = unsafe { CloseHandle(to) }
+        let mut some: List[u8] = List.new()
+        for i in 0..4096 { some.push(0) }
+        let mut out: List[u8] = List.new()
+        while process != 0 && out.len() < 65536 {
+            let ok = unsafe { ReadFile(from, inout some, ends, 0) }
+            if ok == 0 { break } // it has ended
+            out.extend(bytes.slice(some, 0, win32.get_int(ends) as usize))
+        }
+        for h in List[from, process] { if h != 0 { let c = unsafe { CloseHandle(h) } } }
+        win32.free(ends)
+        out
+    } else { List.new() }
+}
+
+/// The kind of system and machine that programs are for.
+fn kind() -> String uses ffi { comptime if sys.OS == "windows" { "windows-{sys.ARCH}" } else { "linux-{machine()}" } }
 
 /// Whether the program loads on this system and is this version. It answers before any code of the app runs (alloy.start).
 fn answers(program: String, version: String) -> bool uses ffi {
+    comptime if sys.OS == "windows" { return strings.trim(utf8.lossy(printed(program, PROBE))) == "alloy-probe {version}" }
     let argv = unsafe { g_malloc0(24) }
     let first = unsafe { g_strndup(program.bytes()) }
     let second = unsafe { g_strndup(PROBE.bytes()) }
@@ -146,6 +253,14 @@ impl Updates {
 
     /// None: the system's package manager installs new versions of this app, or it is where the user may not write.
     fn may(self) -> bool uses ffi {
+        comptime if sys.OS == "windows" {
+            let at = win32.path(with(self.program, ".may"))
+            let h = unsafe { CreateFileW(at, 1073741824, 0, 0, 2, 67108864, 0) } // to write, and gone when it is closed
+            win32.free(at)
+            if h == 18446744073709551615 { return false }
+            let closed = unsafe { CloseHandle(h) }
+            return true
+        }
         for place in List["/usr/", "/opt/", "/app/", "/nix/", "/gnu/", "/snap/"] { if bytes.starts_with(self.program.bytes(), place.bytes()) { return false } }
         let at = unsafe { g_strndup(dir_of(self.program).bytes()) }
         let ok = unsafe { access(at, 2) == 0 }
@@ -155,7 +270,7 @@ impl Updates {
 
     /// Asks the server. None: this is the newest version that this machine is offered.
     fn check(self) -> Result[Option[Update], String] uses ffi {
-        let platform = "linux-{machine()}"
+        let platform = kind()
         let o = update.verified(fetch("{self.url}{self.channel}-{platform}.txt", LIST)?, self.keys, self.id, platform)?
         let s = state(self.program)
         if s.len() > 1 && s[s.len() - 1] == o.version { return Ok(None) } // taken back, or waiting for its first start
@@ -165,7 +280,7 @@ impl Updates {
 
     /// Whether this machine is among the first `share` of a hundred. It is so for the whole time of a version, and another for the next one.
     fn chosen(self, o: update.Offer) -> bool uses ffi {
-        let mut text = host.file(String.from("/etc/machine-id"))
+        let mut text = comptime if sys.OS == "windows" { win32.registry(win32.MACHINE, "SOFTWARE\\Microsoft\\Cryptography", "MachineGuid") } else { host.file(String.from("/etc/machine-id")) }
         text.extend("{o.id} {o.version}".bytes())
         let h = update.hash(text).bytes()
         let mut n: u64 = 0
@@ -197,6 +312,7 @@ impl Updates {
             }
         }
         if new.len() == 0 { new = self.get(whole)? }
+        comptime if sys.OS == "windows" { return self.replaced(u.version, new) }
         let next = with(self.program, ".new")
         beside.write("{name}.new", new)?
         let at = unsafe { g_strndup(next.bytes()) }
@@ -208,6 +324,24 @@ impl Updates {
             if unsafe_link(now, old) != 0 { why = String.from("cannot keep the version before") } else if note(self.program, "trying 0 {u.version}").is_err() { why = String.from("cannot write beside the program") } else if !moved(next, self.program) { why = "cannot replace {self.program}" }
         }
         for p in List[at, now, old] { unsafe { g_free(p) } }
+        if why.len() == 0 { return Ok(()) }
+        gone(next)
+        Err(why)
+    }
+
+    /// The last of `install` on Windows, where the program that runs has to go away first. The name has to end with .exe to be one.
+    fn replaced(self, version: String, new: List[u8]) -> Result[(), String] uses ffi {
+        let next = with(self.program, ".new.exe")
+        scope.dir(dir_of(self.program)).write("{name_of(self.program)}.new.exe", new)?
+        let old = with(self.program, ".old")
+        let mut why = String.from("")
+        if !answers(next, version) { why = "version {version} does not run on this system" } else {
+            gone(old)
+            if note(self.program, "trying 0 {version}").is_err() { why = String.from("cannot write beside the program") } else if !moved(self.program, old) { why = String.from("cannot keep the version before") } else if !moved(next, self.program) {
+                let back = moved(old, self.program)
+                why = "cannot replace {self.program}"
+            }
+        }
         if why.len() == 0 { return Ok(()) }
         gone(next)
         Err(why)

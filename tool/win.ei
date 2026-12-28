@@ -1,0 +1,146 @@
+//! What `alloy build` does on Windows, and what is another there for the rest of the tool.
+//!
+//! As on macOS (build.ei), the linker takes no name on trust, so the program has the names of the Linux and Mac engines in it; to call one would
+//! end it, and nothing does. A callback is found by its name (alloy/clib.ei), so the program exports those of the engine, and memory for what
+//! the process knows about itself, because Eider has no globals.
+
+import core.sys
+import std.bytes
+import std.env
+import std.fs
+import std.strings
+import std.utf8
+
+pub fn on() -> bool { sys.OS == "windows" }
+
+/// A program's file: with .exe on Windows.
+pub fn program(path: String) -> String { if on() { "{path}.exe" } else { path } }
+
+/// A command line for the system's shell, which on Windows needs no `sh`.
+pub fn shell(command: String) -> List[List[u8]] { if on() { List["cmd".bytes(), "/d".bytes(), "/c".bytes(), command.bytes()] } else { List["sh".bytes(), "-c".bytes(), command.bytes()] } }
+
+/// The names in one of the assembler's files, all at one place, which ends the program.
+fn stand_in(names: List[String]) -> String {
+    let arm = sys.ARCH == "aarch64"
+    let mut text = String.from(".text\n.p2align 4\n.globl g_free\ng_free:\n")
+    text.push_str(if arm { "b free\n" } else { "jmp free\n" })
+    // g_malloc0(size) is calloc(size, 1); g_strndup(from, size) copies size bytes and has a zero after them.
+    text.push_str(".globl g_malloc0\ng_malloc0:\n")
+    text.push_str(if arm { "mov x1, #1\nb calloc\n" } else { "movl $1, %edx\njmp calloc\n" })
+    text.push_str(".globl g_strndup\ng_strndup:\n")
+    text.push_str(if arm {
+        "stp x29, x30, [sp, #-32]!\nstp x19, x20, [sp, #16]\nmov x19, x0\nmov x20, x1\nadd x0, x1, #1\nmov x1, #1\nbl calloc\nmov x1, x19\nmov x2, x20\nbl memcpy\nldp x19, x20, [sp, #16]\nldp x29, x30, [sp], #32\nret\n"
+    } else {
+        "pushq %rsi\npushq %rdi\nsubq $40, %rsp\nmovq %rcx, %rsi\nmovq %rdx, %rdi\nleaq 1(%rdx), %rcx\nmovl $1, %edx\ncall calloc\nmovq %rax, %rcx\nmovq %rsi, %rdx\nmovq %rdi, %r8\ncall memcpy\naddq $40, %rsp\npopq %rdi\npopq %rsi\nret\n"
+    })
+    for n in names { if n != String.from("g_free") && n != String.from("g_strndup") && n != String.from("g_malloc0") { text.append(".globl {n}\n{n}:\n") } }
+    text.push_str(if arm { "brk #1\n" } else { "ud2\n" })
+    text
+}
+
+/// The C functions that a module's `extern "c"` name, and with `ours` those that it exports.
+fn declared(text: String, ours: bool) -> List[String] {
+    let mut out: List[String] = List.new()
+    for line in strings.lines(text) {
+        let start = if ours { "export fn " } else { "extern \"c\" fn " }
+        let l = strings.trim_prefix(line, "pub ")
+        if let Some(rest) = strings.strip_prefix(l, start) { out.push(strings.split(rest, "(")[0]) }
+    }
+    out
+}
+
+/// What of C and of the other systems is not on Windows, and is in modules that all have.
+fn others() -> List[str] { List["_NSGetArgc", "_NSGetArgv", "bcopy", "clock_gettime_nsec_np", "dlclose", "dlerror", "dlopen", "dlsym", "execv", "fchmod", "fdopendir", "fsync", "getentropy", "link", "mkdirat", "mkstempsat_np", "openat", "proc_pidpath", "readlink", "realpath", "renameat", "syscall", "unlinkat"] }
+
+fn number(b: List[u8], at: usize) -> i64 { ((b[at] as i64 * 256 + b[at + 1] as i64) * 256 + b[at + 2] as i64) * 256 + b[at + 3] as i64 }
+
+/// What an .ico says for a side of its picture: 0 is 256, or what the PNG says, if that is more.
+fn side(n: i64) -> u8 { if n < 256 { n as u8 } else { 0 } }
+
+/// An .ico with one PNG in it, or None when `png` is none, or is larger than such a file may have it.
+fn icon(png: List[u8]) -> Option[List[u8]] {
+    if png.len() < 33 || !bytes.starts_with(png, List[137, 80, 78, 71]) { return None }
+    let (w, h) = (number(png, 16), number(png, 20))
+    if w < 1 || h < 1 || w > 1024 || h > 1024 { return None }
+    let size = png.len()
+    let mut out: List[u8] = List[0, 0, 1, 0, 1, 0, side(w), side(h), 0, 0, 1, 0, 32, 0]
+    for n in List[size, 22 as usize] { for d in List[1 as usize, 256, 65536, 16777216] { out.push((n / d % 256) as u8) } }
+    out.extend(png)
+    Some(out)
+}
+
+/// Per-monitor scaling, the controls of this century, UTF-8, and long paths. It asks for no more rights than the user has.
+const MANIFEST: str = "<?xml version='1.0' encoding='UTF-8' standalone='yes'?>\n<assembly xmlns='urn:schemas-microsoft-com:asm.v1' manifestVersion='1.0'><trustInfo xmlns='urn:schemas-microsoft-com:asm.v3'><security><requestedPrivileges><requestedExecutionLevel level='asInvoker' uiAccess='false'/></requestedPrivileges></security></trustInfo><dependency><dependentAssembly><assemblyIdentity type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'/></dependentAssembly></dependency><compatibility xmlns='urn:schemas-microsoft-com:compatibility.v1'><application><supportedOS Id='{{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}}'/></application></compatibility><application xmlns='urn:schemas-microsoft-com:asm.v3'><windowsSettings><dpiAwareness xmlns='http://schemas.microsoft.com/SMI/2016/WindowsSettings'>PerMonitorV2</dpiAwareness><longPathAware xmlns='http://schemas.microsoft.com/SMI/2016/WindowsSettings'>true</longPathAware></windowsSettings></application></assembly>\n"
+
+/// A text of a resource script.
+fn quoted(text: String) -> String {
+    let mut out: List[u8] = List[34]
+    for c in text.bytes() {
+        if c == 34 || c == 92 { out.push(c) }
+        if c >= 32 { out.push(c) }
+    }
+    out.push(34)
+    utf8.lossy(out)
+}
+
+/// `1.2.3` as the four numbers that Windows has.
+fn four(version: String) -> String {
+    let mut out = String.from("")
+    let parts = strings.split(strings.split(strings.split(version, "-")[0], "+")[0], ".")
+    for i in 0..(4 as usize) {
+        if i > 0 { out.push_str(",") }
+        let n = if i < parts.len() { bytes.parse_u64(parts[i].bytes()).unwrap_or(0) % 65536 } else { 0 }
+        out.append("{n}")
+    }
+    out
+}
+
+/// What the app is, for its resources.
+pub type About = { name: String, version: String, publisher: String, icon: String }
+
+/// Writes what is linked with the app into `out`: `from` is Alloy's own directory, `names` are the functions of the other engines, and
+/// `about` is what the program knows about itself, for the assembler.
+pub fn prepare(out: String, from: String, names: List[String], about: String, app: About) -> Result[bool, String] uses fs {
+    let mut all = names.copy()
+    for n in others() { if !all.contains(String.from(n)) { all.push(String.from(n)) } }
+    let wrote = fs.write_text("{out}/engine.s".bytes(), stand_in(all))?
+    let go = if sys.ARCH == "aarch64" { "b" } else { "jmp" }
+    let mut text = ".text\n.p2align 4\n.globl main\nmain: {go} eider_alloy__start\n.globl alloy_app_main\nalloy_app_main: {go} eider_app_main\n.section .rdata,\"dr\"\n.globl alloy_about\nalloy_about:\n.asciz {about}\n.bss\n.p2align 4\n.globl alloy_state\nalloy_state: .zero 512\n.section .drectve,\"yn\"\n.ascii \" -export:alloy_about,data -export:alloy_state,data\"\n"
+    for m in List["win32", "winui", "shell", "webview2"] {
+        for f in declared(fs.read_text("{from}/{m}.ei".bytes())?, true) { text.append(".ascii \" -export:eider_{m}__{f}\"\n") }
+    }
+    let wrote2 = fs.write_text("{out}/app.s".bytes(), text)?
+    let mut rc = String.from("1 24 \"app.manifest\"\n")
+    if app.icon.len() > 0 {
+        match icon(fs.read(app.icon.bytes())?) {
+            Some(b) => {
+                let made = fs.write("{out}/app.ico".bytes(), b)?
+                rc.push_str("1 ICON \"app.ico\"\n")
+            }
+            None => { return Err("{app.icon}: on Windows the icon has to be a PNG of at most 1024 pixels") }
+        }
+    }
+    let version = quoted(app.version)
+    let numbers = four(app.version)
+    let name = quoted(app.name)
+    let maker = quoted(strings.trim(strings.split(app.publisher, "<")[0]))
+    let company = if app.publisher.len() > 0 { "VALUE \"CompanyName\", {maker}\n" } else { String.from("") }
+    rc.append("#pragma code_page(65001)\n1 VERSIONINFO\nFILEVERSION {numbers}\nPRODUCTVERSION {numbers}\nFILEOS 0x40004\nFILETYPE 1\nBEGIN\nBLOCK \"StringFileInfo\"\nBEGIN\nBLOCK \"040904b0\"\nBEGIN\n{company}VALUE \"FileDescription\", {name}\nVALUE \"ProductName\", {name}\nVALUE \"FileVersion\", {version}\nVALUE \"ProductVersion\", {version}\nEND\nEND\nBLOCK \"VarFileInfo\"\nBEGIN\nVALUE \"Translation\", 0x409, 1200\nEND\nEND\n")
+    let wrote3 = fs.write_text("{out}/app.manifest".bytes(), String.from(MANIFEST))?
+    fs.write_text("{out}/app.rc".bytes(), rc)?
+    Ok(true)
+}
+
+/// What is linked, after the compiler and before the flags of the user. `quiet`: without a console of its own.
+pub fn link(out: String, to: String, mark: str, quiet: bool) -> Result[List[List[u8]], String] uses fs {
+    let mut argv = List["-o".bytes(), to.bytes(), "app.s".bytes(), "engine.s".bytes(), "app.res".bytes()]
+    if mark.len() > 0 {
+        // A file for each, because `alloy build` may link two.
+        let wrote = fs.write_text("{out}/{mark}.s".bytes(), ".bss\n.globl {mark}\n{mark}: .zero 8\n.section .drectve,\"yn\"\n.ascii \" -export:{mark},data\"\n")?
+        argv.push("{mark}.s".bytes())
+    }
+    argv.push("libapp.a".bytes())
+    if quiet { argv.push("-mwindows".bytes()) }
+    for l in List["user32", "gdi32", "shell32", "shlwapi", "ole32", "oleaut32", "advapi32", "dwmapi", "shcore", "wtsapi32", "winhttp", "bcrypt", "ntdll"] { argv.push("-l{l}".bytes()) }
+    Ok(argv)
+}

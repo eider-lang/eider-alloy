@@ -55,11 +55,11 @@ says "the guide's app passes its tests" "ok   notes.test.js: exports" 0 test "$n
 printf "test('sees nothing', async (app) => { await app.click('Nothing') })\n" > "$T/tested/tests/bad.test.js"
 says "a test that fails" 'FAIL bad.test.js: sees nothing: waited 5 seconds for "Nothing"' 1 test "$T/tested"
 mkdir "$T/no"; printf '#!/bin/sh\nexit 1\n' > "$T/no/Xvfb"; chmod +x "$T/no/Xvfb"
-got=$(unset DISPLAY WAYLAND_DISPLAY; PATH=$T/no:$PATH; alloy test "$T/tested" 2>&1); code=$?
-if [ $code = 1 ] && printf '%s\n' "$got" | grep -q "Xvfb did not start"; then echo "ok   a display that does not start"; else echo "FAIL a display that does not start (exit $code): $got"; fail=1; fi
+[ -n "$exe" ] || got=$(unset DISPLAY WAYLAND_DISPLAY; PATH=$T/no:$PATH; alloy test "$T/tested" 2>&1); code=$?
+if [ -n "$exe" ]; then echo "skip a display that does not start: Windows has one"; elif [ $code = 1 ] && printf '%s\n' "$got" | grep -q "Xvfb did not start"; then echo "ok   a display that does not start"; else echo "FAIL a display that does not start (exit $code): $got"; fail=1; fi
 says "an app without tests" "no files that end in .test.js" 1 test "$here/examples/hello"
 # ALLOY_TRACE names the calls
-for engine in webkitgtk-6.0 webkit2gtk-4.1; do has_engine $engine && break; done
+for engine in $engines; do has_engine $engine && break; done
 { cat "$here/js/test.js"; echo "test('stores', async (app) => { await alloy.invoke('store.set', { key: 'k', value: 'v' }) })"; } > "$T/script.js"
 sed -i '1s/^/stores\n/' "$T/script.js"
 printf '#!/bin/sh\nexport ALLOY_TRACE=1 ALLOY_TEST="%s/script.js"\n"%s"; code=$?; echo ended; exit $code\n' "$T" "$notes/target/notes.build/test" > "$T/traced"; chmod +x "$T/traced"
@@ -74,7 +74,8 @@ if grep -q "^alloy: engine" "$T/released/err" && ! grep -q "stores" "$T/released
 
 # installed, away from this checkout: the app asks for Alloy's release
 XDG_DATA_HOME=$T/share ALLOY_BIN=$T/bin sh "$here/install.sh" --here > "$T/install.log" 2>&1 || { cat "$T/install.log"; echo "FAIL install.sh"; fail=1; }
-got=$(cd "$T" && PATH=$T/bin:$PATH env alloy new html installed 2>&1; grep -c "^git = .*eider-alloy.git\"" "$T/installed/eider.toml"; grep "^version = \"$(cat "$here/VERSION")\"" "$T/installed/eider.toml")
+bin=$T/bin; [ -z "$exe" ] || bin=$(cygpath -u "$bin")
+got=$(cd "$T" && PATH=$bin:$PATH env alloy new html installed 2>&1; grep -c "^git = .*eider-alloy.git\"" "$T/installed/eider.toml"; grep "^version = \"$(cat "$here/VERSION")\"" "$T/installed/eider.toml")
 case $got in *"made $T/installed"*1*version*) echo "ok   an installed alloy" ;; *) echo "FAIL an installed alloy: $got"; fail=1 ;; esac
 
 # alloy dev

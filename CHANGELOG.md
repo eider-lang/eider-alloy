@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Windows, a first version, with WebView2: windows, commands, files, menus, dialogs, the tray, updates and the tools (docs/on-windows.md).
+
 ## 0.10.9 (2026-12-28)
 
 Mac apps that can be installed, and open links and files.

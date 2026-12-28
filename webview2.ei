@@ -1,0 +1,1092 @@
+//! alloy.webview2: WebView2 in a window of Win32 as an engine (alloy.engine), on Windows 10 and later. While a menu or a dialog is open, or the
+//! user moves a window or drags an edge of it, Windows does not return to `turn`, and commands wait.
+//!
+//! WebView2 is part of Windows 11, and Edge brings it to Windows 10. Its library is found by the registry, as Microsoft's own loader does it, so a
+//! program needs no DLL beside it. It is COM: alloy.win32 calls its methods by their number, and gives it objects of ours whose methods
+//! are the `export fn`s below. They run on the main thread, and only put what they were given into the queue (alloy.clib), out of which `event` takes it.
+//!
+//! The page posts texts, and gets texts back: `SHIM` makes of it the promise that the bridge expects from WebKit.
+
+import core.sys
+import std.bytes
+import std.utf8
+import alloy.assets
+import alloy.clib
+import alloy.dialog
+import alloy.engine
+import alloy.host
+import alloy.menu
+import alloy.scope
+import alloy.shell
+import alloy.win32
+import alloy.winui
+
+extern "c" fn AdjustWindowRectExForDpi(rect: u64, style: u32, menu: i32, more: u32, dpi: u32) -> i32
+extern "c" fn CoTaskMemAlloc(size: usize) -> u64
+extern "c" fn DispatchMessageW(message: u64) -> u64
+extern "c" fn DragAcceptFiles(window: u64, on: i32)
+extern "c" fn DwmSetWindowAttribute(window: u64, what: u32, value: u64, size: u32) -> i32
+extern "c" fn EnableWindow(window: u64, on: i32) -> i32
+extern "c" fn EnumDisplayMonitors(dc: u64, clip: u64, call: u64, data: u64) -> i32
+extern "c" fn GetClientRect(window: u64, into: u64) -> i32
+extern "c" fn GetDpiForMonitor(monitor: u64, kind: i32, x: u64, y: u64) -> i32
+extern "c" fn GetDpiForWindow(window: u64) -> u32
+extern "c" fn GetForegroundWindow() -> u64
+extern "c" fn GetKeyState(key: i32) -> i32
+extern "c" fn GetMessageW(into: u64, window: u64, first: u32, last: u32) -> i32
+extern "c" fn GetMonitorInfoW(monitor: u64, into: u64) -> i32
+extern "c" fn GetWindowLongPtrW(window: u64, what: i32) -> u64
+extern "c" fn GetWindowPlacement(window: u64, into: u64) -> i32
+extern "c" fn GetWindowRect(window: u64, into: u64) -> i32
+extern "c" fn GetFinalPathNameByHandleW(file: u64, into: u64, most: u32, how: u32) -> u32
+extern "c" fn IsZoomed(window: u64) -> i32
+extern "c" fn LoadCursorW(program: u64, name: u64) -> u64
+extern "c" fn MsgWaitForMultipleObjectsEx(count: u32, events: u64, ms: u32, what: u32, how: u32) -> u32
+extern "c" fn PeekMessageW(into: u64, window: u64, first: u32, last: u32, how: u32) -> i32
+extern "c" fn MonitorFromWindow(window: u64, how: u32) -> u64
+extern "c" fn OleInitialize(nothing: u64) -> i32
+extern "c" fn ReleaseCapture() -> i32
+extern "c" fn SHCreateMemStream(data: List[u8]) -> u64
+extern "c" fn SHCreateStreamOnFileEx(path: u64, how: u32, attributes: u32, new: i32, template: u64, out: u64) -> i32
+extern "c" fn SHStrDupW(text: u64, out: u64) -> i32
+extern "c" fn SetMenu(window: u64, menu: u64) -> i32
+extern "c" fn SetWindowLongPtrW(window: u64, what: i32, value: u64) -> u64
+extern "c" fn SetWindowPlacement(window: u64, from: u64) -> i32
+extern "c" fn SetWindowPos(window: u64, above: u64, x: i32, y: i32, width: i32, height: i32, how: u32) -> i32
+extern "c" fn ShowWindow(window: u64, how: i32) -> i32
+extern "c" fn TranslateMessage(message: u64) -> i32
+
+// What a window has, eight bytes for each, in memory that it knows as its GWLP_USERDATA.
+const CONTROLLER: u64 = 0
+const VIEW: u64 = 1
+const PARENT: u64 = 2
+const MIN_WIDTH: u64 = 3
+const MIN_HEIGHT: u64 = 4
+const FRAME: u64 = 5
+const FULL: u64 = 6       // it fills the screen, and STYLE and PLACE are how it was
+const STYLE: u64 = 7
+const PLACE: u64 = 8
+const MENU: u64 = 9
+const IDS: u64 = 10       // the entries of the menu, a line for each
+const KEYS: u64 = 11      // and their keys
+const MODAL: u64 = 12
+const LARGE: u64 = 13     // it is to be maximized when it is shown
+const MADE: u64 = 14      // the engine has answered `open`
+const LOST: u64 = 15      // the engine's processes are gone, and with them the view
+const FILES: u64 = 16
+const URL: u64 = 17       // what `open` was given, to do it again
+const BRIDGE: u64 = 18
+const RESIZABLE: u64 = 19
+const SIZE: usize = 256
+
+fn record(window: u64) -> u64 uses ffi { if window == 0 { 0 } else { unsafe { GetWindowLongPtrW(window, -21) } } }
+fn has(window: u64, what: u64) -> u64 uses ffi {
+    let r = record(window)
+    if r == 0 { 0 } else { win32.get(r + what * 8) }
+}
+fn note(window: u64, what: u64, value: u64) uses ffi {
+    let r = record(window)
+    if r != 0 { win32.put(r + what * 8, value) }
+}
+/// Notes a text, in place of the one before.
+fn note_text(window: u64, what: u64, text: List[u8]) uses ffi {
+    let before = has(window, what)
+    note(window, what, unsafe { g_strndup(text) })
+    if before != 0 { win32.free(before) }
+}
+
+fn put(kind: u64, window: u64, first: u64, second: u64) uses ffi { clib.put(host.marked_as("alloy-queue"), kind, window, first, second) }
+
+// ---- numbers of WebView2's methods, from its interfaces: what comes after the three of every object
+
+const VIEW_SETTINGS: u64 = 3
+const VIEW_NAVIGATE: u64 = 5
+const VIEW_ON_NAVIGATION: u64 = 7
+const VIEW_ON_FRAME: u64 = 17
+const VIEW_ON_FAILED: u64 = 25
+const VIEW_ADD_SCRIPT: u64 = 27
+const VIEW_EXECUTE: u64 = 29
+const VIEW_RELOAD: u64 = 31
+const VIEW_POST: u64 = 33
+const VIEW_ON_MESSAGE: u64 = 34
+const VIEW_DEVTOOLS: u64 = 36
+const VIEW_ON_NEW_WINDOW: u64 = 44
+const VIEW_ON_REQUEST: u64 = 55
+const VIEW_FILTER: u64 = 57
+const VIEW_PROFILE: u64 = 105          // ICoreWebView2_13
+const VIEW_FILTER_SOURCES: u64 = 123   // ICoreWebView2_22
+const CONTROLLER_VISIBLE: u64 = 4
+const CONTROLLER_BOUNDS: u64 = 6
+const CONTROLLER_FOCUS: u64 = 12
+const CONTROLLER_ON_KEY: u64 = 19
+const CONTROLLER_MOVED: u64 = 23
+const CONTROLLER_CLOSE: u64 = 24
+const CONTROLLER_VIEW: u64 = 25
+const CONTROLLER_DROP: u64 = 37        // ICoreWebView2Controller4
+const ENVIRONMENT_CONTROLLER: u64 = 3
+const ENVIRONMENT_RESPONSE: u64 = 4
+const ENVIRONMENT_OPTIONS: u64 = 20    // ICoreWebView2Environment10
+const ENVIRONMENT_WITH_OPTIONS: u64 = 21
+
+const VIEW_13: str = "f75f09a8-667e-4983-88d6-c8773f315e84"
+const VIEW_22: str = "db75dfc7-a857-4632-a398-6969dde26c0a"
+const CONTROLLER_4: str = "97d418d5-a426-4e49-a151-e1a10f327d9e"
+const ENVIRONMENT_10: str = "ee0eb9df-6f12-46ce-b53f-3f47b9c928e0"
+const SETTINGS_3: str = "fdb5ab74-af33-4854-84f0-0a631deb5eba"
+
+// ---- called by Windows
+
+export fn on_window(window: u64, message: u32, w: u64, l: u64) -> u64 uses ffi {
+    comptime if sys.OS == "windows" {
+        if record(window) != 0 { if let Some(done) = heed(window, message, w, l) { return done } }
+        unsafe { DefWindowProcW(window, message, w, l) }
+    } else { 0 }
+}
+
+/// What a message means to a window. None: what Windows does with it.
+fn heed(window: u64, message: u32, w: u64, l: u64) -> Option[u64] uses ffi {
+    if message == 5 { // WM_SIZE
+        if w != 1 { fit(window) }
+        win32.tell(has(window, CONTROLLER), CONTROLLER_VISIBLE, List[if w == 1 { 0 } else { 1 }])
+        return Some(0)
+    }
+    if message == 3 { win32.tell(has(window, CONTROLLER), CONTROLLER_MOVED, List.new()) } // WM_MOVE
+    if message == 7 { // WM_SETFOCUS
+        win32.tell(has(window, CONTROLLER), CONTROLLER_FOCUS, List[0])
+        return Some(0)
+    }
+    if message == 16 { // WM_CLOSE: the app closes it
+        put(clib.CLOSING, window, 0, 0)
+        return Some(0)
+    }
+    if message == 273 && l == 0 { // WM_COMMAND, of the menu
+        chosen(window, w % 65536)
+        return Some(0)
+    }
+    if message == 36 { // WM_GETMINMAXINFO: the least size is at 24
+        let (width, height) = (has(window, MIN_WIDTH), has(window, MIN_HEIGHT))
+        if width + height > 0 {
+            let (x, y) = outer(window, width as i32, height as i32)
+            win32.put(l + 24, win32.pair(x, y))
+            return Some(0)
+        }
+    }
+    if message == 131 && w != 0 && has(window, FRAME) == 0 { // WM_NCCALCSIZE: a window without a frame is all page
+        let zoomed = unsafe { IsZoomed(window) }
+        if zoomed != 0 && has(window, FULL) == 0 { // Windows makes it larger than the screen by the frame that it thinks it has
+            let work = clib.copied(monitor(window) + 20, 16)
+            let same = unsafe { memcpy(l, work) }
+        }
+        return Some(0)
+    }
+    if message == 736 { // WM_DPICHANGED: another screen, and Windows proposes a size
+        let r = rect(l)
+        let done = unsafe { SetWindowPos(window, 0, r[0], r[1], r[2] - r[0], r[3] - r[1], 20) }
+        return Some(0)
+    }
+    if message == 563 { // WM_DROPFILES
+        put(clib.DROP, window, w, 0)
+        return Some(0)
+    }
+    if message == 22 && w != 0 { host.quit() } // WM_ENDSESSION
+    None
+}
+
+fn chosen(window: u64, number: u64) uses ffi {
+    let ids = bytes.split(clib.text(has(window, IDS)), 10)
+    if number >= 1 && number as usize <= ids.len() { put(clib.MENU, window, unsafe { g_strndup(ids[number as usize - 1]) }, 0) }
+}
+
+/// A screen, for `displays`.
+export fn on_monitor(monitor: u64, dc: u64, rect: u64, all: u64) -> i32 uses ffi {
+    comptime if sys.OS == "windows" { clib.put(all, monitor, 0, 0, 0) }
+    1
+}
+
+// ---- called by WebView2
+
+/// What the engine or a view has come to: its object is noted where the handler's number says, and 1 after it.
+export fn on_made(self: u64, result: u32, made: u64) -> i32 uses ffi {
+    comptime if sys.OS == "windows" {
+        let to = win32.value(self)
+        if result == 0 { win32.put(to, win32.keep(made)) }
+        win32.put(to + 8, 1 + result as u64)
+    }
+    0
+}
+
+export fn on_message(self: u64, view: u64, args: u64) -> i32 uses ffi {
+    comptime if sys.OS == "windows" {
+        let all = win32.ask_text(args, 5, List.new())
+        // "<number> <text>": the page waits for an answer with this number.
+        if let Some(i) = bytes.find_byte(all, 32, 0) {
+            if let Some(id) = bytes.parse_u64(bytes.slice(all, 0, i)) {
+                put(clib.MESSAGE, win32.value(self), clib.numbers(List[win32.keep(view), id]), unsafe { g_strndup(bytes.slice(all, i + 1, all.len())) })
+            }
+        }
+    }
+    0
+}
+
+export fn on_request(self: u64, view: u64, args: u64) -> i32 uses ffi {
+    comptime if sys.OS == "windows" {
+        let request = win32.ask(args, 3, List.new())
+        let content = win32.ask(request, 7, List.new())
+        win32.drop(request)
+        put(clib.FILE, win32.value(self), clib.numbers(List[win32.keep(args), win32.ask(args, 6, List.new())]), whole(content))
+    }
+    0
+}
+
+/// All of a stream, which this drops, in memory of ours: its size, and then what it has. It is read here, because the stream belongs to this thread.
+fn whole(stream: u64) -> u64 uses ffi {
+    if stream == 0 { return 0 }
+    let to = win32.room(16)
+    win32.tell(stream, 5, List[0, 2, to])
+    let size = win32.get(to)
+    win32.tell(stream, 5, List[0, 0, 0])
+    let out = win32.room(size as usize + 16)
+    let mut got: u64 = 0
+    while got < size {
+        win32.put(to, 0)
+        let done = win32.call(stream, 3, List[out + 8 + got, if size - got > 1073741824 { 1073741824 } else { size - got }, to])
+        let n = win32.get(to) % 4294967296
+        if done < 0 || n == 0 { break }
+        got = got + n
+    }
+    win32.put(out, got)
+    win32.free(to)
+    win32.drop(stream)
+    out
+}
+
+/// The page and its frames stay on the app's own page: anything else would get the bridge too.
+export fn on_policy(self: u64, view: u64, args: u64) -> i32 uses ffi {
+    comptime if sys.OS == "windows" {
+        let ours = bytes.starts_with(win32.ask_text(args, 3, List.new()), clib.text(host.marked_as("alloy-origin")))
+        if !ours { win32.tell(args, 8, List[1]) }
+    }
+    0
+}
+
+/// The page opens no windows: the app does.
+export fn on_new_window(self: u64, view: u64, args: u64) -> i32 uses ffi {
+    comptime if sys.OS == "windows" { win32.tell(args, 6, List[1]) }
+    0
+}
+
+export fn on_failed(self: u64, view: u64, args: u64) -> i32 uses ffi {
+    comptime if sys.OS == "windows" {
+        let kind = win32.ask(args, 3, List.new()) % 4294967296
+        let window = win32.value(self)
+        if kind == 0 { note(window, LOST, 1) } // all of the engine, not only the page
+        if kind <= 1 { put(clib.BROKEN, window, 0, 0) }
+    }
+    0
+}
+
+/// The page has the keyboard, so a shortcut of the menu comes from it.
+export fn on_key(self: u64, controller: u64, args: u64) -> i32 uses ffi {
+    comptime if sys.OS == "windows" {
+        let kind = win32.ask(args, 3, List.new()) % 4294967296
+        if kind == 1 || kind == 3 { return 0 } // up again
+        let code = win32.ask(args, 4, List.new()) % 4294967296
+        let mut held = 0
+        for (key, bit) in List[(18, 1), (17, 2), (16, 4), (91, 8), (92, 8)] { if down(key) && (held & bit) == 0 { held = held + bit } }
+        let window = win32.value(self)
+        for line in bytes.split(clib.text(has(window, KEYS)), 10) {
+            let words = bytes.split(line, 32)
+            if words.len() == 3 && words[0] == "{code}".bytes() && words[1] == "{held}".bytes() {
+                win32.tell(args, 8, List[1])
+                chosen(window, bytes.parse_u64(words[2]).unwrap_or(0))
+                break
+            }
+        }
+    }
+    0
+}
+
+fn down(key: i32) -> bool uses ffi {
+    let state = unsafe { GetKeyState(key) }
+    state < 0 || state % 65536 >= 32768
+}
+
+// The options that WebView2 is started with: an object of ours, which it asks for each. A null is its own choice.
+
+export fn on_null(self: u64, out: u64) -> i32 uses ffi {
+    comptime if sys.OS == "windows" { win32.put(out, 0) }
+    0
+}
+/// The oldest version that has what is used here.
+export fn on_version(self: u64, out: u64) -> i32 uses ffi {
+    comptime if sys.OS == "windows" { give_text("111.0.1661.34", out) }
+    0
+}
+export fn on_no(self: u64, out: u64) -> i32 uses ffi {
+    comptime if sys.OS == "windows" { win32.put_int(out, 0) }
+    0
+}
+export fn on_yes(self: u64, out: u64) -> i32 uses ffi {
+    comptime if sys.OS == "windows" { win32.put_int(out, 1) }
+    0
+}
+/// It sets none of them.
+export fn on_set(self: u64, value: u64) -> i32 { 0 }
+export fn on_set_many(self: u64, count: u32, values: u64) -> i32 { 0 }
+
+/// The schemes: ours is the only one.
+export fn on_schemes(self: u64, count: u64, out: u64) -> i32 uses ffi {
+    comptime if sys.OS == "windows" { give_one(win32.value(self), count, out) }
+    0
+}
+export fn on_scheme(self: u64, out: u64) -> i32 uses ffi {
+    comptime if sys.OS == "windows" { give_text("alloy", out) }
+    0
+}
+/// Who else may ask for its addresses: in a development build the page of the dev server.
+export fn on_origins(self: u64, count: u64, out: u64) -> i32 uses ffi {
+    comptime if sys.OS == "windows" {
+        if host.marked("alloy_dev") {
+            let to = win32.room(8)
+            give_text("*", to)
+            give_one(win32.get(to), count, out)
+            win32.free(to)
+        } else {
+            win32.put_int(count, 0)
+            win32.put(out, 0)
+        }
+    }
+    0
+}
+
+fn give_text(text: str, out: u64) uses ffi {
+    let at = win32.wide(text.bytes())
+    let done = unsafe { SHStrDupW(at, out) }
+    win32.free(at)
+}
+fn give_one(value: u64, count: u64, out: u64) uses ffi {
+    let at = unsafe { CoTaskMemAlloc(8) }
+    win32.put(at, value)
+    win32.put_int(count, 1)
+    win32.put(out, at)
+}
+
+// ---- the engine
+
+const SHIM: List[u8] = comptime embed("js/webview2.js")
+
+pub type WebView2 = { program: String, data: String, forgets: bool, queue: u64 }
+
+fn fail(why: String) uses ffi {
+    host.complain(why)
+    host.leave_with(1)
+}
+
+/// The library of the runtime that is installed, for this machine or this user, or "".
+fn runtime() -> String uses ffi {
+    let machine = if sys.ARCH == "aarch64" { "arm64" } else { "x64" }
+    for (key, at) in List[
+        (win32.MACHINE, "SOFTWARE\\WOW6432Node\\Microsoft\\EdgeUpdate\\ClientState\\{{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}}"),
+        (win32.USER, "Software\\Microsoft\\EdgeUpdate\\ClientState\\{{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}}"),
+    ] {
+        let dir = win32.registry(key, at, "EBWebView")
+        if dir.len() > 0 { return win32.slashes("{utf8.lossy(dir)}/EBWebView/{machine}/EmbeddedBrowserWebView.dll".bytes()) }
+    }
+    String.from("")
+}
+
+/// WebView2, ready to open a window, or the end of the program with what is missing. ALLOY_ENGINE_LOG=1 says that it is used. The pages' storage
+/// is in the user's local data under `id`.
+pub fn load(id: String, program: String, forgets: bool) -> WebView2 uses ffi {
+    host.mark("alloy-program", unsafe { g_strndup(program.bytes()) })
+    let only = host.variable("ALLOY_ENGINE")
+    if only.len() > 0 && only != "webview2".bytes() { fail(String.from("alloy: ALLOY_ENGINE names an engine that is not in this app, which has:\n  webview2")) }
+    let started = unsafe { OleInitialize(0) } // this thread has the windows, and what the shell shows
+    let queue = clib.queue()
+    host.mark("alloy-queue", queue)
+    let class = win32.wide("AlloyWindow".bytes())
+    let icon = unsafe { LoadIconW(win32.program(), 1) }
+    let c = clib.numbers(List[80, clib.callback("eider_webview2__on_window"), 0, win32.program(), icon, unsafe { LoadCursorW(0, 32512) }, 6, 0, class, icon])
+    let known = unsafe { RegisterClassExW(c) }
+    win32.free(c)
+    shell.begin()
+    let here = win32.slashes(host.variable("LOCALAPPDATA"))
+    let ui = WebView2(program, "{here}/{id}/WebView2", forgets, queue)
+    ui.start()
+    if host.variable("ALLOY_ENGINE_LOG").len() > 0 { host.complain(String.from("alloy: engine webview2: used")) }
+    ui
+}
+
+/// Waits for what the engine answers with a message: `done` is where it then is, and is not 0.
+fn wait(done: u64) uses ffi {
+    let m = win32.room(48)
+    while win32.get(done) == 0 {
+        let got = unsafe { GetMessageW(m, 0, 0, 0) }
+        if got <= 0 { break }
+        let a = unsafe { TranslateMessage(m) }
+        let b = unsafe { DispatchMessageW(m) }
+    }
+    win32.free(m)
+}
+
+fn hex(n: u64) -> String { utf8.lossy(bytes.hex(List[(n / 16777216 % 256) as u8, (n / 65536 % 256) as u8, (n / 256 % 256) as u8, (n % 256) as u8])) }
+
+fn environment() -> u64 uses ffi { host.marked_as("alloy-environment") }
+
+impl WebView2 {
+    /// Starts the engine's processes, or those that end with a program that runs already.
+    fn start(self) uses ffi {
+        let at = runtime()
+        if at.len() == 0 { fail(String.from("alloy: this system has no web engine for the app. Install the WebView2 Runtime: https://developer.microsoft.com/microsoft-edge/webview2/")) }
+        let path = win32.path(at)
+        let library = unsafe { LoadLibraryW(path) }
+        win32.free(path)
+        let create = if library == 0 { 0 as u64 } else { unsafe { GetProcAddress(library, "CreateWebViewEnvironmentWithOptionsInternal") } }
+        if create == 0 { fail("alloy: the WebView2 Runtime does not load: {at}") }
+        let scheme = win32.object(0, "d60ac92c-37a6-4b26-a39e-95cfe59047bb", List["eider_webview2__on_scheme", "eider_webview2__on_yes", "eider_webview2__on_set", "eider_webview2__on_origins", "eider_webview2__on_set_many", "eider_webview2__on_yes", "eider_webview2__on_set"])
+        let schemes = win32.object(scheme, "ac52d13f-0d38-475a-9dca-876580d6793e", List["eider_webview2__on_schemes", "eider_webview2__on_set_many"])
+        let nothing = "eider_webview2__on_null"
+        let set = "eider_webview2__on_set"
+        let options = win32.object(0, "2fde08a8-1e9a-4766-8c05-95a9ceb9d1c5", List[nothing, set, nothing, set, "eider_webview2__on_version", set, "eider_webview2__on_no", set])
+        win32.is_also(options, "ac52d13f-0d38-475a-9dca-876580d6793e", schemes)
+        win32.is_also(schemes, "2fde08a8-1e9a-4766-8c05-95a9ceb9d1c5", options)
+        let made = win32.room(16)
+        let done = win32.object(made, "4e8a3389-c9d8-4bd2-b6b5-124fee6cc14d", List["eider_webview2__on_made"])
+        let there = host.folder(self.data)
+        let data = win32.path(self.data)
+        let failed = win32.invoke(0, create, List[1, 0, data, options, done]) % 4294967296
+        if failed != 0 { fail("alloy: WebView2 does not start: {hex(failed)}") }
+        wait(made + 8)
+        win32.free(data)
+        if win32.get(made) == 0 { fail("alloy: WebView2 does not start: {hex(win32.get(made + 8) - 1)}") }
+        host.mark("alloy-environment", win32.get(made))
+        win32.free(made)
+    }
+
+    /// Puts a view into a window, with the page that the window has noted.
+    fn show_page(self, window: u64) uses ffi {
+        let made = win32.room(16)
+        let done = win32.object(made, "6c4819f3-c9b7-4260-8127-c9f5bde7f68c", List["eider_webview2__on_made"])
+        let mut asked = win32.REFUSED
+        if self.forgets {
+            let more = win32.cast(environment(), ENVIRONMENT_10)
+            let options = win32.ask(more, ENVIRONMENT_OPTIONS, List.new())
+            if win32.call(options, 6, List[1]) < 0 { fail(String.from("alloy: this version of WebView2 cannot forget what pages store")) }
+            asked = win32.call(more, ENVIRONMENT_WITH_OPTIONS, List[window, options, done])
+            win32.drop(options)
+            win32.drop(more)
+        } else { asked = win32.call(environment(), ENVIRONMENT_CONTROLLER, List[window, done]) }
+        if asked < 0 { fail("alloy: WebView2 shows no page: {hex(win32.word(asked))}") }
+        wait(made + 8)
+        let controller = win32.get(made)
+        if controller == 0 { fail("alloy: WebView2 shows no page: {hex(win32.get(made + 8) - 1)}") }
+        win32.free(made)
+        let view = win32.ask(controller, CONTROLLER_VIEW, List.new())
+        note(window, CONTROLLER, controller)
+        note(window, VIEW, view)
+        note(window, LOST, 0)
+
+        let dev = host.marked("alloy_dev")
+        let settings = win32.ask(view, VIEW_SETTINGS, List.new())
+        win32.tell(settings, 10, List[0])                       // no status bar
+        win32.tell(settings, 12, List[if dev { 1 } else { 0 }]) // the tools of developers
+        win32.tell(settings, 18, List[0])                       // no zoom
+        win32.tell(settings, 20, List[0])                       // no error pages of Edge
+        let keys = win32.cast(settings, SETTINGS_3)
+        win32.tell(keys, 24, List[if dev { 1 } else { 0 }])     // F5, Ctrl+P and the like
+        win32.drop(keys)
+        win32.drop(settings)
+        if has(window, FILES) != 0 { // then they come to the window
+            let more = win32.cast(controller, CONTROLLER_4)
+            win32.tell(more, CONTROLLER_DROP, List[0])
+            win32.drop(more)
+        }
+
+        let token = win32.room(8)
+        let on = |object: u64, slot: u64, name: str, call: str| -> () { win32.tell(object, slot, List[win32.object(window, name, List[call]), token]) }
+        on(view, VIEW_ON_MESSAGE, "57213f19-00e6-49fa-8e07-898ea01ecbd2", "eider_webview2__on_message")
+        on(view, VIEW_ON_REQUEST, "ab00b74c-15f1-4646-80e8-e76341d25d71", "eider_webview2__on_request")
+        on(view, VIEW_ON_NAVIGATION, "9adbe429-f36d-432b-9ddc-f8881fbd76e3", "eider_webview2__on_policy")
+        on(view, VIEW_ON_FRAME, "9adbe429-f36d-432b-9ddc-f8881fbd76e3", "eider_webview2__on_policy")
+        on(view, VIEW_ON_NEW_WINDOW, "d4c185fe-c81c-4989-97af-2d3fa7ab5651", "eider_webview2__on_new_window")
+        on(view, VIEW_ON_FAILED, "79e0aea4-990b-42d9-aa1d-0fcc2e5bc7f1", "eider_webview2__on_failed")
+        on(controller, CONTROLLER_ON_KEY, "b29c7e28-fa79-41a8-8e44-65811c76dcb2", "eider_webview2__on_key")
+        win32.free(token)
+        let all = win32.wide("alloy://*".bytes())
+        let more = win32.cast(view, VIEW_22) // requests of workers too
+        if more == 0 || win32.call(more, VIEW_FILTER_SOURCES, List[all, 0, 4294967295]) < 0 { win32.tell(view, VIEW_FILTER, List[all, 0]) }
+        win32.drop(more)
+        win32.free(all)
+        let bridge = win32.wide(clib.text(has(window, BRIDGE)))
+        win32.tell(view, VIEW_ADD_SCRIPT, List[bridge, 0])
+        win32.free(bridge)
+        fit(window)
+        let url = win32.wide(clib.text(has(window, URL)))
+        win32.tell(view, VIEW_NAVIGATE, List[url])
+        win32.free(url)
+    }
+
+    /// The end of a view.
+    fn hide_page(self, window: u64) uses ffi {
+        let (controller, view) = (has(window, CONTROLLER), has(window, VIEW))
+        note(window, CONTROLLER, 0)
+        note(window, VIEW, 0)
+        win32.tell(controller, CONTROLLER_CLOSE, List.new())
+        win32.drop(view)
+        win32.drop(controller)
+    }
+}
+
+fn rect(at: u64) -> List[i32] uses ffi { List[win32.get_int(at), win32.get_int(at + 4), win32.get_int(at + 8), win32.get_int(at + 12)] }
+
+/// The inside of a window, in dots.
+fn inside(window: u64) -> (i32, i32) uses ffi {
+    let at = win32.room(16)
+    let ok = unsafe { GetClientRect(window, at) }
+    let r = rect(at)
+    win32.free(at)
+    (r[2], r[3])
+}
+
+/// The view is as large as the window.
+fn fit(window: u64) uses ffi {
+    let controller = has(window, CONTROLLER)
+    if controller == 0 { return }
+    let (w, h) = inside(window)
+    let at = clib.numbers(List[0, win32.pair(w, h)])
+    win32.tell(controller, CONTROLLER_BOUNDS, List[at])
+    win32.free(at)
+}
+
+/// How many dots 96 units of a window are.
+fn dpi(window: u64) -> i32 uses ffi {
+    let n = unsafe { GetDpiForWindow(window) }
+    if n == 0 { 96 } else { n as i32 }
+}
+
+fn style(window: u64) -> u64 uses ffi {
+    let all = unsafe { GetWindowLongPtrW(window, -16) }
+    all % 4294967296
+}
+
+/// The dots that a window needs for a page of this size.
+fn outer(window: u64, width: i32, height: i32) -> (i32, i32) uses ffi {
+    let d = dpi(window)
+    let (w, h) = ((width * d + 48) / 96, (height * d + 48) / 96)
+    if has(window, FRAME) == 0 { return (w, h) }
+    let at = clib.numbers(List[0, win32.pair(w, h)])
+    let ok = unsafe { AdjustWindowRectExForDpi(at, style(window) as u32, if has(window, MENU) != 0 { 1 } else { 0 }, 0, d as u32) }
+    let r = rect(at)
+    win32.free(at)
+    (r[2] - r[0], r[3] - r[1])
+}
+
+fn resize(window: u64, width: i32, height: i32) uses ffi {
+    let (w, h) = outer(window, width, height)
+    let done = unsafe { SetWindowPos(window, 0, 0, 0, w, h, 22) } // where it is, and as it is among the others
+}
+
+/// The MONITORINFOEXW of the screen that a window is on. It is overwritten by the next call.
+fn monitor(window: u64) -> u64 uses ffi { about(unsafe { MonitorFromWindow(window, 2) }) }
+fn about(monitor: u64) -> u64 uses ffi {
+    if host.marked_as("alloy-screen") == 0 { host.mark("alloy-screen", win32.room(104)) }
+    let at = host.marked_as("alloy-screen")
+    win32.put_int(at, 104)
+    let ok = unsafe { GetMonitorInfoW(monitor, at) }
+    at
+}
+
+fn center(window: u64) uses ffi {
+    let work = rect(monitor(window) + 20)
+    let at = win32.room(16)
+    let ok = unsafe { GetWindowRect(window, at) }
+    let r = rect(at)
+    win32.free(at)
+    let (w, h) = (r[2] - r[0], r[3] - r[1])
+    let (x, y) = (work[0] + (work[2] - work[0] - w) / 2, work[1] + (work[3] - work[1] - h) / 2)
+    let done = unsafe { SetWindowPos(window, 0, if x < work[0] { work[0] } else { x }, if y < work[1] { work[1] } else { y }, 0, 0, 21) }
+}
+
+fn zoomed(window: u64) -> bool uses ffi { unsafe { IsZoomed(window) != 0 } }
+fn visible(window: u64) -> bool uses ffi { (style(window) & 0x10000000) != 0 }
+
+fn show(window: u64, how: i32) uses ffi { let before = unsafe { ShowWindow(window, how) } }
+
+/// Has a window fill its screen, without a frame, and puts it back as it was.
+fn fill(window: u64, on: bool) uses ffi {
+    if (has(window, FULL) != 0) == on { return }
+    if on {
+        let place = win32.room(44) // a WINDOWPLACEMENT
+        win32.put_int(place, 44)
+        let known = unsafe { GetWindowPlacement(window, place) }
+        note(window, PLACE, place)
+        note(window, STYLE, style(window))
+        note(window, FULL, 1)
+        let r = rect(monitor(window) + 4)
+        let kept = style(window) & 0x10000000 // whether it is visible
+        let a = unsafe { SetMenu(window, 0) }
+        let b = unsafe { SetWindowLongPtrW(window, -16, kept + 0x82000000) }
+        let c = unsafe { SetWindowPos(window, 0, r[0], r[1], r[2] - r[0], r[3] - r[1], 36) }
+    } else {
+        let place = has(window, PLACE)
+        let shown = style(window) & 0x10000000
+        note(window, FULL, 0)
+        let a = unsafe { SetWindowLongPtrW(window, -16, (has(window, STYLE) & 0xefffffff) + shown) }
+        let b = unsafe { SetMenu(window, has(window, MENU)) }
+        if shown == 0 { win32.put_int(place + 8, 0) } // it stays hidden
+        let c = unsafe { SetWindowPlacement(window, place) }
+        let d = unsafe { SetWindowPos(window, 0, 0, 0, 0, 0, 55) }
+        win32.free(place)
+        note(window, PLACE, 0)
+    }
+}
+
+/// What the page's own keys would do, by WebKit's name for it.
+fn edit(view: u64, what: str) uses ffi {
+    let (method, args) = (win32.wide("Input.dispatchKeyEvent".bytes()), win32.wide("{{\"type\":\"rawKeyDown\",\"commands\":[\"{what}\"]}}".bytes()))
+    win32.tell(view, VIEW_DEVTOOLS, List[method, args, 0])
+    win32.free(method)
+    win32.free(args)
+}
+
+fn reason(status: i32) -> str {
+    if status == 200 { "OK" } else if status == 206 { "Partial Content" } else if status == 403 { "Forbidden" } else if status == 404 { "Not Found" } else if status == 416 { "Range Not Satisfiable" } else if status >= 500 { "Error" } else { "Answer" }
+}
+
+/// Answers a request with a stream, which this drops.
+fn serve_stream(request: u64, status: i32, kind: List[u8], headers: List[(str, List[u8])], stream: u64, size: u64) uses ffi {
+    let mut head = "Content-Type: {utf8.lossy(kind)}\r\nContent-Length: {size}".bytes()
+    for (name, value) in headers { head.extend("\r\n{name}: {utf8.lossy(value)}".bytes()) }
+    let (args, deferral) = (clib.pointer(request, 0), clib.pointer(request, 1))
+    let (h, why) = (win32.wide(head), win32.wide(reason(status).bytes()))
+    let response = win32.ask(environment(), ENVIRONMENT_RESPONSE, List[stream, status as u64, why, h])
+    win32.tell(args, 5, List[response])
+    win32.tell(deferral, 3, List.new())
+    for o in List[response, stream, deferral, args] { win32.drop(o) }
+    for m in List[h, why, request] { win32.free(m) }
+}
+
+fn memory(b: List[u8]) -> u64 uses ffi { if b.len() == 0 { 0 } else { unsafe { SHCreateMemStream(b) } } }
+
+/// A stream of the file, and its size; (0, 0) when it is not there.
+fn stream_of(path: u64) -> (u64, u64) uses ffi {
+    let to = win32.room(8)
+    let failed = unsafe { SHCreateStreamOnFileEx(path, 32, 0, 0, 0, to) } // STGM_SHARE_DENY_WRITE: to read
+    let out = if failed == 0 { win32.get(to) } else { 0 }
+    win32.free(to)
+    if out == 0 { return (0, 0) }
+    let size = seek(out, 0, 2)
+    let first = seek(out, 0, 0)
+    (out, size)
+}
+
+/// Where a stream then is.
+fn seek(stream: u64, to: u64, from: u64) -> u64 uses ffi { win32.ask(stream, 5, List[to, from]) }
+
+/// `size` bytes of a stream, from where it is.
+fn part(stream: u64, size: u64) -> u64 uses ffi {
+    let at = win32.room(size as usize + 1)
+    let got = win32.room(8)
+    win32.tell(stream, 3, List[at, size, got])
+    win32.free(got)
+    let out = memory(clib.copied(at, size as usize))
+    win32.free(at)
+    out
+}
+
+/// Parts up to this size are copied; a larger one is the file's own stream, which the engine reads as far as the Content-Length says.
+const COPIED: u64 = 4194304
+
+impl engine.Engine for WebView2 {
+    fn open(self, options: engine.Options, parent: u64, url: List[u8], bridge: List[u8]) -> u64 uses ffi {
+        let mut look: u32 = 0x02000000
+        if options.frame { look = look + 0x00ca0000 } else { look = look + 0x800a0000 }
+        if options.resizable { look = look + 0x00050000 }
+        let class = win32.wide("AlloyWindow".bytes())
+        let every: i32 = -2147483648 // CW_USEDEFAULT
+        let window = unsafe { CreateWindowExW(0, class, 0, look, every, every, 100, 100, parent, 0, win32.program(), 0) }
+        win32.free(class)
+        if window == 0 { fail(String.from("alloy: Windows opens no window")) }
+        let r = win32.room(SIZE)
+        let before = unsafe { SetWindowLongPtrW(window, -21, r) }
+        note(window, PARENT, parent)
+        note(window, MIN_WIDTH, options.min_width as u64)
+        note(window, MIN_HEIGHT, options.min_height as u64)
+        for (what, on) in List[(FRAME, options.frame), (MODAL, options.modal && parent != 0), (LARGE, options.maximized), (FILES, options.files), (RESIZABLE, options.resizable)] { if on { note(window, what, 1) } }
+        if !options.frame { let done = unsafe { SetWindowPos(window, 0, 0, 0, 0, 0, 55) } } // now it is known to have none
+        self.change(window, engine.Title(options.title))
+        self.change(window, engine.Size(options.width, options.height))
+        center(window)
+        if options.files { unsafe { DragAcceptFiles(window, 1) } }
+        dress(window, shell.dark())
+        host.mark("alloy-origin", unsafe { g_strndup(engine.origin(url)) }) // the same for all windows
+        note_text(window, URL, url)
+        // The script runs in frames too, which are to have nothing of it.
+        let mut script = "if (window === window.top) {{\n".bytes()
+        script.extend(SHIM)
+        script.extend(";\n".bytes())
+        script.extend(bridge)
+        script.extend("\n}}".bytes())
+        note_text(window, BRIDGE, script)
+        self.show_page(window)
+        if options.fullscreen { self.change(window, engine.Fullscreen(true)) }
+        window
+    }
+
+    fn change(self, window: u64, change: engine.Change) uses ffi {
+        match change {
+            engine.Title(t) => {
+                let text = win32.wide(t.bytes())
+                let done = unsafe { SetWindowTextW(window, text) }
+                win32.free(text)
+            }
+            engine.Size(w, h) => {
+                if has(window, FULL) != 0 { return }
+                if zoomed(window) { show(window, 9) }
+                resize(window, w, h)
+            }
+            engine.Maximized(on) => { if visible(window) { if zoomed(window) != on { show(window, if on { 3 } else { 9 }) } } else { note(window, LARGE, if on { 1 } else { 0 }) } }
+            engine.Fullscreen(on) => { fill(window, on) }
+            engine.Minimize => { show(window, 6) }
+            engine.Visible(on) => {
+                if on {
+                    if has(window, MODAL) != 0 { let before = unsafe { EnableWindow(has(window, PARENT), 0) } }
+                    let iconic = (style(window) & 0x20000000) != 0
+                    show(window, if has(window, LARGE) != 0 { 3 } else if iconic { 9 } else { 5 })
+                    note(window, LARGE, 0)
+                    self.change(window, engine.Focus)
+                } else {
+                    if has(window, MODAL) != 0 { let before = unsafe { EnableWindow(has(window, PARENT), 1) } }
+                    show(window, 0)
+                }
+            }
+            engine.Focus => {
+                let front = unsafe { SetForegroundWindow(window) }
+                win32.tell(has(window, CONTROLLER), CONTROLLER_FOCUS, List[0])
+            }
+            engine.Edit(what) => { edit(has(window, VIEW), what) }
+            engine.Drag(edge, button, x, y, a, b) => {
+                let places = List[13 as u64, 12, 14, 10, 11, 16, 15, 17]
+                let at: u64 = if edge < 0 || edge as usize >= places.len() { 2 } else { places[edge as usize] }
+                let let_go = unsafe { ReleaseCapture() }
+                let told = unsafe { PostMessageW(window, 161, at, 0) } // WM_NCLBUTTONDOWN: as if there were a title bar
+            }
+        }
+    }
+
+    fn state(self, window: u64) -> engine.State uses ffi {
+        let front = unsafe { GetForegroundWindow() }
+        let (w, h) = inside(window)
+        let d = dpi(window)
+        engine.State((w * 96 + d / 2) / d, (h * 96 + d / 2) / d, zoomed(window) || has(window, LARGE) != 0, has(window, FULL) != 0, visible(window), front == window)
+    }
+
+    fn displays(self) -> List[engine.Display] uses ffi {
+        let all = clib.queue()
+        let done = unsafe { EnumDisplayMonitors(0, 0, clib.callback("eider_webview2__on_monitor"), all) }
+        let mut out: List[engine.Display] = List.new()
+        while true {
+            let one = clib.take(all)
+            if one == 0 { break }
+            for i in 0..3 { let nothing = clib.take(all) }
+            let at = about(one)
+            let r = rect(at + 4)
+            let name = utf8.lossy(win32.text(at + 40))
+            let first = win32.get_int(at + 36) % 2 == 1
+            let to = win32.room(8)
+            let known = unsafe { GetDpiForMonitor(one, 0, to, to + 4) }
+            let d = if known == 0 { win32.get_int(to) } else { 96 }
+            win32.free(to)
+            let unit = |n: i32| -> i32 { n * 96 / d }
+            let screen = engine.Display(name, unit(r[0]), unit(r[1]), unit(r[2] - r[0]), unit(r[3] - r[1]), (d + 48) / 96)
+            if first { out.insert(0, screen) } else { out.push(screen) }
+        }
+        win32.free(all)
+        out
+    }
+
+    fn set_menu(self, window: u64, items: List[menu.Item]) uses ffi {
+        let before = has(window, MENU)
+        let size = self.state(window)
+        let m = winui.bar(items)
+        note(window, MENU, if items.len() > 0 { m.menu } else { 0 })
+        note_text(window, IDS, lines(m.ids))
+        note_text(window, KEYS, lines(m.keys))
+        if has(window, FULL) == 0 {
+            let done = unsafe { SetMenu(window, has(window, MENU)) }
+            // The page keeps its size when the bar comes or goes.
+            if (before == 0) != (items.len() == 0) && !zoomed(window) { resize(window, size.width, size.height) }
+        }
+        winui.gone(before)
+    }
+
+    fn mark(self, window: u64, id: String, enabled: Option[bool], checked: Option[bool]) uses ffi {
+        let ids = bytes.split(clib.text(has(window, IDS)), 10)
+        for i in 0..ids.len() {
+            if ids[i] != id.bytes() { continue }
+            if let Some(on) = enabled { winui.enable(has(window, MENU), i + 1, on) }
+            if let Some(on) = checked { winui.check(has(window, MENU), i + 1, on) }
+        }
+    }
+
+    /// Returns when the menu is closed.
+    fn popup(self, window: u64, items: List[menu.Item]) uses ffi {
+        let id = winui.popup(window, items)
+        if id.len() > 0 { put(clib.MENU, window, unsafe { g_strndup(id.bytes()) }, 0) }
+    }
+
+    /// Returns when the dialog is closed.
+    fn ask(self, window: u64, token: u64, what: dialog.Request) uses ffi {
+        let above = if window != 0 && visible(window) { window } else { 0 }
+        let own = bytes.rfind_byte(self.program.bytes(), 47).unwrap_or(0) + 1
+        let answer = match what {
+            dialog.Choose(f) => winui.choose(above, f)
+            dialog.Show(m) => winui.show(above, m, if above != 0 { title_of(above) } else { utf8.lossy(bytes.slice(self.program.bytes(), own, self.program.len())) })
+        }
+        let mut text = "{answer.button}".bytes()
+        for p in answer.paths { text.extend("\n{p}".bytes()) }
+        put(clib.CHOSE, token, unsafe { g_strndup(text) }, 0)
+        host.wake()
+    }
+
+    fn read_clip(self, token: u64, kind: String) uses ffi {
+        let mut to: u64 = 0
+        if let Some(b) = winui.read_clip(shell.desk(), kind.bytes()) {
+            to = win32.room(b.len() + 8)
+            win32.put(to, b.len() as u64)
+            if b.len() > 0 { let same = unsafe { memcpy(to + 8, b) } }
+        }
+        put(clib.CLIP, token, to, 0)
+        host.wake()
+    }
+
+    fn write_clip(self, parts: List[(String, List[u8])]) uses ffi { winui.write_clip(shell.desk(), parts) }
+
+    fn reload(self, window: u64, safe: bool) uses ffi {
+        if has(window, LOST) == 0 {
+            win32.tell(has(window, VIEW), VIEW_RELOAD, List.new())
+            return
+        }
+        // All of its processes are gone: they are started again, by the first window that asks.
+        self.hide_page(window)
+        if win32.call(environment(), 5, List[win32.room(8)]) < 0 { self.start() }
+        self.show_page(window)
+    }
+
+    fn evaluate(self, window: u64, script: List[u8]) uses ffi {
+        let text = win32.wide(script)
+        win32.tell(has(window, VIEW), VIEW_EXECUTE, List[text, 0])
+        win32.free(text)
+    }
+
+    /// It is one for all pages of the app.
+    fn dark(self, on: bool) uses ffi {
+        host.mark("alloy-dark", if on { 2 } else { 1 })
+        shell.each_window(clib.callback("eider_webview2__on_dark"), if on { 1 } else { 0 })
+    }
+
+    fn close(self, window: u64) uses ffi {
+        if has(window, MODAL) != 0 { let before = unsafe { EnableWindow(has(window, PARENT), 1) } }
+        if has(window, FULL) != 0 { win32.free(has(window, PLACE)) }
+        self.hide_page(window)
+        let r = record(window)
+        let parent = has(window, PARENT)
+        for what in List[IDS, KEYS, URL, BRIDGE] { if has(window, what) != 0 { win32.free(has(window, what)) } }
+        if has(window, FULL) != 0 { winui.gone(has(window, MENU)) } // else it goes with the window
+        let none = unsafe { SetWindowLongPtrW(window, -21, 0) }
+        let gone = unsafe { DestroyWindow(window) }
+        win32.free(r)
+        if parent != 0 { let front = unsafe { SetForegroundWindow(parent) } }
+    }
+
+    fn outside(self) -> u64 { self.queue }
+
+    fn turn(self) uses ffi {
+        let m = win32.room(48)
+        win32.put(m, host.marked_as("alloy-wake"))
+        // Every kind of message, also one that has been looked at before.
+        let why = unsafe { MsgWaitForMultipleObjectsEx(1, m, 4294967295, 7423, 4) }
+        // Some at a time: neither those of a busy window nor a task that wakes us again and again keeps the other waiting.
+        for i in 0..64 {
+            let got = unsafe { PeekMessageW(m, 0, 0, 0, 1) }
+            if got == 0 { break }
+            if win32.get_int(m + 8) == 18 { host.quit() } // WM_QUIT
+            let a = unsafe { TranslateMessage(m) }
+            let b = unsafe { DispatchMessageW(m) }
+        }
+        win32.free(m)
+    }
+
+    fn event(self) -> Option[engine.Event] uses ffi {
+        if host.quitting() { return Some(engine.Quit) }
+        let kind = clib.take(self.queue)
+        if kind == 0 { return None }
+        let window = clib.take(self.queue)
+        let first = clib.take(self.queue)
+        let second = clib.take(self.queue)
+        if kind == clib.MESSAGE { return Some(engine.Message(window, first, clib.taken(second))) }
+        if kind == clib.FILE {
+            let request = win32.ask(clib.pointer(first, 0), 3, List.new())
+            let mut path = win32.ask_text(request, 3, List.new())
+            let origin = engine.origin(path)
+            path = bytes.slice(path, origin.len() - 1, path.len())
+            for end in List[35 as u8, 63] { if let Some(i) = bytes.find_byte(path, end, 0) { path = bytes.slice(path, 0, i) } } // # and ?
+            let headers = win32.ask(request, 9, List.new())
+            let name = win32.wide("Range".bytes())
+            let range = win32.ask_text(headers, 3, List[name])
+            win32.free(name)
+            win32.drop(headers)
+            win32.drop(request)
+            return Some(engine.Request(window, first, path, second, range))
+        }
+        if kind == clib.CHOSE {
+            let all = bytes.split(clib.taken(first), 10)
+            let mut paths: List[String] = List.new()
+            for i in 1..all.len() { paths.push(utf8.lossy(all[i])) }
+            let button = match bytes.parse_u64(all[0]) {
+                Some(n) => n as i32
+                None => -1
+            }
+            return Some(engine.Answered(window, dialog.Answer(button, paths)))
+        }
+        if kind == clib.CLIP { return Some(engine.Clip(window, if first == 0 { None } else { Some(self.read(first)) })) }
+        if kind == clib.MENU { return Some(engine.Menu(window, utf8.lossy(clib.taken(first)))) }
+        if kind == clib.DROP { return Some(engine.Dropped(window, winui.dropped(first))) }
+        if kind == clib.BROKEN { return Some(engine.Broken(window)) }
+        if kind == clib.NEWS { return Some(engine.News) }
+        if kind == clib.BUS { return Some(engine.Heard(shell.said(first))) }
+        Some(engine.Closing(window))
+    }
+
+    fn answer(self, message: u64, answer: Result[List[u8], List[u8]]) uses ffi {
+        let (view, id) = (clib.pointer(message, 0), clib.pointer(message, 1))
+        let mut out = "{id} ".bytes()
+        match answer {
+            Ok(b) => {
+                out.push(43)
+                out.extend(b)
+            }
+            Err(why) => {
+                out.push(45)
+                out.extend(why)
+            }
+        }
+        let text = win32.wide(out)
+        win32.tell(view, VIEW_POST, List[text])
+        win32.free(text)
+        win32.drop(view)
+        win32.free(message)
+    }
+
+    fn serve(self, request: u64, status: i32, kind: str, headers: List[(str, List[u8])], body: List[u8]) uses ffi { serve_stream(request, status, kind.bytes(), headers, memory(body), body.len() as u64) }
+
+    fn serve_file(self, request: u64, what: assets.Answer, headers: List[(str, List[u8])], range: List[u8]) uses ffi {
+        let mut name = String.from("")
+        let mut path: u64 = 0
+        let mut held: i32 = -1
+        match what {
+            assets.Disk(at) => {
+                path = win32.path(at)
+                name = at
+            }
+            assets.Held(file, called) => {
+                // By the path that the open file has. As long as it is open here, nobody can put another in its place (alloy.scope).
+                path = win32.room(65536)
+                let size = unsafe { GetFinalPathNameByHandleW(file as u64, path, 32767, 0) }
+                name = called
+                held = file
+            }
+            assets.Bytes(kind, body) => {}
+        }
+        let (stream, size) = if path == 0 { (0 as u64, 0 as u64) } else { stream_of(path) }
+        if path != 0 { win32.free(path) }
+        if held >= 0 { scope.close_it(held) }
+        if stream == 0 {
+            self.serve(request, 404, "text/plain; charset=utf-8", headers, "not found".bytes())
+            return
+        }
+        let kind = assets.content_type(name.bytes()).bytes()
+        let mut head = headers.copy()
+        head.push(("Accept-Ranges", "bytes".bytes()))
+        match assets.range(range, size) {
+            assets.Whole => { serve_stream(request, 200, kind, head, stream, size) }
+            assets.Beyond => {
+                win32.drop(stream)
+                head.push(("Content-Range", "bytes */{size}".bytes()))
+                serve_stream(request, 416, kind, head, 0, 0)
+            }
+            assets.Part(start, end) => {
+                let last = end - 1
+                head.push(("Content-Range", "bytes {start}-{last}/{size}".bytes()))
+                let there = seek(stream, start, 0)
+                if end - start > COPIED { serve_stream(request, 206, kind, head, stream, end - start) } else {
+                    let some = part(stream, end - start)
+                    win32.drop(stream)
+                    serve_stream(request, 206, kind, head, some, end - start)
+                }
+            }
+        }
+    }
+
+    fn read(self, body: u64) -> List[u8] uses ffi {
+        if body == 0 { return List.new() }
+        let size = win32.get(body) as usize
+        let out = if size == 0 { List.new() } else { clib.copied(body + 8, size) }
+        win32.free(body)
+        out
+    }
+
+    fn now(self) -> i64 uses ffi { host.now() }
+}
+
+fn lines(all: List[String]) -> List[u8] {
+    let mut out: List[u8] = List.new()
+    for i in 0..all.len() {
+        if i > 0 { out.push(10) }
+        out.extend(all[i].bytes())
+    }
+    out
+}
+
+fn title_of(window: u64) -> String uses ffi {
+    let at = win32.room(1026)
+    let size = unsafe { GetWindowTextW(window, at, 512) }
+    let out = utf8.lossy(win32.text(at))
+    win32.free(at)
+    out
+}
+extern "c" fn GetWindowTextW(window: u64, into: u64, most: i32) -> i32
+
+/// The frame of a window, dark or light.
+fn dress(window: u64, dark: bool) uses ffi {
+    let at = win32.room(4)
+    win32.put_int(at, if dark { 1 } else { 0 })
+    let done = unsafe { DwmSetWindowAttribute(window, 20, at, 4) }
+    win32.free(at)
+}
+
+/// Each window of this thread, when dark or light is chosen.
+export fn on_dark(window: u64, on: u64) -> i32 uses ffi {
+    comptime if sys.OS == "windows" {
+        let view = has_view(window)
+        if view != 0 {
+            dress(window, on == 1)
+            let more = win32.cast(view, VIEW_13)
+            let profile = win32.ask(more, VIEW_PROFILE, List.new())
+            win32.tell(profile, 9, List[if on == 1 { 2 } else { 1 }])
+            win32.drop(profile)
+            win32.drop(more)
+        }
+    }
+    1
+}
+
+/// The view of a window of ours, and 0 for others, which use what is noted here in their own way.
+fn has_view(window: u64) -> u64 uses ffi {
+    let at = win32.room(64)
+    let size = unsafe { GetClassNameW(window, at, 31) }
+    let ours = win32.text(at) == "AlloyWindow".bytes()
+    win32.free(at)
+    if ours { has(window, VIEW) } else { 0 }
+}
+extern "c" fn GetClassNameW(window: u64, into: u64, most: i32) -> i32

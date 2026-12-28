@@ -6,6 +6,7 @@ import std.fs
 import std.proc
 import std.strings
 import std.utf8
+import alloy_tool.win
 
 pub fn words(all: List[str]) -> List[List[u8]] {
     let mut out: List[List[u8]] = List.new()
@@ -40,6 +41,10 @@ pub fn said(argv: List[List[u8]]) -> Option[String] uses io, fs, net {
 /// Whether the PATH has a program.
 pub fn has(name: str) -> bool uses io, fs {
     let path = utf8.lossy(env.get("PATH".bytes()).unwrap_or(List.new()))
+    if win.on() {
+        for d in strings.split(path, ";") { for end in List["exe", "cmd"] { if fs.exists("{d}/{name}.{end}".bytes()) { return true } } }
+        return false
+    }
     for d in strings.split(path, ":") { if fs.exists("{d}/{name}".bytes()) { return true } }
     false
 }

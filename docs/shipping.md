@@ -1,6 +1,6 @@
 # Shipping an app: packages, updates, reports
 
-On Linux, and packages on macOS too. An app needs an `id` in `alloy.toml` for all of it ([tools.md](tools.md)).
+On Linux; packages on macOS too, and updates and reports on Windows. An app needs an `id` in `alloy.toml` for all of it ([tools.md](tools.md)).
 
 ## Packages
 

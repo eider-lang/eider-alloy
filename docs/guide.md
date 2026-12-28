@@ -73,9 +73,9 @@ Notes keeps an unfinished note with the extension `store`, an ordinary Eider pac
 
 ```js
 test('exports to the file that the user chooses', async (app) => {
-  await app.answer('/tmp/alloy-notes-test.txt')   // in place of the user, in the next dialog
+  await app.answer('target/exported.txt')   // in place of the user, in the next dialog
   await app.click('Export')
-  await app.see('Written to /tmp/alloy-notes-test.txt')
+  await app.see('Written to target/exported.txt')
 })
 ```
 

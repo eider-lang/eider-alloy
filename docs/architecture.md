@@ -47,7 +47,7 @@ One program works with several. It takes one when it starts, by what is installe
 | `webkitgtk-6.0` | Linux, GTK 4 | works; preferred |
 | `webkit2gtk-4.1` | Linux, GTK 3 | works; when 6.0 is not installed |
 | WKWebView | macOS | first version ([macos.md](macos.md), [#28](https://github.com/klxdev/eider-alloy/issues/28)) |
-| WebView2 | Windows | [#29](https://github.com/klxdev/eider-alloy/issues/29) |
+| WebView2 | Windows | first version ([on-windows.md](on-windows.md), [#29](https://github.com/klxdev/eider-alloy/issues/29)) |
 | A pinned engine | all | [#42](https://github.com/klxdev/eider-alloy/issues/42) |
 
 A program is not linked with GTK or WebKit. `webkitgtk.ei` opens the library of the engine it takes, and each function is looked up at

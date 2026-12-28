@@ -13,8 +13,9 @@ web=$here/tests/web
 all=${*:-react angular next nuxt sveltekit solidstart astro}
 export NEXT_TELEMETRY_DISABLED=1 NUXT_TELEMETRY_DISABLED=1 ASTRO_TELEMETRY_DISABLED=1
 . "$here/scripts/window.sh"
-engines=
-for e in webkitgtk-6.0 webkit2gtk-4.1; do has_engine "$e" && engines="$engines $e"; done
+have=
+for e in $engines; do has_engine "$e" && have="$have $e"; done
+engines=$have
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 (cd "$web" && npm ci --no-audit --no-fund --loglevel error) > "$T/npm.log" 2>&1 || { cat "$T/npm.log"; exit 1; }

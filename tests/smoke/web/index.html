@@ -119,6 +119,7 @@
     await becomes('it takes another size', (s) => s.width === 500 && s.height === 350)
     const desktop = await alloy.invoke('desktop')
     const mac = navigator.platform.startsWith('Mac') // whose user in tests/macos/smoke.sh has no pointer
+    const windows = navigator.platform.startsWith('Win') // whose user, tests/windows/desk.c, has none either
     await alloy.invoke('make', { Maximize: { on: true } })
     if (desktop) await becomes('it is maximized', (s) => s.maximized && s.width > 900)
     await alloy.invoke('make', { Maximize: { on: false } })
@@ -137,8 +138,10 @@
     await alloy.invoke('open', false)
     check('it opens again, without a frame', (await alloy.invoke('heard')) === 'second: loaded')
     if (desktop && !mac) {
-      const moved = await alloy.invoke('do', 'drag')
-      check(`the user drags it by its own title bar: ${moved}`, moved.startsWith('moved'))
+      if (!windows) {
+        const moved = await alloy.invoke('do', 'drag')
+        check(`the user drags it by its own title bar: ${moved}`, moved.startsWith('moved'))
+      }
       await alloy.invoke('do', 'close')
       const first = await alloy.invoke('heard')
       check(`the app is asked before it closes: ${first}`, first === 'closing second')
@@ -198,7 +201,12 @@
       check('another program gets the text', (await act('paste-elsewhere')) === 'é copied')
       await act('copy-elsewhere')
       check('and gives it', (await text('text/plain')) === 'from elsewhere')
-      if (mac) {
+      if (mac || windows) {
+        if (windows) {
+          await act('drop')
+          const dropped = await alloy.invoke('heard')
+          check(`a dropped file comes with its path: ${dropped}`, dropped === `file ${from}/one.txt`)
+        }
         await act('first') // in a moment: an open menu holds up commands
         await alloy.invoke('menu', 'popup')
       } else {
@@ -231,7 +239,7 @@
         const notice = await Promise.race([alloy.invoke('notice').catch((e) => e.message), pause(3000).then(() => 'asks the user')])
         check(`a notice: ${notice}`, typeof notice === 'number' || notice === 'asks the user' || notice === 'Notifications are not allowed for this application')
       }
-    } else {
+    } else if (!windows) { // there it would wait for the user
       await alloy.invoke('menu', 'popup')
     }
 
