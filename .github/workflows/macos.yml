@@ -26,7 +26,7 @@ jobs:
         with:
           persist-credentials: false
           repository: klxdev/eider-lang
-          ref: v0.10.11
+          ref: v0.11.0
           path: target/eider-lang
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -34,7 +34,7 @@ jobs:
             target/eider-lang/target/eiderc
             target/eider-lang/target/eiderc-stage0
             target/eider-lang/target/eider-pkg
-          key: eider-v0.10.11-${{ matrix.os }}
+          key: eider-v0.11.0-${{ matrix.os }}
       - name: Eider, from its seed or as it was built before
         run: |
           cd target/eider-lang

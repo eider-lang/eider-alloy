@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.11.0 (2026-12-28)
+
+For Eider 0.11, and a first version for Windows.
 
 - Windows, a first version, with WebView2: windows, commands, files, menus, dialogs, the tray, updates and the tools (docs/on-windows.md).
 

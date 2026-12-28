@@ -66,7 +66,7 @@ Planned, not built; the reasons and sources are in [docs/research.md](docs/resea
 
 ## Trying it
 
-Needs Eider 0.10 (`install.sh` of [eider-lang](https://github.com/klxdev/eider-lang)) and clang to build. To run, WebKitGTK 6.0 or 4.1:
+Needs Eider 0.11 (`install.sh` of [eider-lang](https://github.com/klxdev/eider-lang)) and clang to build. To run, WebKitGTK 6.0 or 4.1:
 `webkitgtk6.0` or `webkit2gtk4.1` on Fedora, `libwebkitgtk-6.0-4` or `libwebkit2gtk-4.1-0` on Debian and Ubuntu. No development packages.
 
 ```sh
