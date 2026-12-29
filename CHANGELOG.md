@@ -10,7 +10,7 @@ For coding agents, and for people who want to know what went wrong.
 - `alloy new` writes an `AGENTS.md`, which tells coding agents how to work on the app.
 - `--json` for `test`, `page` and `crash`; code that does not build has the file, line, message and fix of each error, from every command.
 - A test that fails says at which line, and what the page has instead of what it looked for.
-- macOS: code that does not build ended the app under `alloy dev`. It shows the error over the page now.
+- macOS: code that does not build ended the app under `alloy dev`. It shows the error over the page now, and closes in order when it is built again.
 - macOS: an installed `alloy` did not find its templates, so `alloy new` and `alloy test` failed.
 - For those who write an engine: `engine.Engine` has `picture`, and `engine.Event` has `Pictured`.
 

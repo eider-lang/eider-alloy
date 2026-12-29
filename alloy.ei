@@ -496,8 +496,8 @@ fn drive[E: engine.Engine](app: App, ui: E) uses threads, ffi {
     if !session.end(inout run.pages, ui, notes, app.link.credits) { host.leave() }
 }
 
-/// In a development build: waits for what `alloy page` asks, in a file beside that of `alloy dev`, and on macOS, where no signal comes, for
-/// news in that one.
+/// In a development build: waits for what `alloy page` asks, in a file beside that of `alloy dev`, and on macOS, where a
+/// signal would end the app at once, for news in that one and for the file that asks it to end.
 fn listen(at: String, notes: Chan[session.Note], over: atomic.Atomic, pause: Chan[bool]) uses ffi {
     let mut before = host.file(at)
     while over.load(atomic.SeqCst) == 0 {
@@ -513,6 +513,10 @@ fn listen(at: String, notes: Chan[session.Note], over: atomic.Atomic, pause: Cha
             }
         }
         comptime if sys.OS == "macos" {
+            if host.is_there("{at}.stop") {
+                host.quit()
+                return
+            }
             let now = host.file(at)
             if now != before {
                 before = now

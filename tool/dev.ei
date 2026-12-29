@@ -69,9 +69,10 @@ fn start(a: build.App, url: String, display: String) -> Result[child.Child, Stri
     child.start_with(List[a.program.bytes()], o)
 }
 
-/// Ends the app. Windows has no signal for it, so there the app looks for a file (alloy/shell.ei), and has three seconds.
+/// Ends the app. Windows has no signal for it, and on macOS one ends it on the spot, so there the app looks for a file (alloy/shell.ei, and `listen` in
+/// alloy.ei), and has three seconds.
 fn stop(a: build.App, app: child.Child) uses io, fs, net, clock {
-    if win.on() {
+    if sys.OS != "linux" {
         let wrote = fs.write_text("{a.out}/error.txt.stop".bytes(), "")
         for i in 0..60 {
             if child.try_wait(app.pid).unwrap_or(None).is_some() { return }

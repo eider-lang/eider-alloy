@@ -137,6 +137,7 @@ for e in $engine; do
   wait $window; code=$?
   grep "built again" "$T/$e/err"
   grep -q "^How to fix it" "$T/$e/err" && echo "ok   $e: alloy dev says how to fix a crash" || { echo "FAIL $e: no advice"; fail=1; }
+  ! grep -q " app$" "$T/reports.log" && echo "ok   $e: and closed in order each time" || { echo "FAIL $e: it did not close in order"; fail=1; }
   grep -q "^ended" "$T/$e/out" || { cat "$T/$e/out" "$T/$e/err"; echo "FAIL $e: the app did not end with alloy dev"; fail=1; }
 done
 [ $fail = 0 ] && echo "ALL OK"
