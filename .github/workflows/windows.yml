@@ -47,7 +47,13 @@ jobs:
       - if: matrix.run != 'package'
         run: for s in ${{ matrix.run }}; do echo "== $s"; sh "scripts/$s.sh" || exit 1; done
       - if: matrix.run == 'package'
-        run: sh scripts/package.sh build packages && sh scripts/package.sh try packages/*-setup.exe
+        run: |
+          sh scripts/package.sh build packages
+          # Some Windows 10 have no WebView2, which the installer gets then
+          for f in "/c/Program Files (x86)/Microsoft/EdgeWebView/Application"/*/Installer/setup.exe; do
+            MSYS_NO_PATHCONV=1 "$f" --uninstall --msedgewebview --system-level --force-uninstall || echo "its uninstaller ended with $?"
+          done
+          sh scripts/package.sh try packages/*-setup.exe
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: matrix.run == 'package'
         with:

@@ -50,7 +50,6 @@ On Windows, with [NSIS](https://nsis.sourceforge.io) (`winget install NSIS.NSIS`
   the command names those that it leaves out.
 - Where WebView2 is missing, as on some Windows 10, it gets Microsoft's installer for it from the web.
 - A newer installer replaces the app, also while it runs. `/S` installs without a question, and `/D=<directory>`, as the last word, says where.
-- After an update by `app.updates` the settings still show the version that was installed.
 
 Windows warns of a program that is not signed. `ALLOY_SIGN` is the command that signs a file, with `%1` for the file and without quotes around it. It signs the program, the installer and what
 removes the app, and `alloy release` uses it too:

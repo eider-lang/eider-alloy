@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.11.4 (2026-12-29)
+
+- Windows: after an update by `app.updates` the settings show the app's new version. They kept the one that was installed.
+- Windows: that the installer gets WebView2 where it is missing is tested now.
+
 ## 0.11.3 (2026-12-29)
 
 New addresses.

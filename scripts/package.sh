@@ -33,9 +33,12 @@ try)
     link="$(cygpath "$APPDATA")/Microsoft/Windows/Start Menu/Programs/Alloy's parcel.lnk"
     classes='HKCU\Software\Classes' about='HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\org.example.alloy_parcel'
     has() { if [ -n "$3" ]; then reg query "$1" /v "$3"; else reg query "$1" /ve; fi 2> /dev/null | grep -qF "$2" || die "$1 $3 is not $2: $(reg query "$1" 2>&1)"; }
+    webview2() { sh "$here/scripts/alloy.sh" doctor | grep -o "^ok   WebView2.*"; }
+    before=$(webview2)
     "$file" /S || die "it does not install: $?"
     [ -f "$program" ] && [ -f "$at/uninstall.exe" ] || die "it installs nothing: $(ls "$at" 2>&1)"
     echo "ok   it installs"
+    if [ -z "$before" ]; then [ -n "$(webview2)" ] || die "it does not get WebView2"; echo "ok   it gets WebView2, which was missing"; fi
     [ -f "$link" ] || die "its entry in the start menu"
     has "$about" 0.4.2 DisplayVersion; has "$about" "Alloy's parcel" DisplayName
     opens="\"$(cygpath -w "$program")\" \"%1\""

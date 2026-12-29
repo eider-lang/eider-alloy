@@ -108,12 +108,22 @@ pub fn at_start(start: String) -> bool uses ffi {
 }
 
 /// The app is up: a new version is accepted.
-pub fn up(start: String) uses ffi {
+pub fn up(start: String, id: String) uses ffi {
+    comptime if sys.OS == "windows" { listed(start, id) }
     let program = unit(start)
     let s = state(program)
     if s.len() != 3 || s[0] != String.from("trying") || s[1] == String.from("0") { return } // 0: it waits for its first start
     gone(with(program, ".update"))
     gone(with(program, ".old"))
+}
+
+/// Among the installed apps in the settings of Windows, where the installer (tool/setup.ei) has put this program, is the version that runs: also
+/// after an update, and after one that was taken back.
+fn listed(program: String, id: String) uses ffi {
+    let at = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{id}"
+    let version = host.about()[1]
+    if id.len() == 0 || strings.to_lower(win32.slashes(win32.registry(win32.USER, at, "InstallLocation"))) != strings.to_lower(dir_of(program)) { return }
+    if win32.registry(win32.USER, at, "DisplayVersion") != version.bytes() { let done = win32.register(at, String.from("DisplayVersion"), version) }
 }
 
 /// What is at `url`, no more than `most` bytes.

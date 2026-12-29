@@ -52,9 +52,15 @@ release 1.0.0 one false
 if [ -n "$mac" ]; then cp -R "$T"/1.0.0/updates/target/*.app "$T/app/$name"; else cp "$T/site/updates-1.0.0-$machine" "$T/app/$name"; fi
 release 1.1.0 one false
 : > "$T/log"
+if [ -n "$exe" ]; then # as the installer lists it in the settings of Windows
+  listed='HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\'$(sed -n 's/^id = "\(.*\)"/\1/p' "$here/tests/updates/alloy.toml")
+  trap 'kill $server 2> /dev/null; MSYS_NO_PATHCONV=1 reg delete "$listed" /f > /dev/null 2>&1; rm -rf "$T"' EXIT
+  for v in "InstallLocation $(cygpath -w "$T/app")" "DisplayVersion 1.0.0"; do MSYS_NO_PATHCONV=1 reg add "$listed" /v "${v%% *}" /d "${v#* }" /f > /dev/null; done
+fi
 start "a new version" "runs 1.0.0" "installed 1.1.0" "runs 1.1.0" newest
 is "as a patch" "$(grep -a -o 'GET /updates[^ ]*' "$T/log")" "GET /updates-1.0.0-1.1.0-$machine.patch"
 is "and nothing is left of it" "$(ls "$T/app")" "$name"
+[ -z "$exe" ] || is "and the settings of Windows have its version" "$(MSYS_NO_PATHCONV=1 reg query "$listed" /v DisplayVersion | tr -d '\r' | awk '$1 == "DisplayVersion" { print $3 }')" 1.1.0
 [ -z "$mac" ] || codesign --verify --strict "$T/app/$name" || { echo "FAIL the signature of the new version"; fail=1; }
 cp "$list" "$T/list-1.1.0"
 

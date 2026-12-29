@@ -639,7 +639,7 @@ impl Run {
             let what = words[0]
             if what == "ready".bytes() {
                 if !self.pages[i].shown { self.show(ui, i) }
-                updater.up(self.app.desk.program)
+                updater.up(self.app.desk.program, self.app.id)
                 if host.marked("alloy_test") && !self.testing && self.pages[i].name == String.from("main") {
                     self.testing = true
                     let text = host.file(utf8.lossy(host.variable("ALLOY_TEST")))

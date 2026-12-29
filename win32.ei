@@ -8,6 +8,7 @@
 
 import core.sys
 import std.bytes
+import std.strings
 import std.utf8
 import alloy.clib
 
@@ -238,8 +239,8 @@ export fn on_drop(self: u64) -> u32 { 1 }
 // ---- the registry
 
 /// A text, empty when it is not there.
-pub fn registry(key: u64, at: str, name: str) -> List[u8] uses ffi {
-    let (p, n) = (wide(at.bytes()), wide(name.bytes()))
+pub fn registry[A: strings.Text](key: u64, at: A, name: str) -> List[u8] uses ffi {
+    let (p, n) = (wide(at.text().bytes()), wide(name.bytes()))
     let size = clib.numbers(List[2000])
     let to = room(2002)
     let failed = unsafe { RegGetValueW(key, p, n, 2, 0, to, size) }
