@@ -1,9 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.11.3 (2026-12-29)
 
-- On macOS build with Eider 0.11.2 or later: apps that an earlier 0.11 has built can end without a word, rarely (docs/macos.md).
-- Alloy has moved to github.com/eider-lang/eider-alloy. The old addresses lead there.
+New addresses.
+
+- Alloy is at github.com/eider-lang/eider-alloy, and takes eider-json from github.com/eider-lang. A package is known by its address, so an app that takes this version changes all its `github.com/klxdev/eider-*.git` to `github.com/eider-lang/eider-*.git` together, and the versions of Eider's other libraries to 0.11.1 or later. An app that stays on 0.11.2 still builds.
+- On macOS build with Eider 0.11.3, and build apps again that an earlier 0.11 has built: those of 0.11.0 and 0.11.1 can end without a word, rarely, and with 0.11.3 short waits end in time (docs/macos.md).
 
 ## 0.11.2 (2026-12-28)
 

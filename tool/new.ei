@@ -49,7 +49,7 @@ pub fn create(home: String, version: String, released: bool, kind: String, dir: 
         }
         let wrote = fs.write_text("{app}/.gitignore".bytes(), "dist/\nnode_modules/\ntarget/\n")?
     }
-    let from = if released { "git = \"https://github.com/klxdev/eider-alloy.git\"\nversion = \"{version}\"" } else { "path = \"{home}\"" }
+    let from = if released { "git = \"https://github.com/eider-lang/eider-alloy.git\"\nversion = \"{version}\"" } else { "path = \"{home}\"" }
     for f in fs.walk(app.bytes(), List.new())? {
         let at = utf8.lossy(fs.join(app.bytes(), f))
         if fs.is_dir(at.bytes()) { continue }

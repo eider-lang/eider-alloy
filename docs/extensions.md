@@ -22,6 +22,6 @@ The app depends on the package and calls `store.add(inout app)` after it has set
 - **What it can reach.** `alloy caps` lists it like any package, and a build fails when a new version has come to reach more. One that uses `alloy.scope` for its files
   needs no `fs`.
 - **Who may call it.** The window "main", and others only what the app grants them: `app.grant("settings", List["store.get"])`.
-- **Versions.** Take the same Alloy as the app: a dependency on `https://github.com/klxdev/eider-alloy.git`. The one here has a path, because it lies beside it.
+- **Versions.** Take the same Alloy as the app: a dependency on `https://github.com/eider-lang/eider-alloy.git`. The one here has a path, because it lies beside it.
 
 There is no access to the native window yet.

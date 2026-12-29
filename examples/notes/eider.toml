@@ -12,5 +12,5 @@ path = "../../extensions/store"
 uses = []
 
 [deps.json]
-git = "https://github.com/klxdev/eider-json.git"
-version = "0.11.0"
+git = "https://github.com/eider-lang/eider-json.git"
+version = "0.11.1"

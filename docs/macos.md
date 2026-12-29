@@ -1,10 +1,10 @@
 # macOS
 
 A first version ([#28](https://github.com/eider-lang/eider-alloy/issues/28)), for macOS 11 and later. The smoke test runs on macOS 15 with
-Intel and on macOS 26 with Apple Silicon, with real keys. It needs Eider 0.11.2 or a later 0.11:
+Intel and on macOS 26 with Apple Silicon, with real keys. It needs Eider 0.11.3 or a later 0.11:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/eider-lang/eider-lang/v0.11.2/install.sh | sh -s -- --toolchain-version 0.11
+curl -fsSL https://raw.githubusercontent.com/eider-lang/eider-lang/v0.11.3/install.sh | sh -s -- --toolchain-version 0.11
 ```
 
 **Build apps again that Eider 0.11.0 or 0.11.1 has built for macOS.** With those a program can end without a word, rarely, when one of its threads ends
