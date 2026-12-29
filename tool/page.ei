@@ -1,0 +1,71 @@
+//! `alloy page`: looks at the page of the app that `alloy dev` shows, and uses it. The app looks for a file that asks (alloy.ei, `listen`), runs
+//! js/page.js in the page, and writes the answer into another. Only a development build does.
+
+import std.bytes
+import std.fs
+import std.strings
+import std.time
+import std.utf8
+import alloy_tool.build
+import alloy_tool.say
+
+/// The verbs: how many words follow, at least and at most.
+pub fn verbs() -> List[(str, usize, usize)] { List[("look", 0, 0), ("click", 1, 1), ("type", 2, 2), ("press", 1, 2), ("wait", 1, 1), ("console", 0, 0), ("call", 1, 2), ("eval", 1, 1), ("picture", 1, 1)] }
+
+/// What stands on a line of its own, with something else there.
+pub fn filled(text: String, mark: str, with: String) -> String { strings.replace(text, "\n{mark}\n", "\n{with}\n") }
+
+/// The answer, and whether it is a good one.
+pub fn ask(a: build.App, home: String, window: String, words: List[String], json: bool) -> Result[(bool, String), String] uses io, fs, clock {
+    let verb = words[0]
+    let mut fits = false
+    let mut all: List[String] = List.new()
+    for (name, least, most) in verbs() {
+        all.push(String.from(name))
+        if verb == String.from(name) { fits = words.len() > least && words.len() <= most + 1 }
+    }
+    let list = strings.join(all, ", ")
+    if !all.contains(verb) { return Err("alloy page {verb}: there are only {list}") }
+    if !fits { return Err("alloy page {verb}: too few or too many words. Put quotes around a text that has spaces: alloy page click \"Save as\"") }
+    let mut kind = String.from("run")
+    let mut what = String.from("")
+    if verb == String.from("picture") {
+        kind = verb
+        what = utf8.lossy(fs.absolute(words[1].bytes())?)
+        let gone = fs.remove_all(what.bytes())
+    } else {
+        let page = filled(fs.read_text("{home}/js/page.js".bytes())?, "DRIVE", fs.read_text("{home}/js/drive.js".bytes())?)
+        what = strings.replace(page, "'FORMAT'", if json { "'json'" } else { "'text'" })
+        what = filled(what, "CODE", if verb == String.from("eval") { words[1] } else { String.from("0") })
+        what = strings.replace(what, "= WORDS\n", "= {say.texts(words)}\n")
+    }
+    let at = "{a.out}/error.txt"
+    let id = "{time.mono_ns() / 1000}" // of this question: another one may be asked at the same time
+    let answered = "{at}.told-{id}"
+    for i in 0..60 { if fs.exists("{at}.ask".bytes()) { time.sleep_ms(30) } }
+    let wrote = fs.write_text("{at}.ask-{id}".bytes(), "{id}\n{window}\n{kind}\n{what}")?
+    let there = fs.rename("{at}.ask-{id}".bytes(), "{at}.ask".bytes())?
+    let from = time.mono_ms()
+    while time.mono_ms() - from < 45000 {
+        time.sleep_ms(30)
+        if time.mono_ms() - from > 2000 && fs.exists("{at}.ask".bytes()) {
+            let gone = fs.remove_all("{at}.ask".bytes())
+            return Err("{a.name} is not running for development. Start it first, and leave it running: alloy dev")
+        }
+        let told = fs.read_text(answered.bytes()).unwrap_or(String.from(""))
+        if let Some((_, answer)) = strings.split_once(told, "\n") {
+            let answer = strings.replace(answer, "(lib:", "(main.ei:") // eiderc's name for the file of app_main
+            let gone = fs.remove_all(answered.bytes())
+            let bad = "{{\"ok\":false,\"error\":"
+            if json {
+                let good = !strings.starts_with(answer, "{{\"ok\":false")
+                let out = if good && kind == String.from("picture") { "{{\"ok\":true,\"file\":{say.text(what)}}}" } else { answer }
+                return Ok((good, out))
+            }
+            if strings.starts_with(answer, bad) { return Err(strings.trim_suffix(strings.trim_prefix(answer, "{bad}\""), "\"}}")) } // the app says it, not the page
+            if kind == String.from("picture") { return Ok((true, "wrote {what}")) }
+            return Ok((strings.starts_with(answer, "+"), utf8.lossy(bytes.slice(answer.bytes(), 1, answer.len()))))
+        }
+    }
+    Err(String.from("the page did not answer within 45 seconds: it is busy, or was loaded again meanwhile"))
+}

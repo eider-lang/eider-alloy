@@ -38,6 +38,11 @@ extern "c" fn g_object_class_find_property(class: u64, name: u64) -> u64
 extern "c" fn g_value_set_int(value: u64, n: i32)
 extern "c" fn g_value_set_boolean(value: u64, on: i32)
 
+extern "c" fn webkit_web_view_get_snapshot(view: u64, region: i32, options: i32, stop: u64, call: u64, data: u64)
+extern "c" fn webkit_web_view_get_snapshot_finish(view: u64, result: u64, error: u64) -> u64
+extern "c" fn gdk_texture_save_to_png(texture: u64, path: u64) -> i32 // GTK 4
+extern "c" fn cairo_surface_write_to_png(surface: u64, path: u64) -> i32 // GTK 3
+extern "c" fn cairo_surface_destroy(surface: u64) // GTK 3
 extern "c" fn gtk_settings_get_default() -> u64
 extern "c" fn gtk_init_check(argc: u64, argv: u64) -> i32
 extern "c" fn gtk_box_new(direction: i32, space: i32) -> u64
@@ -175,6 +180,20 @@ export fn on_stop(data: u64) -> i32 uses ffi {
 export fn on_news(queue: u64) -> i32 uses ffi {
     clib.put(queue, clib.NEWS, 0, 0, 0)
     1
+}
+
+/// The picture that `picture` wanted. `box` has the queue, the token, the path, and 1 on GTK 4.
+export fn on_picture(view: u64, result: u64, box: u64) uses ffi {
+    let (queue, token, path, gtk4) = (clib.pointer(box, 0), clib.pointer(box, 1), clib.pointer(box, 2), clib.pointer(box, 3))
+    let image = unsafe { webkit_web_view_get_snapshot_finish(view, result, 0) } // a GdkTexture, or in GTK 3 a surface of cairo
+    let mut done = false
+    if image != 0 {
+        done = if gtk4 == 1 { unsafe { gdk_texture_save_to_png(image, path) != 0 } } else { unsafe { cairo_surface_write_to_png(image, path) == 0 } }
+        if gtk4 == 1 { unsafe { g_object_unref(image) } } else { unsafe { cairo_surface_destroy(image) } }
+    }
+    clib.put(queue, clib.PICTURE, token, if done { 1 } else { 0 }, 0)
+    unsafe { g_free(path) }
+    unsafe { g_free(box) }
 }
 
 /// GTK 3's delete-event.
@@ -483,6 +502,11 @@ impl engine.Engine for WebKitGtk {
         unsafe { webkit_web_view_evaluate_javascript(g_object_get_data(window, "alloy-view"), script, 0, 0, 0, 0, 0) }
     }
 
+    fn picture(self, window: u64, token: u64, path: String) uses ffi {
+        let box = clib.numbers(List[self.queue, token, unsafe { g_strndup(path.bytes()) }, if self.gtk4 { 1 } else { 0 }])
+        unsafe { webkit_web_view_get_snapshot(g_object_get_data(window, "alloy-view"), 0, 0, 0, clib.callback("eider_webkitgtk__on_picture"), box) } // what can be seen of it
+    }
+
     fn dark(self, on: bool) uses ffi {
         let settings = unsafe { gtk_settings_get_default() }
         // GTK 4.20 has a setting of its own for it, which WebKitGTK then goes by. An enum: 2 is dark, 3 light.
@@ -537,6 +561,7 @@ impl engine.Engine for WebKitGtk {
         if kind == clib.CLIP { return Some(engine.Clip(window, if first == 0 { None } else { Some(clib.unpacked(first)) })) }
         if kind == clib.DROP { return Some(engine.Dropped(window, gtk.dropped(first))) }
         if kind == clib.BUS { return Some(engine.Heard(bus.heard(first, second))) }
+        if kind == clib.PICTURE { return Some(engine.Pictured(window, first == 1)) }
         if kind == clib.NEWS { return Some(engine.News) }
         if kind == clib.BROKEN { return Some(engine.Broken(window)) }
         Some(engine.Closing(window))

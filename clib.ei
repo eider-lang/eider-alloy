@@ -168,6 +168,7 @@ pub const DROP: u64 = 7
 pub const BUS: u64 = 8
 pub const BROKEN: u64 = 9
 pub const NEWS: u64 = 10
+pub const PICTURE: u64 = 11
 
 /// The eight bytes of a number, as the processor has them.
 pub fn raw(number: u64) -> List[u8] {

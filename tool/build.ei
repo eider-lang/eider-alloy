@@ -133,7 +133,7 @@ fn prepare(a: App) -> Result[bool, String] uses io, fs, net {
         if let Some(rest) = strings.strip_prefix(strings.trim(line), "\"") {
             let name = strings.trim_suffix(rest, "\",")
             if !win.on() && windows(name) { names.push(name) }
-            for p in List["g_", "gcry_", "gdk_", "gtk_", "webkit_", "jsc_", "soup_", "objc_", "class_", "sel_", "CF"] {
+            for p in List["g_", "gcry_", "gdk_", "gtk_", "webkit_", "jsc_", "soup_", "cairo_", "objc_", "class_", "sel_", "CF"] {
                 if strings.starts_with(name, p) && (sys.OS != "macos" || !mac(p)) { names.push(name) }
             }
         }

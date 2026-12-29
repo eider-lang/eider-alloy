@@ -1,0 +1,308 @@
+//! `alloy crash`: what went wrong in an app, from the reports that it keeps (alloy/report.ei), with the place in its source and what to do.
+//! It gives advice only for causes that it knows. For the others it says that it does not know, and where to look.
+
+import core.sys
+import std.bytes
+import std.fs
+import std.strings
+import std.utf8
+import alloy_tool.build
+import alloy_tool.say
+
+/// An entry of reports.log.
+type Entry = { time: String, version: String, kind: String, place: String, lines: List[String] }
+
+type Crash = {
+    entry: Entry,
+    what: String,           // in one sentence
+    file: String,           // of the app, or ""
+    line: usize,
+    code: List[String],
+    called: String,         // from where
+    known: bool,            // whether the cause is
+    fix: List[String],
+    look: List[String],     // more places
+    note: String,
+}
+
+fn none() -> String { String.from("") }
+
+/// The directory of the app's reports: alloy/system.ei, `dirs`.
+pub fn log_of(a: build.App) -> String uses io {
+    let id = if a.about.id.len() > 0 { a.about.id } else { a.name }
+    if sys.OS == "windows" {
+        let local = strings.replace(build.variable("LOCALAPPDATA"), "\\", "/")
+        return "{local}/{id}/State/reports.log"
+    }
+    let home = build.variable("HOME")
+    if sys.OS == "macos" { return "{home}/Library/Application Support/{id}/State/reports.log" }
+    let state = build.variable("XDG_STATE_HOME")
+    if strings.starts_with(state, "/") { "{state}/{id}/reports.log" } else { "{home}/.local/state/{id}/reports.log" }
+}
+
+fn entries(log: String) -> List[Entry] {
+    let mut out: List[Entry] = List.new()
+    for l in strings.lines(log) {
+        if let Some(more) = strings.strip_prefix(l, "  ") {
+            if out.len() > 0 {
+                let mut last = out[out.len() - 1].copy()
+                last.lines.push(more)
+                out[out.len() - 1] = last
+            }
+            continue
+        }
+        let w = strings.split(l, " ")
+        if w.len() < 3 { continue }
+        let mut rest: List[String] = List.new()
+        for i in 3..w.len() { rest.push(w[i]) }
+        out.push(Entry(w[0], w[1], w[2], strings.join(rest, " "), List.new()))
+    }
+    out
+}
+
+fn has(text: String, part: str) -> bool { bytes.find(text.bytes(), part.bytes(), 0).is_some() }
+
+/// What each trap of Eider means: how it begins, what happened, and what to do.
+fn traps() -> List[(str, str, List[str])] {
+    List[
+        ("index out of bounds", "it asked a list for an item that the list does not have", List["Check the index first: `if i < list.len() {{ .. }}`.", "If the page sends the index, answer a wrong one with `return Err(String.from(\"..\"))`: the page can show that."]),
+        ("called `unwrap` on a None value", "it used a value that was not there: `unwrap` on None", List["Say what happens without the value, in place of `.unwrap()`: `match x {{ Some(v) => .., None => return Err(String.from(\"..\")) }}`, or `x.unwrap_or(..)`."]),
+        ("called `unwrap` on an Err value", "it went on after an error: `unwrap` on Err", List["Hand the error on: `?` in place of `.unwrap()`, in a function that returns a Result. The page gets it as an error that it can show.", "Then see to the error itself."]),
+        ("division by zero", "it divided by zero", List["Check the divisor first, and say what the result is without one: `if n == 0 {{ return .. }}`."]),
+        ("integer overflow", "a number became too large or too small for its type", List["Use a larger type, such as i64, or check the numbers before you calculate with them. Below zero, an unsigned type such as usize overflows too: `list.len() - 1` of an empty list."]),
+        ("integer conversion out of range", "a number does not fit into the type that `as` makes of it", List["Check the number before `as`, or keep the larger type."]),
+        ("assertion failed", "something that the code asserts was not so", List["Find out which is wrong, the assertion or what it was given. For what a user can cause, return an Err instead."]),
+    ]
+}
+
+/// The same for errors of the page. WebKit and Chromium have words of their own.
+fn faults() -> List[(str, str, List[str])] {
+    List[
+        ("no such command", "the page called a command that the app does not have", List["Add it to main.ei: `app.command(\"name\", |argument: String| -> Result[String, String] {{ .. }})`, or correct the name in the page. `alloy types` lists what there is."]),
+        ("this window may not call it", "the page called a command that this window has no right to", List["Allow it in main.ei with `app.grant` (docs/security.md), or call it from the window that may."]),
+        ("too many calls at once", "the page made more calls than the app takes at once", List["Wait for an answer before you call again, and look for a call in a loop or in an effect that starts itself."]),
+        ("Can't find variable", "the page used a name that does not exist", List["Correct the name, or import it."]),
+        ("is not defined", "the page used a name that does not exist", List["Correct the name, or import it."]),
+        ("is not an object", "the page used a value that was not there", List["Handle the case that it is missing: `value?.name`, or show something else until it has come."]),
+        ("Cannot read properties of", "the page used a value that was not there", List["Handle the case that it is missing: `value?.name`, or show something else until it has come."]),
+        ("is not a function", "the page called something that is no function", List["Check the name and what the value is there: `console.log(typeof value)`."]),
+        ("AlloyError", "a command of the app answered with an error, and the page did not catch it", List["Catch it where the page calls the command: `try {{ await alloy.invoke(..) }} catch (error) {{ .. }}`, and show `error.message`."]),
+    ]
+}
+
+/// The app's own files that end in one of these.
+fn sources(a: build.App, ends: List[str]) -> List[String] uses fs {
+    let mut out: List[String] = List.new()
+    for f in fs.walk(a.dir.bytes(), List["node_modules".bytes(), "target".bytes(), "dist".bytes(), ".git".bytes(), ".vendor".bytes()]).unwrap_or(List.new()) {
+        let name = strings.replace(utf8.lossy(f), "\\", "/")
+        for end in ends { if strings.ends_with(name, end) { out.push(name) } }
+    }
+    out
+}
+
+fn lines_of(a: build.App, file: String) -> List[String] uses fs { strings.split(fs.read_text("{a.dir}/{file}".bytes()).unwrap_or(none()), "\n") }
+
+/// A line with those around it, and a mark before it.
+fn around(lines: List[String], line: usize) -> List[String] {
+    let mut out: List[String] = List.new()
+    if line == 0 || line > lines.len() { return out }
+    let from = if line > 3 { line - 2 } else { 1 }
+    for n in from..line + 3 {
+        if n > lines.len() || (n == lines.len() && lines[n - 1].len() == 0) { break }
+        out.push(if n == line { "> {n}  {lines[n - 1]}" } else { "  {n}  {lines[n - 1]}" })
+    }
+    out
+}
+
+fn indent(l: String) -> usize { l.len() - strings.trim_start(l).len() }
+
+/// Where the app defines the handler of a command: the file, and its first and last line.
+fn handler(a: build.App, command: String) -> Option[(String, usize, usize)] uses fs {
+    for file in sources(a, List[".ei"]) {
+        let lines = lines_of(a, file)
+        for i in 0..lines.len() {
+            if !has(lines[i], "(\"") || bytes.find(lines[i].bytes(), "(\"{command}\"".bytes(), 0).is_none() || strings.starts_with(strings.trim(lines[i]), "//") { continue }
+            let deep = indent(lines[i])
+            let mut end = i
+            for k in i + 1..lines.len() {
+                if strings.trim(lines[k]).len() == 0 { continue }
+                if indent(lines[k]) < deep || (indent(lines[k]) == deep && !strings.starts_with(strings.trim(lines[k]), "}}")) { break }
+                end = k
+                if indent(lines[k]) == deep { break }
+            }
+            return Some((file, i + 1, end + 1))
+        }
+    }
+    None
+}
+
+/// `text (file:12)`: the text and the place.
+fn placed(text: String) -> (String, String, usize) {
+    if let Some(k) = bytes.rfind_byte(text.bytes(), 40) {
+        if k == 0 { return (text, none(), 0) }
+        let i = k - 1
+        let inside = strings.trim_suffix(utf8.lossy(bytes.slice(text.bytes(), i + 2, text.len())), ")")
+        if let Some((file, line, _)) = say.place(inside) { return (utf8.lossy(bytes.slice(text.bytes(), 0, i)), file, bytes.parse_u64(line.bytes()).unwrap_or(0) as usize) }
+    }
+    (text, none(), 0)
+}
+
+/// The first place of a page's stack that is a file of the app. A page that has been built has other files than the source, and is not looked up.
+fn in_page(a: build.App, lines: List[String]) -> Option[(String, usize)] uses fs {
+    for l in lines {
+        let start = bytes.find(l.bytes(), "://".bytes(), 0).unwrap_or(l.len())
+        if start == l.len() { continue }
+        let rest = strings.trim_suffix(utf8.lossy(bytes.slice(l.bytes(), start + 3, l.len())), ")")
+        let slash = bytes.find_byte(rest.bytes(), 47, 0).unwrap_or(0)
+        if let Some((path, line, _)) = say.place(utf8.lossy(bytes.slice(rest.bytes(), slash + 1, rest.len()))) {
+            let mut name = strings.split(path, "?")[0]
+            if name.len() == 0 { name = String.from("index.html") }
+            for file in List["web/{name}", name] {
+                if name.len() > 0 && !has(name, "node_modules") && !strings.starts_with(name, "assets/") && fs.exists("{a.dir}/{file}".bytes()) {
+                    let n = bytes.parse_u64(line.bytes()).unwrap_or(0) as usize
+                    if n <= lines_of(a, file).len() { return Some((file, n)) }
+                }
+            }
+        }
+    }
+    None
+}
+
+fn owned(all: List[str]) -> List[String] {
+    let mut out: List[String] = List.new()
+    for one in all { out.push(String.from(one)) }
+    out
+}
+
+fn explain(a: build.App, e: Entry) -> Crash uses fs {
+    let first = if e.lines.len() > 0 { e.lines[0] } else { none() }
+    let mut c = Crash(e, none(), none(), 0, List.new(), none(), false, List.new(), List.new(), none())
+    if a.about.version.len() > 0 && e.version != a.about.version { c.note = "The report is from version {e.version}, and the source here is {a.about.version}: lines may have moved." }
+    if e.kind == String.from("handler") {
+        let (why, file, line) = placed(first)
+        c.called = "the command \"{e.place}\", from the page"
+        c.what = "it stopped with \"{why}\""
+        for (begins, means, how) in traps() {
+            if strings.starts_with(why, begins) {
+                c.known = true
+                c.what = String.from(means)
+                c.fix = owned(how)
+                if let Some((_, more)) = strings.split_once(why, "value: ") { c.what = "{means}, which says \"{more}\"" }
+                break
+            }
+        }
+        let own = handler(a, e.place)
+        if line > 0 && file.len() > 0 && fs.exists("{a.dir}/{file}".bytes()) {
+            c.file = file
+            c.line = line
+        } else if let Some((at, from, to)) = own {
+            // The trap is in Eider's library or a package, and Eider does not say who called it.
+            c.file = at
+            let lines = lines_of(a, at)
+            for n in from..to + 1 { if !has(why, "unwrap") || has(lines[n - 1], ".unwrap()") { c.look.push("{at}:{n}  {strings.trim(lines[n - 1])}") } }
+            if has(why, "unwrap") && c.look.len() == 1 {
+                for n in from..to + 1 { if has(lines[n - 1], ".unwrap()") { c.line = n } }
+                c.look = List.new()
+            } else {
+                c.line = from
+                if !has(why, "unwrap") || c.look.len() == 0 { c.look = List["{at}:{from} to {to}, the handler, and the functions that it calls"] }
+            }
+        }
+        if !c.known { c.look.push(String.from("The words are the app's own or a library's: look for them in the source.")) }
+    } else if e.kind == String.from("page") {
+        c.called = "the window \"{e.place}\""
+        c.what = "the page had an error that nothing caught: {first}"
+        for (part, means, how) in faults() {
+            if has(first, part) {
+                c.known = true
+                c.what = "{means}: {first}"
+                c.fix = owned(how)
+                break
+            }
+        }
+        if let Some((file, line)) = in_page(a, e.lines) { // no line of the file: a script of `alloy page`
+            c.file = file
+            c.line = line
+        }
+        let mut seen = 0
+        for i in 1..e.lines.len() {
+            if strings.trim(e.lines[i]).len() > 0 && seen < 6 {
+                c.look.push(e.lines[i])
+                seen = seen + 1
+            }
+        }
+        if c.file.len() == 0 { c.look.push(String.from("Under `alloy dev` the places are those of the source, not of the page as it was built.")) }
+    } else if e.kind == String.from("engine") {
+        c.what = "the system's web engine crashed while it showed the window \"{e.place}\". Alloy loaded the page again"
+        c.look.push(String.from("It may have run out of memory: watch the page's memory while you use it."))
+        if sys.OS == "linux" { c.look.push(String.from("Or it is the graphics driver: see whether it stays with ALLOY_SAFE_GRAPHICS=1 alloy dev.")) }
+    } else {
+        c.what = String.from("it ended without closing in order: a crash in native code, or it was killed, or the computer went off")
+    }
+    if e.kind == String.from("engine") || e.kind == String.from("app") {
+        c.look.push(if sys.OS == "macos" { "macOS keeps crash reports: ~/Library/Logs/DiagnosticReports/{a.name}-*.ips" } else if sys.OS == "windows" { String.from("Windows keeps them in the Event Viewer: Windows Logs, Application.") } else { "The system may have the crash: coredumpctl info {a.name}" })
+    }
+    if c.file.len() > 0 { c.code = around(lines_of(a, c.file), c.line) }
+    c
+}
+
+fn repeat(c: Crash) -> String { if c.entry.kind == String.from("handler") { "alloy dev, and then: alloy page call {c.entry.place} '<the argument as JSON>'" } else { none() } }
+
+fn person(a: build.App, c: Crash) -> String {
+    let what = strings.trim_suffix(c.what, ".")
+    let mut out = "{a.name} {c.entry.version}: {what}.\n"
+    if c.file.len() > 0 {
+        out.append("\n  {c.file}:{c.line}\n")
+        for l in c.code { out.append("  {l}\n") }
+    }
+    if c.called.len() > 0 { out.append("\nIt came from {c.called}, at {c.entry.time}.\n") } else { out.append("\nAt {c.entry.time}.\n") }
+    if c.note.len() > 0 { out.append("{c.note}\n") }
+    if c.fix.len() > 0 {
+        out.push_str("\nHow to fix it\n")
+        for f in c.fix { out.append("  {f}\n") }
+        out.push_str("  Then run: alloy test\n")
+    } else { out.push_str("\nAlloy does not know the cause.\n") }
+    if c.look.len() > 0 {
+        out.push_str("\nWhere to look\n")
+        for l in c.look { out.append("  {l}\n") }
+    }
+    if repeat(c).len() > 0 { out.append("\nTo see it again: {repeat(c)}\n") }
+    out
+}
+
+fn object(c: Crash) -> String {
+    let e = c.entry
+    "{{\"kind\":{say.text(e.kind)},\"time\":{say.text(e.time)},\"version\":{say.text(e.version)},\"place\":{say.text(e.place)},\"what\":{say.text(c.what)},\"file\":{say.text(c.file)},\"line\":{c.line},\"code\":{say.texts(c.code)},\"cause_known\":{c.known},\"fix\":{say.texts(c.fix)},\"look\":{say.texts(c.look)},\"note\":{say.text(c.note)},\"repeat\":{say.text(repeat(c))},\"report\":{say.texts(e.lines)}}}"
+}
+
+/// The last report, or all with the newest first.
+pub fn last(a: build.App, log: String, all: bool, json: bool) -> Result[String, String] uses fs {
+    let text = fs.read_text(log.bytes()).unwrap_or(none())
+    let found = entries(text)
+    if found.len() == 0 {
+        if json { return Ok(String.from("{{\"ok\":true,\"total\":0,\"crashes\":[]}}")) }
+        return Ok("nothing has gone wrong: there are no reports in {log}")
+    }
+    let mut out: List[String] = List.new()
+    let count = if all { found.len() } else { 1 }
+    for i in 0..count {
+        let c = explain(a, found[found.len() - 1 - i])
+        out.push(if json { object(c) } else { person(a, c) })
+    }
+    if json {
+        let list = strings.join(out, ",")
+        return Ok("{{\"ok\":true,\"total\":{found.len()},\"crashes\":[{list}]}}")
+    }
+    if !all && found.len() > 1 { out.push("{found.len() - 1} earlier: alloy crash --all") }
+    Ok(strings.trim_end(strings.join(out, "\n")))
+}
+
+/// For `alloy dev`: what has been added to the reports since they had `before` bytes.
+pub fn since(a: build.App, log: String, before: usize) -> String uses fs {
+    let text = fs.read(log.bytes()).unwrap_or(List.new())
+    let mut out = none()
+    for e in entries(utf8.lossy(bytes.slice(text, if before < text.len() { before } else { text.len() }, text.len()))) {
+        if e.kind != String.from("app") { out.append("\n{person(a, explain(a, e))}") }
+    }
+    out
+}

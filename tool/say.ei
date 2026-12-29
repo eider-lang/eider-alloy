@@ -1,0 +1,76 @@
+//! What the commands say as JSON (`--json`).
+
+import std.bytes
+import std.strings
+import std.utf8
+
+/// A JSON string.
+pub fn text(s: String) -> String {
+    let mut out: List[u8] = List[34]
+    for c in s.bytes() {
+        if c == 34 || c == 92 {
+            out.push(92)
+            out.push(c)
+        } else if c == 10 { out.extend("\\n".bytes()) } else if c >= 32 { out.push(c) } else { out.push(32) }
+    }
+    out.push(34)
+    utf8.lossy(out)
+}
+
+/// A JSON list of strings.
+pub fn texts(all: List[String]) -> String {
+    let mut out: List[String] = List.new()
+    for one in all { out.push(text(one)) }
+    let inside = strings.join(out, ",")
+    "[{inside}]"
+}
+
+fn digits(s: String) -> bool {
+    for c in s.bytes() { if c < 48 || c > 57 { return false } }
+    s.len() > 0
+}
+
+/// `file:12:5` or `file:12`: the file, the line and the column, which is 0 when there is none.
+pub fn place(at: String) -> Option[(String, String, String)] {
+    let b = at.bytes()
+    let i = bytes.rfind_byte(b, 58)?
+    let (before, last) = (utf8.lossy(bytes.slice(b, 0, i)), utf8.lossy(bytes.slice(b, i + 1, b.len())))
+    if !digits(last) { return None }
+    if let Some(k) = bytes.rfind_byte(before.bytes(), 58) {
+        let line = utf8.lossy(bytes.slice(b, k + 1, i))
+        if digits(line) { return Some((utf8.lossy(bytes.slice(b, 0, k)), line, last)) }
+    }
+    Some((before, last, String.from("0")))
+}
+
+/// What Eider's compiler says is wrong, as a JSON list: the file, the line, the column, the code, the message, and how to fix it.
+///
+///     error[E0201]: call to `print` requires capability `io`
+///       --> main.ei:2:2
+///       help: ...
+pub fn problems(why: String) -> String {
+    let mut out: List[String] = List.new()
+    let mut now = String.from("")
+    let mut help: List[String] = List.new()
+    let lines = strings.lines(why)
+    for i in 0..lines.len() + 1 {
+        let line = if i < lines.len() { lines[i] } else { String.from("error") }
+        let flat = strings.trim(line)
+        if strings.starts_with(line, "error") || strings.starts_with(line, "warning") {
+            if now.len() > 0 { out.push("{now},\"fix\":{texts(help)}}}") }
+            now = String.from("")
+            help = List.new()
+            if let Some((head, message)) = strings.split_once(line, "]: ") {
+                let (kind, code) = strings.split_once(head, "[").unwrap_or((head, String.from("")))
+                now = "{{\"kind\":{text(kind)},\"code\":{text(code)},\"message\":{text(message)}"
+            }
+        } else if now.len() > 0 {
+            if let Some(at) = strings.strip_prefix(flat, "--> ") {
+                if let Some((file, row, column)) = place(at) { if bytes.find(now.bytes(), "\"file\":".bytes(), 0).is_none() { now.append(",\"file\":{text(file)},\"line\":{row},\"column\":{column}") } }
+            }
+            for word in List["help: ", "fix: "] { if let Some(how) = strings.strip_prefix(flat, word) { help.push(how) } }
+        }
+    }
+    let all = strings.join(out, ",")
+    "[{all}]"
+}

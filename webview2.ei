@@ -106,6 +106,7 @@ const VIEW_ON_FRAME: u64 = 17
 const VIEW_ON_FAILED: u64 = 25
 const VIEW_ADD_SCRIPT: u64 = 27
 const VIEW_EXECUTE: u64 = 29
+const VIEW_PICTURE: u64 = 30
 const VIEW_RELOAD: u64 = 31
 const VIEW_POST: u64 = 33
 const VIEW_ON_MESSAGE: u64 = 34
@@ -265,6 +266,16 @@ export fn on_policy(self: u64, view: u64, args: u64) -> i32 uses ffi {
     comptime if sys.OS == "windows" {
         let ours = bytes.starts_with(win32.ask_text(args, 3, List.new()), clib.text(host.marked_as("alloy-origin")))
         if !ours { win32.tell(args, 8, List[1]) }
+    }
+    0
+}
+
+export fn on_picture(self: u64, result: u32) -> i32 uses ffi {
+    comptime if sys.OS == "windows" {
+        let about = win32.value(self)
+        win32.drop(clib.pointer(about, 1)) // which closes the file
+        put(clib.PICTURE, clib.pointer(about, 0), if result == 0 { 1 } else { 0 }, 0)
+        win32.free(about)
     }
     0
 }
@@ -879,6 +890,17 @@ impl engine.Engine for WebView2 {
         win32.free(text)
     }
 
+    fn picture(self, window: u64, token: u64, path: String) uses ffi {
+        let (at, to) = (win32.path(path), win32.room(8))
+        let mut stream: u64 = 0
+        let made = unsafe { SHCreateStreamOnFileEx(at, 4097, 128, 1, 0, to) }
+        if made >= 0 { stream = win32.get(to) } // a new file, to write
+        win32.free(at)
+        win32.free(to)
+        let done = win32.object(clib.numbers(List[token, stream]), "697e05e9-3d8f-45fa-96f4-8ffe1ededaf5", List["eider_webview2__on_picture"])
+        if stream == 0 || win32.call(has(window, VIEW), VIEW_PICTURE, List[0, stream, done]) < 0 { put(clib.PICTURE, token, 0, 0) }
+    }
+
     /// It is one for all pages of the app.
     fn dark(self, on: bool) uses ffi {
         host.mark("alloy-dark", if on { 2 } else { 1 })
@@ -953,6 +975,7 @@ impl engine.Engine for WebView2 {
         if kind == clib.MENU { return Some(engine.Menu(window, utf8.lossy(clib.taken(first)))) }
         if kind == clib.DROP { return Some(engine.Dropped(window, winui.dropped(first))) }
         if kind == clib.BROKEN { return Some(engine.Broken(window)) }
+        if kind == clib.PICTURE { return Some(engine.Pictured(window, first == 1)) }
         if kind == clib.NEWS { return Some(engine.News) }
         if kind == clib.BUS { return Some(engine.Heard(shell.said(first))) }
         Some(engine.Closing(window))

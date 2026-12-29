@@ -1,12 +1,20 @@
 #!/bin/sh
 # The `alloy` command: its errors, `caps`, an app outside this repository, and `alloy dev` in a real window, which has to follow
 # changes of the Eider code. Needs what scripts/window.sh needs.
+#
+#   sh scripts/tools.sh        all of it
+#   sh scripts/tools.sh dev    `alloy dev`, `alloy page` and `alloy crash`: what of it runs on a Mac too
 here=$(cd "$(dirname "$0")/.." && pwd -P)
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 . "$here/scripts/window.sh"
 unset ALLOY_OUT ALLOY_DEV_URL
 fail=0
+for engine in $engines; do has_engine $engine && break; done
+[ "$(uname)" != Darwin ] || in_window() { # not a .app: `alloy dev` runs the program itself
+  mkdir -p "$T/$1/home"
+  EIDER_HOME=${EIDER_HOME:-$HOME/.eider} HOME=$T/$1/home "$2" > "$T/$1/out" 2> "$T/$1/err"
+}
 alloy() { sh "$here/scripts/alloy.sh" "$@"; }
 # says <what> <pattern> <exit code> <arguments>: what the command prints has the pattern
 says() {
@@ -15,12 +23,14 @@ says() {
   got=$(alloy "$@" 2>&1); code=$?
   if [ $code = "$wanted" ] && printf '%s\n' "$got" | grep -q -e "$pattern"; then echo "ok   $what"; else echo "FAIL $what (exit $code): $got"; fail=1; fi
 }
+if [ "$1" != dev ]; then # as it was, not indented
 says "a command that is none" "no such command: buld" 1 buld
 says "an option that is none" "no such option: --jsn" 1 build --jsn
 says "a directory without an app" "is no app" 1 build "$T"
 says "the same as JSON" '^{"ok":false,"error":"' 1 build "$T" --json
 says "doctor finds Eider" "^ok   Eider" 0 doctor
 says "a new app" "made $T/out" 0 new html "$T/out"
+grep -q "^# out$" "$T/out/AGENTS.md" && grep -q '`web/`' "$T/out/AGENTS.md" && echo "ok   which tells agents how to work on it" || { echo "FAIL AGENTS.md"; fail=1; }
 says "not twice" "is not empty" 1 new html "$T/out"
 says "no such template" "only for html" 1 new ember "$T/other"
 says "a bad name" "must begin with" 1 new html "$T/9x"
@@ -42,11 +52,14 @@ printf '\n[deps.dep]\npath = "%s"\nuses = ["fs"]\n' "$T/dep" >> "$T/out/eider.to
 sed -i 's/^import alloy$/import alloy\nimport dep/; s/^    app.run()/    let called = dep.name()\n&/' "$T/out/main.ei"
 says "a dependency that reaches nothing" "built" 0 build "$T/out"
 printf 'import std.fs\npub fn name() -> str uses fs { if fs.exists("x".bytes()) { "dep" } else { "" } }\n' > "$T/dep/dep.ei"
+says "the same as JSON, with the place and the fix" '"problems":\[{"kind":"error","code":"E0204","message":".*","file":"main.ei","line":2,"column":1,"fix":\["to allow it' 1 build --dev "$T/out" --json
 says "a dependency that has come to reach files" "dep 1.0.0 now also uses: fs" 1 build "$T/out"
 echo 'nmae = "x"' >> "$T/out/alloy.toml"
 says "a misspelled key" 'alloy.toml:4: unknown key `nmae`: do you mean `name`?' 1 build "$T/out"
 sed -i 's/^nmae.*//; s/^id = .*/id = "notes"/' "$T/out/alloy.toml"
 says "an id without a dot" "is no id" 1 build "$T/out"
+
+says "reports that are not there" "is not there" 1 crash "$here/examples/notes" "--log=$T/none.log"
 
 # alloy test, on the example that the guide builds
 notes=$here/examples/notes
@@ -57,11 +70,12 @@ says "a test that fails" 'FAIL bad.test.js: sees nothing: waited 5 seconds for "
 mkdir "$T/no"; printf '#!/bin/sh\nexit 1\n' > "$T/no/Xvfb"; chmod +x "$T/no/Xvfb"
 [ -n "$exe" ] || got=$(unset DISPLAY WAYLAND_DISPLAY; PATH=$T/no:$PATH; alloy test "$T/tested" 2>&1); code=$?
 if [ -n "$exe" ]; then echo "skip a display that does not start: Windows has one"; elif [ $code = 1 ] && printf '%s\n' "$got" | grep -q "Xvfb did not start"; then echo "ok   a display that does not start"; else echo "FAIL a display that does not start (exit $code): $got"; fail=1; fi
+says "the same as JSON, with the line and the page" '^{"ok":false,"tests":\[.*{"file":"tests/bad.test.js","test":"sees nothing","ok":false,"error":"waited .* the page has .*Greet.*","line":1,"page":"' 1 test "$T/tested" --json
 says "an app without tests" "no files that end in .test.js" 1 test "$here/examples/hello"
 # ALLOY_TRACE names the calls
-for engine in $engines; do has_engine $engine && break; done
 { cat "$here/js/test.js"; echo "test('stores', async (app) => { await alloy.invoke('store.set', { key: 'k', value: 'v' }) })"; } > "$T/script.js"
-sed -i '1s/^/stores\n/' "$T/script.js"
+sed -i -e '/^DRIVE$/{r '"$here/js/drive.js"'
+d}' -e '1s/^/stores\n/' "$T/script.js"
 printf '#!/bin/sh\nexport ALLOY_TRACE=1 ALLOY_TEST="%s/script.js"\n"%s"; code=$?; echo ended; exit $code\n' "$T" "$notes/target/notes.build/test" > "$T/traced"; chmod +x "$T/traced"
 in_window stores "$T/traced" "$engine" "$engine" || { cat "$T/stores/out"; fail=1; }
 # (on a slow machine a call waits, and the line says so)
@@ -71,15 +85,16 @@ says "the notes, as a release" "built" 0 build "$notes"
 printf '#!/bin/sh\nexport ALLOY_TEST="%s/script.js"\ntimeout 5 "%s"\n' "$T" "$notes/target/notes" > "$T/release.sh"; chmod +x "$T/release.sh"
 in_window released "$T/release.sh" "$engine" "$engine"
 if grep -q "^alloy: engine" "$T/released/err" && ! grep -q "stores" "$T/released/out"; then echo "ok   a release runs no tests"; else cat "$T/released/out"; echo "FAIL a release runs no tests"; fail=1; fi
+fi
 
 # installed, away from this checkout: the app asks for Alloy's release
 XDG_DATA_HOME=$T/share ALLOY_BIN=$T/bin sh "$here/install.sh" --here > "$T/install.log" 2>&1 || { cat "$T/install.log"; echo "FAIL install.sh"; fail=1; }
 bin=$T/bin; [ -z "$exe" ] || bin=$(cygpath -u "$bin")
 got=$(cd "$T" && PATH=$bin:$PATH env alloy new html installed 2>&1; grep -c "^git = .*eider-alloy.git\"" "$T/installed/eider.toml"; grep "^version = \"$(cat "$here/VERSION")\"" "$T/installed/eider.toml")
-case $got in *"made $T/installed"*1*version*) echo "ok   an installed alloy" ;; *) echo "FAIL an installed alloy: $got"; fail=1 ;; esac
+case $got in *"made "*"/installed"*1*version*) echo "ok   an installed alloy" ;; *) echo "FAIL an installed alloy: $got"; fail=1 ;; esac
 
 # alloy dev
-mkdir "$T/app" && cp -r "$here/tests/dev/." "$T/app/" && sed -i "s|ALLOY|$here|" "$T/app/eider.toml"
+mkdir "$T/app" && cp -r "$here/tests/dev/." "$T/app/" && sed "s|ALLOY|$here|" "$here/tests/dev/eider.toml" > "$T/app/eider.toml"
 export ALLOY_TEST_LOG=$T/log
 : > "$T/log"
 printf '#!/bin/sh\necho $$ > "$0.pid"\nexec "%s" dev "%s"\n' "$here/target/alloy" "$T/app" > "$T/dev"; chmod +x "$T/dev"
@@ -94,6 +109,26 @@ for e in $engine; do
   heard "word one 0.3.7" "$e: the app runs, and knows its version"
   word 'str = "two"'
   heard "word two 0.3.7" "$e: a change of its code"
+  # as an agent works: it looks, uses the page, and calls a command that crashes
+  says "$e: alloy page has the page and its controls" '^  button "Again"' 0 page look "--in=$T/app"
+  says "$e: it clicks" 'pressed 1' 0 page click Again "--in=$T/app"
+  says "$e: and says what else there is" 'the page has .*"Again"' 1 page click Agian "--in=$T/app"
+  says "$e: it calls a command" '^{"ok":true,"value":"two 0.3.7"}$' 0 page call word null --json "--in=$T/app"
+  says "$e: it runs JavaScript" '^42$' 0 page eval '6 * 7' "--in=$T/app"
+  says "$e: or says that it is none" 'this is no JavaScript' 1 page eval '6 *' "--in=$T/app"
+  got=$(alloy page eval 'void setTimeout(() => missing.at)' "--in=$T/app"; sleep 0.3)
+  says "$e: errors of the page are still heard" "error: ReferenceError.*missing" 0 page console "--in=$T/app"
+  says "$e: it draws the page" 'wrote' 0 page picture "$T/$e.png" "--in=$T/app"
+  [ "$(head -c 4 "$T/$e.png" | tail -c 3)" = PNG ] && echo "ok   $e: as a PNG" || { echo "FAIL $e: no PNG"; fail=1; }
+  says "$e: a window that is not open" 'only: main' 1 page look --window=x "--in=$T/app"
+  says "$e: what the page has told the console" 'log: pressed 1' 0 page console "--in=$T/app"
+  for c in item:'main.ei:[0-9]*' value:'v.unwrap()' error:'no such note'; do
+    says "$e: a handler that crashes" 'crash' 1 page call "${c%%:*}" 5 "--in=$T/app"
+    got=$(cat "$T/$e/home/.local/state/org.example.alloy-dev/reports.log" 2> /dev/null || cat "$T/$e/home/local/org.example.alloy-dev/State/reports.log" 2> /dev/null || cat "$T/$e/home/Library/Application Support/org.example.alloy-dev/State/reports.log")
+    printf '%s\n' "$got" > "$T/reports.log"
+    says "$e: alloy crash knows it: ${c%%:*}" "${c#*:}" 0 crash "$T/app" "--log=$T/reports.log"
+    says "$e: and what to do" '"cause_known":true,"fix":\["' 0 crash "$T/app" "--log=$T/reports.log" --json
+  done
   word 'i32 = "two"'
   heard "overlay main.ei" "$e: an error shows over the page"
   word 'str = "three"'
@@ -101,6 +136,7 @@ for e in $engine; do
   kill "$(cat "$T/dev.pid")"
   wait $window; code=$?
   grep "built again" "$T/$e/err"
+  grep -q "^How to fix it" "$T/$e/err" && echo "ok   $e: alloy dev says how to fix a crash" || { echo "FAIL $e: no advice"; fail=1; }
   grep -q "^ended" "$T/$e/out" || { cat "$T/$e/out" "$T/$e/err"; echo "FAIL $e: the app did not end with alloy dev"; fail=1; }
 done
 [ $fail = 0 ] && echo "ALL OK"

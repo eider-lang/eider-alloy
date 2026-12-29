@@ -108,6 +108,8 @@ What goes wrong is written to `reports.log` in the app's state directory (`~/.lo
 | `engine` | The process that shows the page has crashed; Alloy loads the page again |
 | `app` | The app did not close in order the last time: a crash, `kill`, or a power cut |
 
+`alloy crash` reads the last one, with the place in your source and how to fix it; `alloy crash --log=reports.log` does it with the file of a user.
+
 `app.on_report(|r: report.Report| -> () { .. })` gets each one too. Ask the user before you send one: it can have names and paths in it.
 
 A crash in C code leaves only the kind `app`. The system's `coredumpctl` may have more; `target/<name>` keeps its symbols, and what `alloy package` and `alloy release` write

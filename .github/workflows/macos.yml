@@ -2,7 +2,7 @@ name: macOS
 on:
   push:
     branches: [main, macos-window]
-    paths: ['*.ei', eider.toml, 'tool/**', 'tests/smoke/**', 'tests/macos/**', scripts/alloy.sh, scripts/window.sh, scripts/updates.sh, 'tests/updates/**', .github/workflows/macos.yml]
+    paths: ['*.ei', eider.toml, 'tool/**', 'tests/smoke/**', 'tests/macos/**', scripts/alloy.sh, scripts/window.sh, scripts/updates.sh, 'tests/updates/**', scripts/tools.sh, 'tests/dev/**', 'js/**', .github/workflows/macos.yml]
   workflow_dispatch:
 permissions:
   contents: read
@@ -31,6 +31,9 @@ jobs:
           echo "$HOME/.eider/bin" >> "$GITHUB_PATH"
       - name: The smoke test's app, built by alloy
         run: sh tests/macos/smoke.sh
+      - name: alloy dev, page and crash
+        if: always()
+        run: sh scripts/tools.sh dev
       - name: Updates, on one of them
         if: always() && matrix.os == 'macos-26'
         run: sh scripts/updates.sh

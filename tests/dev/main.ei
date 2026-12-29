@@ -15,6 +15,19 @@ export fn app_main() uses io, fs, threads {
         let wrote = fs.append(log, "{s}\n".bytes())
         Ok(types.Nothing)
     })
+    // for `alloy crash`
+    app.command("item", |i: i32| -> Result[i32, String] {
+        let all = List[1, 2, 3]
+        Ok(all[i as usize])
+    })
+    app.command("value", |i: i32| -> Result[i32, String] {
+        let v: Option[i32] = None
+        Ok(v.unwrap())
+    })
+    app.command("error", |i: i32| -> Result[i32, String] {
+        let r: Result[i32, String] = Err(String.from("no such note"))
+        Ok(r.unwrap())
+    })
     app.run()
     print("ok the app\nended")
 }

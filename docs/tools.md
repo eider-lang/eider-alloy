@@ -16,14 +16,18 @@ clang. `alloy doctor` says what else is missing, with the command that installs 
 | `alloy dev` | the app, following your changes |
 | `alloy build` | `target/<name>`, a single program. With `--dev` one that shows `ALLOY_DEV_URL` |
 | `alloy run` | builds it and runs it |
+| `alloy page` | looks at the running app and uses it: [below](#see-and-use-the-running-app) |
 | `alloy test` | runs `tests/*.test.js` in the app: [below](#tests) |
+| `alloy crash` | what went wrong, where, and how to fix it: [below](#crashes) |
 | `alloy types` | the app's commands as TypeScript |
 | `alloy package deb`, `rpm`, `app`, `dmg`, `exe` | a package for the system: [shipping.md](shipping.md) |
 | `alloy key`, `alloy release` | signed updates: [shipping.md](shipping.md#updates) |
 | `alloy caps` | which package can reach files, the network, C and the like |
 | `alloy doctor`, `alloy schema`, `alloy version` | |
 
-They take the app's directory as an argument, or use the one you are in. `--json` makes `new`, `build`, `caps` and `doctor` answer in one line for other programs.
+They take the app's directory as an argument, or use the one you are in. `--json` makes all but `dev` and `run` answer in one line for other
+programs; code that does not build then has a list `problems`, with the file, line, message and fix of each. `alloy new` writes an `AGENTS.md` that tells coding agents
+how to work on the app.
 
 ## While you develop
 
@@ -40,6 +44,33 @@ when the window's own thread was busy for more than 50 ms with Alloy's work; wha
 alloy: call list: 12.4 ms, 6 bytes in, 2048 out
 alloy: call export from settings: 0.3 ms after 5.0 ms of waiting, 2 bytes in, 61 out, an error
 ```
+
+## See and use the running app
+
+While `alloy dev` runs, `alloy page` works on the page that it shows. It is for coding agents, for scripts, and for a quick look. Without a display `alloy dev` makes one, with Xvfb.
+
+```text
+$ alloy page click Greet
+notes (alloy://app/)
+
+Name
+Hello, Ada.
+
+  text "Name" = "Ada"
+  button "Greet"
+```
+
+| | |
+|---|---|
+| `look` | the text of the page, and its controls by the names that the others take |
+| `click <at>`, `type <at> <text>`, `press <key> [at]`, `wait <text>` | as in [tests](#tests). They print the page as it is afterwards, and what the console said meanwhile |
+| `picture <file.png>` | what can be seen of the page |
+| `console` | the last 500 lines |
+| `call <command> [json]` | calls a command of the app |
+| `eval <javascript>` | the value of an expression; it may use `await` |
+
+`--window=settings` is another window than `main`, `--in=<directory>` another app than the one you are in. A text that begins with `--` goes after a `--` of its own.
+Passwords are not in what `look` prints, but they are in a picture if the page shows them. A program from `alloy build` answers none of this.
 
 ## Tests
 
@@ -66,6 +97,32 @@ real one. It exits with 1 when a test fails. Without a display it makes one, wit
 are not tested. A page that is loaded again ends its tests. A program from `alloy build` has no way to run tests.
 
 In a container, WebKit's own sandbox may not start. `WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1` turns it off; use it for tests only.
+
+A test that fails says where: `tests/app.test.js:5`. With `--json` it also has what the page showed.
+
+## Crashes
+
+```text
+$ alloy crash
+notes 1.2.0: it asked a list for an item that the list does not have.
+
+  main.ei:13
+    11      app.command("open", |i: i32| -> Result[String, String] {
+    12          let all = notes.all()
+  > 13          Ok(all[i as usize])
+    14      })
+
+It came from the command "open", from the page, at 2026-12-29T22:08:26Z.
+
+How to fix it
+  Check the index first: `if i < list.len() { .. }`.
+  If the page sends the index, answer a wrong one with `return Err(String.from(".."))`: the page can show that.
+  Then run: alloy test
+```
+
+`alloy dev` prints this when it happens. `--all` has all that the app's [reports](shipping.md#reports) keep, and `--log=reports.log` reads the file that a user has sent you.
+Alloy gives advice for the causes that it knows, those that Eider and the page's engine name; otherwise it says that it does not know the cause, and where to look. For a crash in
+native code that is still all: no function and no line.
 
 ## alloy.toml
 

@@ -1,8 +1,11 @@
 <!doctype html>
 <title>Dev</title>
 <p>The page.</p>
+<button>Again</button> <output></output>
 <script type="module">
   await alloy.invoke('say', `word ${await alloy.invoke('word')}`)
+  let pressed = 0
+  document.querySelector('button').onclick = () => { console.log('pressed', ++pressed); document.querySelector('output').textContent = `pressed ${pressed}` }
   let last = ''
   setInterval(() => {
     const now = document.querySelector('alloy-overlay')?.textContent ?? ''

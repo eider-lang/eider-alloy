@@ -49,6 +49,8 @@ pub type Note =
     | Decided(key: u64, close: bool)
     | Overdue(key: u64)
     | Reported(kind: str, place: String, text: String)   // alloy.report
+    | News                                               // in a development build: `alloy dev` has something to say
+    | Page(id: String, window: String, kind: List[u8], what: List[u8])  // and `alloy page` asks for something
     | Done(key: u64)
     | Traced(trace: Trace)
     | Open(options: engine.Options)

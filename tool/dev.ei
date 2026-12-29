@@ -1,6 +1,7 @@
 //! `alloy dev`: the app with its page's dev server, built and started again when its Eider code changes. The page's own changes are
 //! the dev server's business; a page without one is part of the program, and changes like the code.
 
+import core.sys
 import std.child
 import std.fd
 import std.fs
@@ -11,6 +12,8 @@ import std.strings
 import std.time
 import std.utf8
 import alloy_tool.build
+import alloy_tool.crash
+import alloy_tool.run
 import alloy_tool.win
 
 fn say(what: String) uses io { io.errln("alloy: {what}".bytes()) }
@@ -41,9 +44,29 @@ fn sources(a: build.App, page: bool) -> String uses fs {
     out
 }
 
-fn start(a: build.App, url: String) -> Result[child.Child, String] uses io, fs, net {
+/// Where there is no display, one that nobody sees: `alloy page` can look at it. Its number, or "" when there is a display.
+fn display(a: build.App, inout made: List[child.Child]) -> Result[String, String] uses io, fs, net, clock {
+    if sys.OS != "linux" || build.variable("DISPLAY").len() > 0 || build.variable("WAYLAND_DISPLAY").len() > 0 { return Ok(String.from("")) }
+    if !run.has("Xvfb") { return Err(String.from("there is no display here, and no Xvfb, which makes one")) }
+    let said = "{a.out}/display"
+    let x = child.start_with(run.words(List["Xvfb", "-displayfd", "1", "-screen", "0", "1280x800x24"]), child.options().with_stdout(child.File(said.bytes())).with_stderr(child.Null).with_group())?
+    made.push(x)
+    for i in 0..100 {
+        let number = strings.trim(fs.read_text(said.bytes()).unwrap_or(String.from("")))
+        if number.len() > 0 {
+            say(String.from("there is no display here, so nobody sees the window: `alloy page look` tells what it shows, `alloy page picture x.png` draws it"))
+            return Ok(":{number}")
+        }
+        time.sleep_ms(100)
+    }
+    Err(String.from("Xvfb did not start"))
+}
+
+fn start(a: build.App, url: String, display: String) -> Result[child.Child, String] uses io, fs, net {
     let gone = fs.remove_all("{a.out}/error.txt.stop".bytes())
-    child.start_with(List[a.program.bytes()], child.options().with_cwd(a.dir.bytes()).with_env("ALLOY_DEV_URL".bytes(), url.bytes()).with_env("ALLOY_DEV_ERROR".bytes(), "{a.out}/error.txt".bytes()))
+    let mut o = child.options().with_cwd(a.dir.bytes()).with_env("ALLOY_DEV_URL".bytes(), url.bytes()).with_env("ALLOY_DEV_ERROR".bytes(), "{a.out}/error.txt".bytes())
+    if display.len() > 0 { o = o.with_env("DISPLAY".bytes(), display.bytes()) }
+    child.start_with(List[a.program.bytes()], o)
 }
 
 /// Ends the app. Windows has no signal for it, so there the app looks for a file (alloy/shell.ei), and has three seconds.
@@ -62,11 +85,11 @@ fn stop(a: build.App, app: child.Child) uses io, fs, net, clock {
 /// Tells the running app what is wrong with its new code, or that nothing is.
 fn show(a: build.App, app: child.Child, why: String) uses io, fs, net {
     let wrote = fs.write_text("{a.out}/error.txt".bytes(), why)
-    if win.on() { return } // it looks at the file itself
+    if sys.OS != "linux" { return } // it looks at the file itself
     let told = child.kill(app.pid, signal.HUP)
 }
 
-pub fn run(a: build.App) -> Result[i32, String] uses io, fs, net, clock {
+pub fn run_it(a: build.App, home: String) -> Result[i32, String] uses io, fs, net, clock {
     for s in List[signal.INT, signal.TERM] { let w = signal.watch(s)? }
     let served = fs.exists("{a.dir}/package.json".bytes())
     let mut url = String.from("")
@@ -91,17 +114,31 @@ pub fn run(a: build.App) -> Result[i32, String] uses io, fs, net, clock {
             time.sleep_ms(100)
         }
     }
-    let out = watch(a, url, !served)
+    let mut screens: List[child.Child] = List.new()
+    let console = fs.write_text("{a.out}/error.txt.js".bytes(), fs.read_text("{home}/js/console.js".bytes()).unwrap_or(String.from("")))
+    let old = fs.remove_all("{a.out}/error.txt.ask".bytes())
+    let out = match display(a, inout screens) {
+        Ok(on) => watch(a, url, !served, on)
+        Err(why) => Err(why)
+    }
+    for x in screens { let k = child.kill_group(x.pid, signal.TERM) }
     if let Some(s) = server { let k = child.kill_group(s.pid, signal.TERM) }
     out
 }
 
-fn watch(a: build.App, url: String, page: bool) -> Result[i32, String] uses io, fs, net, clock {
+fn watch(a: build.App, url: String, page: bool, display: String) -> Result[i32, String] uses io, fs, net, clock {
     let none = fs.write_text("{a.out}/error.txt".bytes(), "")
     let mut seen = sources(a, page)
-    let mut app = start(a, url)?
+    let log = crash.log_of(a)
+    let mut told = fs.read(log.bytes()).unwrap_or(List.new()).len()
+    let mut app = start(a, url, display)?
     while true {
         time.sleep_ms(200)
+        let size = fs.read(log.bytes()).unwrap_or(List.new()).len()
+        if size != told {
+            io.errln(crash.since(a, log, told).bytes())
+            told = size
+        }
         if let Some(e) = child.try_wait(app.pid)? { return Ok(if e.signal != 0 { 128 + e.signal } else { e.code }) }
         if signal.pending()?.len() > 0 {
             stop(a, app)
@@ -115,7 +152,7 @@ fn watch(a: build.App, url: String, page: bool) -> Result[i32, String] uses io, 
             Ok(t) => {
                 stop(a, app)
                 let none = fs.write_text("{a.out}/error.txt".bytes(), "")
-                app = start(a, url)?
+                app = start(a, url, display)?
                 say("built again in {time.mono_ms() - from} ms")
             }
             Err(why) => {

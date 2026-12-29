@@ -10,13 +10,16 @@ import alloy_tool.build
 import alloy_tool.bundle
 import alloy_tool.caps
 import alloy_tool.check
+import alloy_tool.crash
 import alloy_tool.dev
 import alloy_tool.doctor
 import alloy_tool.manifest
 import alloy_tool.new
 import alloy_tool.package
+import alloy_tool.page
 import alloy_tool.release
 import alloy_tool.run
+import alloy_tool.say
 import alloy_tool.setup
 import alloy_tool.win
 
@@ -29,7 +32,17 @@ fn help() -> String {
         "  alloy dev [directory]               runs it, with hot reload; changes of the Eider code build and start it again",
         "  alloy build [directory]             writes target/<name>; with --dev one that shows ALLOY_DEV_URL",
         "  alloy run [directory]               builds it and runs it",
+        "  alloy page <what>                   looks at the app that `alloy dev` runs, and uses it. `at` is a label, or a CSS selector:",
+        "                 look                     its text and its controls",
+        "                 click <at>, type <at> <text>, press <key> [at], wait <text>",
+        "                 picture <file.png>       what it looks like",
+        "                 console                  what the page has told its console",
+        "                 call <command> [json]    calls a command of the app",
+        "                 eval <javascript>        the value of an expression",
+        "                 --window=main            which window. --in=. is the app's directory",
         "  alloy test [directory]              runs tests/*.test.js in the page of the app",
+        "  alloy crash [directory]             the last thing that went wrong in the app, where, and how to fix it",
+        "                 --all                    all of them. --log=reports.log reads the file of another machine",
         "  alloy package <kind> [directory]    deb or rpm; on a Mac app or dmg; on Windows exe: a package beside the program",
         "  alloy key <file>                    makes a key that signs updates, and prints its public half for app.updates",
         "  alloy release <site> [directory]    writes the app's version into the files of a web server, for app.updates.",
@@ -42,7 +55,7 @@ fn help() -> String {
         "  alloy schema                        a JSON schema of alloy.toml, for editors",
         "  alloy version",
         "",
-        "  --json   build, caps, doctor and new: the result as JSON, on one line",
+        "  --json   the result as JSON, on one line: all but dev and run",
         "  --local  new: use the Alloy that this command came with, not the release on GitHub",
     ] {
         out.push_str(line)
@@ -51,45 +64,53 @@ fn help() -> String {
     out
 }
 
-fn text(s: String) -> String {
-    let mut out: List[u8] = List[34]
-    for c in s.bytes() {
-        if c == 34 || c == 92 {
-            out.push(92)
-            out.push(c)
-        } else if c == 10 { out.extend("\\n".bytes()) } else if c >= 32 { out.push(c) } else { out.push(32) }
-    }
-    out.push(34)
-    utf8.lossy(out)
+fn text(s: String) -> String { say.text(s) }
+
+/// The value of an option like --window=main.
+fn valued(flags: List[String], name: str, usual: String) -> String {
+    for f in flags { if let Some(v) = strings.strip_prefix(f, name) { return v } }
+    usual
 }
 
 fn fail(json: bool, why: String) uses io {
-    if json { io.outln("{{\"ok\":false,\"error\":{text(why)}}}".bytes()) } else { io.errln("alloy: {why}".bytes()) }
+    if json { io.outln("{{\"ok\":false,\"error\":{text(why)},\"problems\":{say.problems(why)}}}".bytes()) } else { io.errln("alloy: {why}".bytes()) }
     env.exit(1)
+}
+
+/// The path of this command. macOS has no /proc: there it is what the shell was told, or the first of that name in the PATH.
+fn itself() -> List[u8] uses io, fs {
+    if let Ok(at) = fs.canonical("/proc/self/exe".bytes()) { return at }
+    let told = env.args()[0]
+    if strings.find(utf8.lossy(told), "/").is_some() { return fs.canonical(told).unwrap_or(List.new()) }
+    for d in strings.split(build.variable("PATH"), ":") { if let Ok(at) = fs.canonical("{d}/{utf8.lossy(told)}".bytes()) { return at } }
+    List.new()
 }
 
 fn main() uses io, fs, net, clock {
     let mut args: List[String] = List.new()
     let mut flags: List[String] = List.new()
+    let mut only = false
     for a in env.args() {
         let w = utf8.lossy(a)
-        if strings.starts_with(w, "--") { flags.push(w) } else { args.push(w) }
+        if w == String.from("--") { only = true } else if strings.starts_with(w, "--") && !only { flags.push(w) } else { args.push(w) }
     }
     if args.len() > 0 { args.remove(0) } // the program
     let json = flags.contains(String.from("--json"))
     for f in flags {
-        let known = List["--json", "--check", "--accept", "--local", "--dev", "--help", "--version"]
+        let known = List["--json", "--all", "--check", "--accept", "--local", "--dev", "--help", "--version"]
         let mut fine = false
         for k in known { fine = fine || f == String.from(k) }
+        for k in List["--window=", "--in=", "--log="] { fine = fine || strings.starts_with(f, k) }
         if !fine { fail(json, "no such option: {f}. `alloy --help` has them all") }
     }
     // The templates and the rest of Alloy are beside bin/, or beside target/ in a checkout.
     let mut home = build.variable("ALLOY_HOME")
-    if home.len() == 0 { home = utf8.lossy(fs.dirname(fs.dirname(fs.canonical("/proc/self/exe".bytes()).unwrap_or(List.new())))) }
+    if home.len() == 0 { home = utf8.lossy(fs.dirname(fs.dirname(itself()))) }
     let version = strings.trim(fs.read_text("{home}/VERSION".bytes()).unwrap_or(String.from("?")))
     let what = if flags.contains(String.from("--version")) { String.from("version") } else if args.len() == 0 || flags.contains(String.from("--help")) { String.from("help") } else { args[0] }
     let kind = if (what == String.from("package") || what == String.from("release")) && args.len() > 1 { args.remove(1) } else { String.from("") }
-    let dir = if args.len() > 1 { args[1] } else { String.from(".") }
+    let page_ = what == String.from("page")
+    let dir = if page_ { valued(flags, "--in=", String.from(".")) } else if args.len() > 1 { args[1] } else { String.from(".") }
 
     if what == String.from("help") {
         io.out(help().bytes())
@@ -115,7 +136,7 @@ fn main() uses io, fs, net, clock {
             Err(why) => { fail(json, why) }
         }
     } else {
-        if !List[String.from("types"), String.from("build"), String.from("run"), String.from("dev"), String.from("caps"), String.from("package"), String.from("release"), String.from("test")].contains(what) { fail(json, "no such command: {what}. `alloy --help` has them all") }
+        if !List[String.from("types"), String.from("build"), String.from("run"), String.from("dev"), String.from("caps"), String.from("package"), String.from("release"), String.from("test"), String.from("page"), String.from("crash")].contains(what) { fail(json, "no such command: {what}. `alloy --help` has them all") }
         let a = match build.find(dir) {
             Ok(a) => a
             Err(why) => {
@@ -124,8 +145,30 @@ fn main() uses io, fs, net, clock {
             }
         }
         if what == String.from("test") {
-            match check.run_all(a, home) {
-                Ok(good) => { if !good { env.exit(1) } }
+            match check.run_all(a, home, json) {
+                Ok(r) => {
+                    let (good, all) = r
+                    if json { io.outln(all.bytes()) }
+                    if !good { env.exit(1) }
+                }
+                Err(why) => { fail(json, why) }
+            }
+        } else if page_ {
+            args.remove(0)
+            if args.len() == 0 { fail(json, String.from("alloy page <what>: `alloy --help` says what there is")) }
+            match page.ask(a, home, valued(flags, "--window=", String.from("main")), args, json) {
+                Ok(r) => {
+                    let (good, all) = r
+                    if good || json { io.outln(all.bytes()) } else { io.errln("alloy: {all}".bytes()) }
+                    if !good { env.exit(1) }
+                }
+                Err(why) => { fail(json, why) }
+            }
+        } else if what == String.from("crash") {
+            let log = valued(flags, "--log=", String.from(""))
+            if log.len() > 0 && !fs.exists(log.bytes()) { fail(json, "{log} is not there") }
+            match crash.last(a, if log.len() > 0 { log } else { crash.log_of(a) }, flags.contains(String.from("--all")), json) {
+                Ok(all) => { io.outln(all.bytes()) }
                 Err(why) => { fail(json, why) }
             }
         } else if what == String.from("release") {
@@ -159,7 +202,7 @@ fn main() uses io, fs, net, clock {
                 Err(why) => { fail(json, why) }
             }
         } else if what == String.from("dev") {
-            match dev.run(a) {
+            match dev.run_it(a, home) {
                 Ok(code) => { env.exit(code) }
                 Err(why) => { fail(json, why) }
             }

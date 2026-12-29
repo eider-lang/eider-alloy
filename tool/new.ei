@@ -33,7 +33,7 @@ pub fn create(home: String, version: String, released: bool, kind: String, dir: 
     let copied = fs.copy_all("{home}/templates/{kind}".bytes(), app.bytes(), List.new())?
     let tests = fs.mkdir_all("{app}/tests".bytes())?
     copy("{base}/tests/app.test.js", "{app}/tests/app.test.js")?
-    for f in List["eider.toml", "main.ei", "alloy.toml"] { copy("{base}/{f}", "{app}/{f}")? }
+    for f in List["eider.toml", "main.ei", "alloy.toml", "AGENTS.md"] { copy("{base}/{f}", "{app}/{f}")? }
     let plain = kind == String.from("html")
     if plain {
         copy("{base}/style.css", "{app}/web/style.css")?
@@ -56,6 +56,7 @@ pub fn create(home: String, version: String, released: bool, kind: String, dir: 
         let old = fs.read_text(at.bytes()).unwrap_or(String.from(""))
         let mut text = strings.replace(old, "path = \"ALLOY\"", from)
         text = strings.replace(text, "WEBDIR", if plain { "web" } else { "dist" })
+        text = strings.replace(text, "PAGEDIR", if plain { "web" } else { "src" })
         text = strings.replace(text, "PACKAGE", strings.replace(name, "-", "_")) // Eider allows no - in it
         text = strings.replace(text, "NAME", name)
         if text != old { let wrote = fs.write_text(at.bytes(), text)? }

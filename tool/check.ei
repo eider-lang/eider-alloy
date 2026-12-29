@@ -8,16 +8,21 @@ import std.io
 import std.strings
 import std.utf8
 import alloy_tool.build
+import alloy_tool.page
 import alloy_tool.run
+import alloy_tool.say
 import alloy_tool.win
 
 /// How the app ends when a test has failed, which its page has told. Alloy up to 0.10.7 ended with 1, as an app does that cannot start.
 const FAILED: i32 = 3
 
+const SANDBOX: str = "WebKit's sandbox does not start in this container. For tests, and only there: export WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1"
+
 /// Runs a program on a display of its own, whose number Xvfb chooses.
 const DISPLAY: str = "d=$ALLOY_TEST_HOME/display; for t in 1 2; do Xvfb -displayfd 3 -screen 0 1280x800x24 3> \"$d\" 2> /dev/null & x=$!; for i in $(seq 40); do [ -s \"$d\" ] && break 2; kill -0 $x 2> /dev/null || break; sleep 0.25; done; kill $x 2> /dev/null; done; if [ ! -s \"$d\" ]; then echo 'Xvfb did not start' >&2; exit 4; fi; DISPLAY=:$(cat \"$d\") \"$@\"; code=$?; kill $x; exit $code"
 
-pub fn run_all(a: build.App, home: String) -> Result[bool, String] uses io, fs, net {
+/// Whether all went well, and with `json` what came of each test.
+pub fn run_all(a: build.App, home: String, json: bool) -> Result[(bool, String), String] uses io, fs, net {
     let mut files: List[String] = List.new()
     if fs.is_dir("{a.dir}/tests".bytes()) {
         for f in fs.sort(fs.list("{a.dir}/tests".bytes())?) { if strings.ends_with(utf8.lossy(f), ".test.js") { files.push(utf8.lossy(f)) } }
@@ -37,29 +42,44 @@ pub fn run_all(a: build.App, home: String) -> Result[bool, String] uses io, fs, 
     argv.push(win.program("{a.out}/test").bytes())
     let built = build.build(a, build.Test)?
     let mut good = true
+    let mut found: List[String] = List.new()
+    let mut around = page.filled(fs.read_text("{home}/js/test.js".bytes())?, "DRIVE", fs.read_text("{home}/js/drive.js".bytes())?)
+    around = strings.replace(strings.replace(around, "'FORMAT'", if json { "'json'" } else { "'text'" }), "'LINES'", "{strings.lines(around).len()}")
     for f in files {
         let place = "{a.out}/test.home"
         let gone = fs.remove_all(place.bytes())
         let made = fs.mkdir_all(place.bytes())?
         let script = "{a.out}/test.js"
         let text = fs.read_text("{a.dir}/tests/{f}".bytes())?
-        let around = fs.read_text("{home}/js/test.js".bytes())?
-        let wrote = fs.write_text(script.bytes(), "{f}\n{around}\n{text}")?
+        let wrote = fs.write_text(script.bytes(), "{f}\n{around}{text}")?
         let mut o = child.options().with_cwd(a.dir.bytes()).with_env("ALLOY_TEST".bytes(), script.bytes()).with_env("ALLOY_TEST_HOME".bytes(), place.bytes()).with_stderr(child.File("{a.out}/test.log".bytes()))
         for (name, dir) in List[("XDG_DATA_HOME", "data"), ("XDG_CONFIG_HOME", "config"), ("XDG_CACHE_HOME", "cache"), ("XDG_STATE_HOME", "state"), ("APPDATA", "config"), ("LOCALAPPDATA", "cache")] { o = o.with_env(name.bytes(), "{place}/{dir}".bytes()) }
+        if json { o = o.with_stdout(child.File("{a.out}/test.out".bytes())) }
         let c = child.start_with(argv, o)?
         let e = child.wait(c.pid)?
         let code = if e.signal != 0 { 128 + e.signal } else { e.code }
+        if json { for l in strings.lines(fs.read_text("{a.out}/test.out".bytes()).unwrap_or(String.from(""))) { if strings.starts_with(l, "{{\"file\":") { found.push(l) } } }
         if code != 0 {
             good = false
             let log = fs.read_text("{a.out}/test.log".bytes()).unwrap_or(String.from(""))
             if code != FAILED {
                 let all = strings.split(log, "\n")
-                io.outln("FAIL {f}: the app ended with {code}. The end of {a.out}/test.log:".bytes())
+                let sandbox = strings.find(log, "bwrap: ").is_some()
                 let from = if all.len() > 12 { all.len() - 12 } else { 0 }
+                if json {
+                    let name = say.text("tests/{f}")
+                    let mut end: List[String] = List.new()
+                    for i in from..all.len() { end.push(all[i]) }
+                    if sandbox { end.push(String.from(SANDBOX)) }
+                    found.push("{{\"file\":{name},\"test\":\"\",\"ok\":false,\"error\":\"the app ended with {code}\",\"log\":{say.texts(end)}}}")
+                    continue
+                }
+                io.outln("FAIL {f}: the app ended with {code}. The end of {a.out}/test.log:".bytes())
                 for i in from..all.len() { io.outln("  {all[i]}".bytes()) }
+                if sandbox { io.outln("  {SANDBOX}".bytes()) }
             }
         }
     }
-    Ok(good)
+    let tests = strings.join(found, ",")
+    Ok((good, "{{\"ok\":{good},\"tests\":[{tests}]}}"))
 }

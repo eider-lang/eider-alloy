@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.11.5 (2026-12-29)
+
+For coding agents, and for people who want to know what went wrong.
+
+- `alloy crash`: the last thing that went wrong in an app, with the lines of your source, where it came from, and how to fix it when Alloy knows the cause. `--log=` reads the reports of a user. `alloy dev` prints the same when it happens (docs/tools.md). A crash in native code still has no place.
+- `alloy page`: looks at the app that `alloy dev` runs and uses it, from the terminal: its text and controls, clicks, typing, its console, a picture, its commands, any JavaScript. Only a development build answers.
+- `alloy dev` works without a display, with Xvfb, as `alloy test` does.
+- `alloy new` writes an `AGENTS.md`, which tells coding agents how to work on the app.
+- `--json` for `test`, `page` and `crash`; code that does not build has the file, line, message and fix of each error, from every command.
+- A test that fails says at which line, and what the page has instead of what it looked for.
+- macOS: code that does not build ended the app under `alloy dev`. It shows the error over the page now.
+- macOS: an installed `alloy` did not find its templates, so `alloy new` and `alloy test` failed.
+- For those who write an engine: `engine.Engine` has `picture`, and `engine.Event` has `Pictured`.
+
 ## 0.11.4 (2026-12-29)
 
 - Windows: after an update by `app.updates` the settings show the app's new version. They kept the one that was installed.

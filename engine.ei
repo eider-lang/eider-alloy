@@ -57,6 +57,7 @@ pub type Event =
     | Menu(window: u64, id: String)                             // an entry was chosen: its id, or "alloy:<a standard one>"
     | Answered(token: u64, answer: dialog.Answer)               // of `ask`
     | Clip(token: u64, data: Option[List[u8]])                  // of `read_clip`
+    | Pictured(token: u64, done: bool)                          // of `picture`
     | Dropped(window: u64, paths: List[String])
     | Heard(said: Said)                                         // from the desktop: alloy.freedesktop knows what it means
     | Broken(window: u64)                                       // the process that shows the page has ended
@@ -87,6 +88,8 @@ pub trait Engine {
     fn reload(self, window: u64, safe: bool)
     /// Runs a script in the page, whose result nobody wants.
     fn evaluate(self, window: u64, script: List[u8])
+    /// Writes what the page shows into a file, as a PNG. A `Pictured` with the token follows.
+    fn picture(self, window: u64, token: u64, path: String)
     /// What pages and dialogs take as the user's choice of dark or light.
     fn dark(self, on: bool)
     /// Removes the window. Its messages and requests may still be answered.

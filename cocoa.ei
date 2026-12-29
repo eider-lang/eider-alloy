@@ -211,6 +211,25 @@ export fn on_dialog(block: u64, code: u64) uses ffi {
     }
 }
 
+/// The block of `picture`, with an NSImage.
+export fn on_picture(block: u64, image: u64, error: u64) uses ffi {
+    comptime if sys.OS == "macos" {
+        let about = objc.carries(block)
+        let path = clib.pointer(about, 1)
+        let pool = objc.pool()
+        let mut done = false
+        if image != 0 {
+            let bitmap = objc.send(objc.class("NSBitmapImageRep"), "imageRepWithData:", objc.get(image, "TIFFRepresentation"), 0, 0, 0)
+            let png = objc.send(bitmap, "representationUsingType:properties:", 4, objc.get(objc.class("NSDictionary"), "dictionary"), 0, 0)
+            done = png != 0 && objc.send(png, "writeToFile:atomically:", objc.string(clib.text(path)), 1, 0, 0) % 256 != 0
+        }
+        objc.drained(pool)
+        put(clib.PICTURE, clib.pointer(about, 0), if done { 1 } else { 0 }, 0)
+        unsafe { g_free(path) }
+        unsafe { g_free(about) }
+    }
+}
+
 /// draggingEntered: and draggingUpdated: with files it is a copy for us, and all else is the page's.
 export fn on_drag(self: u64, selector: u64, drag: u64) -> u64 uses ffi {
     comptime if sys.OS == "macos" {
@@ -482,6 +501,13 @@ impl engine.Engine for Cocoa {
         objc.drained(pool)
     }
 
+    fn picture(self, window: u64, token: u64, path: String) uses ffi {
+        let pool = objc.pool()
+        let about = clib.numbers(List[token, unsafe { g_strndup(path.bytes()) }])
+        let nothing = objc.send(view_of(window), "takeSnapshotWithConfiguration:completionHandler:", 0, objc.block("eider_cocoa__on_picture", about), 0, 0)
+        objc.drained(pool)
+    }
+
     /// The windows and their pages take macOS's theme by themselves; to set one here would hold them to it.
     fn dark(self, on: bool) {}
 
@@ -541,6 +567,7 @@ impl engine.Engine for Cocoa {
         }
         if kind == clib.MENU { return Some(engine.Menu(window, utf8.lossy(clib.taken(first)))) }
         if kind == clib.DROP { return Some(engine.Dropped(window, appkit.dropped(first))) }
+        if kind == clib.PICTURE { return Some(engine.Pictured(window, first == 1)) }
         if kind == clib.BROKEN { return Some(engine.Broken(window)) }
         if kind == clib.BUS {
             let all = clib.taken(first)

@@ -1,6 +1,6 @@
 [package]
 name = "alloy"
-version = "0.11.4"
+version = "0.11.5"
 eider = "0.11"
 description = "Desktop apps for Linux, macOS and Windows with a web UI in the system's webview and a native Eider core (early: Linux prototype)"
 
@@ -203,6 +203,8 @@ symbols = [
     "access",
     "alloy_app_main",
     "bcopy",
+    "cairo_surface_destroy",
+    "cairo_surface_write_to_png",
     "chmod",
     "class_addMethod",
     "clock_gettime_nsec_np",
@@ -353,6 +355,7 @@ symbols = [
     "gdk_monitor_get_model",
     "gdk_monitor_get_scale_factor",
     "gdk_seat_get_pointer",
+    "gdk_texture_save_to_png",
     "gdk_toplevel_begin_move",
     "gdk_toplevel_begin_resize",
     "gdk_window_get_state",
@@ -542,6 +545,8 @@ symbols = [
     "webkit_web_view_evaluate_javascript",
     "webkit_web_view_execute_editing_command",
     "webkit_web_view_get_settings",
+    "webkit_web_view_get_snapshot",
+    "webkit_web_view_get_snapshot_finish",
     "webkit_web_view_get_type",
     "webkit_web_view_get_user_content_manager",
     "webkit_web_view_load_uri",
