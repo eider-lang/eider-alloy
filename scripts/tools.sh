@@ -106,11 +106,12 @@ word() { sed "s/^const WORD.*/const WORD: $1/" "$T/app/main.ei" > "$T/main.ei" &
 for e in $engine; do
   : > "$T/log"; word 'str = "one"'
   in_window "$e" "$T/dev" "$e" "$e" & window=$!
+  for i in $(seq 100); do [ -s "$T/dev.pid" ] && break; sleep 0.1; done; sleep 0.3
+  says "$e: alloy page waits until the app is there" '^  button "Again"' 0 page look "--in=$T/app"
   heard "word one 0.3.7" "$e: the app runs, and knows its version"
   word 'str = "two"'
   heard "word two 0.3.7" "$e: a change of its code"
   # as an agent works: it looks, uses the page, and calls a command that crashes
-  says "$e: alloy page has the page and its controls" '^  button "Again"' 0 page look "--in=$T/app"
   says "$e: it clicks" 'pressed 1' 0 page click Again "--in=$T/app"
   says "$e: and says what else there is" 'the page has .*"Again"' 1 page click Agian "--in=$T/app"
   says "$e: it calls a command" '^{"ok":true,"value":"two 0.3.7"}$' 0 page call word null --json "--in=$T/app"

@@ -114,13 +114,14 @@ pub type Session = {
     listening: bool,
     asked: Option[u64],
     clock: Option[fn() -> i64],   // with one, each call is traced
+    loaded: bool,                 // the page is there, with what its scripts have done at first
 }
 
 /// The page of a window that is yet to open. `number` is no other session's, below 65536. `wake` is called after a task
 /// has sent a note.
 pub fn new(api: command.Api, name: String, number: u64, secret: List[u8], notes: Chan[Note], wake: fn()) -> Session {
     let first = number * 65536
-    Session(0, name, true, false, false, false, false, 0, List.new(), 0, Chan.new(), first, api, secret, notes, wake, first, Map.new(), Map.new(), List.new(), List.new(), List.new(), false, None, None)
+    Session(0, name, true, false, false, false, false, 0, List.new(), 0, Chan.new(), first, api, secret, notes, wake, first, Map.new(), Map.new(), List.new(), List.new(), List.new(), false, None, None, false)
 }
 
 /// Which session a note is for: its `number`.
@@ -179,6 +180,7 @@ impl Session {
         let rest = bytes.slice(text, self.secret.len() + 1, text.len())
         if kind == 104 { // h
             self.leave(ui)
+            self.loaded = false
             ui.answer(reply, ok)
         } else if kind == 101 { // e
             self.listening = true

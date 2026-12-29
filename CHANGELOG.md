@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.6 (2026-12-29)
+
+- `alloy page` right after `alloy dev` waits until the app has been built and its page has loaded. In 0.11.5 it could wait 45 seconds for nothing.
+
 ## 0.11.5 (2026-12-29)
 
 For coding agents, and for people who want to know what went wrong.

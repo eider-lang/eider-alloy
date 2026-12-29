@@ -90,7 +90,23 @@ fn show(a: build.App, app: child.Child, why: String) uses io, fs, net {
     let told = child.kill(app.pid, signal.HUP)
 }
 
+/// Whether `alloy dev` runs for this app: it may still be building.
+pub fn runs(a: build.App) -> bool uses io, fs, net {
+    let pid = fs.read_text("{a.out}/error.txt.pid".bytes()).unwrap_or(String.from(""))
+    if pid.len() == 0 { return false }
+    if win.on() { return true } // it takes the file away when it ends
+    child.kill(strings.parse_i64(pid).unwrap_or(2147483647) as i32, 0).is_ok()
+}
+
 pub fn run_it(a: build.App, home: String) -> Result[i32, String] uses io, fs, net, clock {
+    let old = fs.remove_all("{a.out}/error.txt.ask".bytes())
+    let wrote = fs.write_text("{a.out}/error.txt.pid".bytes(), "{child.id()}")
+    let out = follow(a, home)
+    let gone = fs.remove_all("{a.out}/error.txt.pid".bytes())
+    out
+}
+
+fn follow(a: build.App, home: String) -> Result[i32, String] uses io, fs, net, clock {
     for s in List[signal.INT, signal.TERM] { let w = signal.watch(s)? }
     let served = fs.exists("{a.dir}/package.json".bytes())
     let mut url = String.from("")
@@ -117,7 +133,6 @@ pub fn run_it(a: build.App, home: String) -> Result[i32, String] uses io, fs, ne
     }
     let mut screens: List[child.Child] = List.new()
     let console = fs.write_text("{a.out}/error.txt.js".bytes(), fs.read_text("{home}/js/console.js".bytes()).unwrap_or(String.from("")))
-    let old = fs.remove_all("{a.out}/error.txt.ask".bytes())
     let out = match display(a, inout screens) {
         Ok(on) => watch(a, url, !served, on)
         Err(why) => Err(why)

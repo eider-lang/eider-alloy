@@ -7,6 +7,7 @@ import std.strings
 import std.time
 import std.utf8
 import alloy_tool.build
+import alloy_tool.dev
 import alloy_tool.say
 
 /// The verbs: how many words follow, at least and at most.
@@ -16,7 +17,7 @@ pub fn verbs() -> List[(str, usize, usize)] { List[("look", 0, 0), ("click", 1, 
 pub fn filled(text: String, mark: str, with: String) -> String { strings.replace(text, "\n{mark}\n", "\n{with}\n") }
 
 /// The answer, and whether it is a good one.
-pub fn ask(a: build.App, home: String, window: String, words: List[String], json: bool) -> Result[(bool, String), String] uses io, fs, clock {
+pub fn ask(a: build.App, home: String, window: String, words: List[String], json: bool) -> Result[(bool, String), String] uses io, fs, net, clock {
     let verb = words[0]
     let mut fits = false
     let mut all: List[String] = List.new()
@@ -45,10 +46,16 @@ pub fn ask(a: build.App, home: String, window: String, words: List[String], json
     for i in 0..60 { if fs.exists("{at}.ask".bytes()) { time.sleep_ms(30) } }
     let wrote = fs.write_text("{at}.ask-{id}".bytes(), "{id}\n{window}\n{kind}\n{what}")?
     let there = fs.rename("{at}.ask-{id}".bytes(), "{at}.ask".bytes())?
-    let from = time.mono_ms()
+    let mut from = time.mono_ms()
+    let first = from
     while time.mono_ms() - from < 45000 {
         time.sleep_ms(30)
-        if time.mono_ms() - from > 2000 && fs.exists("{at}.ask".bytes()) {
+        let waits = fs.exists("{at}.ask".bytes())
+        if waits && time.mono_ms() - first < 120000 && dev.runs(a) { // it is building, or starting the app
+            from = time.mono_ms()
+            continue
+        }
+        if waits && time.mono_ms() - from > 2000 {
             let gone = fs.remove_all("{at}.ask".bytes())
             return Err("{a.name} is not running for development. Start it first, and leave it running: alloy dev")
         }

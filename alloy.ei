@@ -407,7 +407,7 @@ fn drive[E: engine.Engine](app: App, ui: E) uses threads, ffi {
     })
     let state = app.system().dirs().state
     if report.begin(state) { notes.send(session.Reported("app", String.from(""), String.from("it did not close in order the last time"))) }
-    let mut run = Run(app, List[session.new(app.api, String.from(""), 0, List.new(), notes, host.wake)], 0, 0, Map.new(), Map.new(), 0, 0, false, false, List.new(), host.variable("ALLOY_TRACE").len() > 0)
+    let mut run = Run(app, List[session.new(app.api, String.from(""), 0, List.new(), notes, host.wake)], 0, 0, Map.new(), Map.new(), 0, 0, false, false, List.new(), host.variable("ALLOY_TRACE").len() > 0, List.new())
     run.pages[0].open = false // no window: it has the tasks that belong to none
     run.settle_in(ui)
     run.open(ui, app.window)
@@ -534,7 +534,7 @@ fn failed(why: String) -> List[u8] {
 }
 
 /// The app while it runs, on the main thread.
-type Run = { app: App, pages: List[session.Session], opened: u64, tokens: u64, asked: Map[u64, Chan[dialog.Answer]], clips: Map[u64, Chan[List[u8]]], trays: u64, broke: i64, themed: bool, testing: bool, answers: List[dialog.Answer], tracing: bool }
+type Run = { app: App, pages: List[session.Session], opened: u64, tokens: u64, asked: Map[u64, Chan[dialog.Answer]], clips: Map[u64, Chan[List[u8]]], trays: u64, broke: i64, themed: bool, testing: bool, answers: List[dialog.Answer], tracing: bool, held: List[(String, String, List[u8], List[u8])] }
 
 fn number(text: List[u8]) -> i32 {
     if text.len() > 0 && text[0] == 45 { return 0 - number(bytes.slice(text, 1, text.len())) }
@@ -668,8 +668,8 @@ impl Run {
         for i in 0..self.pages.len() { if self.pages[i].open { ui.evaluate(self.pages[i].window, script) } }
     }
 
-    /// What `alloy page` asks: to run js/page.js, or for a picture into a file.
-    fn asked_by_dev[E: engine.Engine](self, ui: E, id: String, name: String, kind: List[u8], what: List[u8]) uses ffi {
+    /// What `alloy page` asks: to run js/page.js, or for a picture into a file. A page that is still loading would lose it, so it waits in `held`.
+    fn asked_by_dev[E: engine.Engine](inout self, ui: E, id: String, name: String, kind: List[u8], what: List[u8]) uses ffi {
         let mut open: List[String] = List.new()
         for i in 0..self.pages.len() { if self.pages[i].open { open.push(self.pages[i].name) } }
         let i = match self.named(name) {
@@ -679,6 +679,10 @@ impl Run {
                 self.told(id, failed("no window \"{name}\" is open, only: {all}"))
                 return
             }
+        }
+        if !self.pages[i].loaded {
+            self.held.push((id, name, kind, what))
+            return
         }
         let window = self.pages[i].window
         if kind == "picture".bytes() {
@@ -727,6 +731,11 @@ impl Run {
             let what = words[0]
             if what == "ready".bytes() {
                 if !self.pages[i].shown { self.show(ui, i) }
+                self.pages[i].loaded = true
+                for n in 0..self.held.len() { // one for another window goes to the end again
+                    let (id, name, kind, text) = self.held.remove(0)
+                    self.asked_by_dev(ui, id, name, kind, text)
+                }
                 updater.up(self.app.desk.program, self.app.id)
                 if host.marked("alloy_test") && !self.testing && self.pages[i].name == String.from("main") {
                     self.testing = true
