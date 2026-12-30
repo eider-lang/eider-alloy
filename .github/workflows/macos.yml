@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [xcode-27]
+        os: [xcode-27, macos-15] # xcode-27 is GitHub's name for its macOS 27
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
