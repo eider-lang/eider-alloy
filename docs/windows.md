@@ -74,7 +74,7 @@ windows.progress(Some(40))  // of 100; None when it is over
 ```
 
 On Linux the docks of KDE and Ubuntu and Dash to Dock show it, for an app that is installed with its `.desktop` file. GNOME without an
-extension does not; `windows.offers().badge` says so. Windows shows a number above 99 as 99+.
+extension does not; `windows.offers().badge` says so. On macOS a packaged app has a number only when the user allows its notices: macOS asks at the first one. Windows shows a number above 99 as 99+.
 
 ## What the system decides
 

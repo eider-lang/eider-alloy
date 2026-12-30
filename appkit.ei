@@ -210,7 +210,15 @@ pub fn sign(what: engine.Sign) uses ffi {
     let app = objc.get(objc.class("NSApplication"), "sharedApplication")
     let tile = objc.get(app, "dockTile")
     match what {
-        engine.Badge(n) => { objc.tell(tile, "setBadgeLabel:", if n > 0 { objc.string("{n}".bytes()) } else { 0 }) }
+        engine.Badge(n) => {
+            objc.tell(tile, "setBadgeLabel:", if n > 0 { objc.string("{n}".bytes()) } else { 0 })
+            // An app that can show notices has a number only when the user allows it: macOS asks once, and the Dock then shows it.
+            let center = if n > 0 && objc.noted(tile, "alloy-asked") == 0 { centre() } else { 0 }
+            if center != 0 {
+                objc.note(tile, "alloy-asked", 1)
+                let asked = objc.send(center, "requestAuthorizationWithOptions:completionHandler:", 7, objc.block("eider_cocoa__on_allowed", tile), 0, 0)
+            }
+        }
         engine.Progress(None) => {
             objc.tell(tile, "setContentView:", 0)
             objc.note(objc.class("NSObject"), "alloy-bar-of-icon", 0)
@@ -284,7 +292,7 @@ pub fn notify(number: i64, title: String, body: String, actions: List[(String, S
     let pool = objc.pool()
     let center = centre()
     let ticket = objc.new("NSObject")
-    if center != 0 { let asked = objc.send(center, "requestAuthorizationWithOptions:completionHandler:", 6, objc.block("eider_cocoa__on_said", ticket), 0, 0) } // sound and alert
+    if center != 0 { let asked = objc.send(center, "requestAuthorizationWithOptions:completionHandler:", 7, objc.block("eider_cocoa__on_said", ticket), 0, 0) } // a number on the icon, sound and alert
     objc.drained(pool)
     if center == 0 { return Err(String.from("macOS shows notices only of an app from `alloy package`")) }
     answer(ticket)?

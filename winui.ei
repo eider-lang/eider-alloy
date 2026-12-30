@@ -14,8 +14,6 @@ pub extern "c" fn CoCreateInstance(class: u64, outer: u64, where: u32, name: u64
 extern "c" fn CreateMenu() -> u64
 extern "c" fn CreatePopupMenu() -> u64
 extern "c" fn DestroyMenu(menu: u64) -> i32
-extern "c" fn DragFinish(drop: u64)
-extern "c" fn DragQueryFileW(drop: u64, i: u32, into: u64, most: u32) -> u32
 extern "c" fn EmptyClipboard() -> i32
 extern "c" fn EnableMenuItem(menu: u64, id: u32, how: u32) -> i32
 extern "c" fn GetClipboardData(format: u32) -> u64
@@ -398,15 +396,8 @@ pub fn carry(window: u64, paths: List[String]) uses ffi {
 // ---- dropped files
 
 /// The paths of a drop, once.
-pub fn dropped(drop: u64) -> List[String] uses ffi {
+pub fn dropped(paths: u64) -> List[String] uses ffi {
     let mut out: List[String] = List.new()
-    let at = win32.room(65536)
-    for i in 0..unsafe_count(drop) {
-        let size = unsafe { DragQueryFileW(drop, i, at, 32767) }
-        out.push(win32.slashes(win32.text(at)))
-    }
-    win32.free(at)
-    unsafe { DragFinish(drop) }
+    for p in bytes.split(clib.taken(paths), 10) { if p.len() > 0 { out.push(win32.slashes(p)) } }
     out
 }
-fn unsafe_count(drop: u64) -> u32 uses ffi { unsafe { DragQueryFileW(drop, 4294967295, 0, 0) } }

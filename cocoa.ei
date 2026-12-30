@@ -137,6 +137,11 @@ export fn on_said(block: u64, granted: u64, error: u64) uses ffi {
     comptime if sys.OS == "macos" { settle(objc.carries(block), granted % 256 != 0, error) }
 }
 
+/// The block for whether the user allows a number on the icon in the Dock.
+export fn on_allowed(block: u64, granted: u64, error: u64) uses ffi {
+    comptime if sys.OS == "macos" { let nothing = objc.send(objc.carries(block), "performSelectorOnMainThread:withObject:waitUntilDone:", objc.selector("display"), 0, 0, 0) }
+}
+
 export fn on_added(block: u64, error: u64) uses ffi {
     comptime if sys.OS == "macos" { settle(objc.carries(block), error == 0, error) }
 }

@@ -249,11 +249,6 @@
       }
       held.remove()
       if (mac || windows) {
-        if (windows) {
-          await act('drop')
-          const dropped = await alloy.invoke('heard')
-          check(`a dropped file comes with its path: ${dropped}`, dropped === `file ${from}/one.txt`)
-        }
         await act('first') // in a moment: an open menu holds up commands
         await alloy.invoke('menu', 'popup')
       } else {

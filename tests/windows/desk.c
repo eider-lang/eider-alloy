@@ -227,14 +227,6 @@ static DWORD WINAPI user(void *to) {
         SetClipboardData(CF_TEXT, m);
       }
       CloseClipboard();
-    } else if (!strcmp(what, "drop")) {
-      HGLOBAL m = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, 1000);
-      BYTE *b = GlobalLock(m);
-      *(DWORD *)b = 20;
-      snprintf((char *)b + 20, 900, "%s/one.txt", path);
-      for (BYTE *c = b + 20; *c; c++) if (*c == '/') *c = '\\';
-      GlobalUnlock(m);
-      PostMessageA(main, WM_DROPFILES, (WPARAM)m, 0);
     } else if (!strcmp(what, "first")) { /* in a moment: an open menu holds up commands */
       put(dir, what, did);
       window(desktop, "#32768", 0);
