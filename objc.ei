@@ -23,18 +23,6 @@ extern "c" fn CFDataCreate(allocator: u64, data: List[u8]) -> u64
 // Every message. An extern has one signature, so this is the widest: arm64 passes whole numbers and doubles in registers of
 // their own, so a method finds its arguments whatever else is there. A CGRect is four doubles in d0 to d3. The last four are for x86-64,
 // where it is on the stack; Apple silicon takes no notice of them.
-extern "c" fn objc_msgSendSuper(object: u64, selector: u64, argument: u64) -> u64
-extern "c" fn class_addMethod(class: u64, selector: u64, call: u64, types: str) -> i32
-extern "c" fn objc_autoreleasePoolPush() -> u64
-extern "c" fn objc_autoreleasePoolPop(pool: u64)
-extern "c" fn objc_setAssociatedObject(object: u64, key: u64, value: u64, policy: usize)
-extern "c" fn objc_getAssociatedObject(object: u64, key: u64) -> u64
-extern "c" fn CFStringCreateWithBytes(allocator: u64, text: List[u8], encoding: u32, external: i32) -> u64
-extern "c" fn CFDataCreate(allocator: u64, data: List[u8]) -> u64
-
-// Every message. An extern has one signature, so this is the widest: x86-64 and arm64 pass whole numbers and doubles in registers of
-// their own, so a method finds its arguments whatever else is there. A CGRect is four doubles in d0 to d3 on arm64, and on the
-// stack on x86-64, which is where the last four are.
 extern "c" fn objc_msgSend(to: u64, selector: u64, a: u64, b: u64, c: u64, d: u64,
     x: f64, y: f64, w: f64, h: f64, x4: f64, x5: f64, x6: f64, x7: f64, sx: f64, sy: f64, sw: f64, sh: f64) -> u64
 
