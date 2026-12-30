@@ -6,7 +6,7 @@ import './style.css'
 @customElement('app-root')
 export class App extends LitElement {
   @state() private name = ''
-  private greet = new Command(this, (name: string) => alloy.invoke('greet', name))
+  private greet = new Command(this, 'greet')
 
   // In the page itself, not in a shadow root, so that style.css applies.
   protected createRenderRoot() { return this }

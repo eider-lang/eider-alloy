@@ -1,0 +1,40 @@
+import alloy
+import alloy.command
+import alloy.types
+import std.atomic
+import std.serialization
+import std.time
+
+const WEB: List[u8] = comptime embed_dir("dist")
+
+@[derive(Serialize, Deserialize, Typed), types.ts(name = "Step")]
+pub type Step = { at: u32, note: Option[String] }
+
+export fn app_main() uses threads, clock {
+    let mut app = alloy.app("live", WEB)
+    app.command("greet", |name: String| -> Result[String, String] {
+        if name.len() == 0 { return Err(String.from("Type a name first.")) }
+        Ok("Hello, {name}. This is Eider.")
+    })
+    // what the page's helpers for streams and events are tested with
+    let running = atomic.new(0)
+    let ticks = atomic.new(0)
+    let ticked: alloy.Event[Step] = app.event("ticked")
+    app.command("tick", |_: types.Empty| -> Result[u32, String] {
+        let n = (ticks.add(1, atomic.SeqCst) + 1) as u32
+        let told = ticked.emit(Step(n, None))
+        Ok(n)
+    })
+    app.command("running", |_: types.Empty| -> Result[i64, String] { Ok(running.load(atomic.SeqCst)) })
+    app.stream("count", |to: u32, out: command.Sink[Step]| -> Result[(), String] {
+        if to == 0 { return Err(String.from("Nothing to count.")) }
+        let begun = running.add(1, atomic.SeqCst)
+        for i in 0..to {
+            if !out.send(Step(i + 1, None)) { break }
+            if to > 100 { time.sleep_ms(5) }
+        }
+        let done = running.add(-1, atomic.SeqCst)
+        Ok(())
+    })
+    app.run()
+}

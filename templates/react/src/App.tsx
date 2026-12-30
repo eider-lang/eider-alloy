@@ -3,7 +3,7 @@ import { useCommand } from './alloy/react'
 
 export function App() {
   const [name, setName] = useState('')
-  const greet = useCommand((name: string) => alloy.invoke('greet', name))
+  const greet = useCommand('greet')
   return (
     <main>
       <h1>NAME</h1>

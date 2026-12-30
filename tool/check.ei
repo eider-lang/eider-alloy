@@ -1,6 +1,7 @@
 //! `alloy test`: runs the app and the tests of its directory `tests`, files that end in `.test.js`, in its page (js/test.js). Each file gets
 //! an app that has just started, with directories of its own, so that it neither finds nor changes what the user's has stored.
 
+import core.sys
 import std.child
 import std.env
 import std.fs
@@ -29,11 +30,11 @@ pub fn run_all(a: build.App, home: String, json: bool) -> Result[(bool, String),
     }
     if files.len() == 0 { return Err("{a.dir}/tests has no files that end in .test.js") }
     let mut argv: List[List[u8]] = List.new()
-    if !win.on() && build.variable("DISPLAY").len() == 0 && build.variable("WAYLAND_DISPLAY").len() == 0 {
+    if sys.OS == "linux" && build.variable("DISPLAY").len() == 0 && build.variable("WAYLAND_DISPLAY").len() == 0 {
         if !run.has("Xvfb") { return Err(String.from("there is no display here, and no Xvfb, which makes one")) }
         for w in List["sh", "-c", DISPLAY, "sh"] { argv.push(w.bytes()) }
     }
-    if build.variable("DBUS_SESSION_BUS_ADDRESS").len() == 0 && run.has("dbus-run-session") {
+    if sys.OS == "linux" && build.variable("DBUS_SESSION_BUS_ADDRESS").len() == 0 && run.has("dbus-run-session") {
         argv.push("dbus-run-session".bytes())
         argv.push("--".bytes())
     }
@@ -54,6 +55,7 @@ pub fn run_all(a: build.App, home: String, json: bool) -> Result[(bool, String),
         let wrote = fs.write_text(script.bytes(), "{f}\n{around}{text}")?
         let mut o = child.options().with_cwd(a.dir.bytes()).with_env("ALLOY_TEST".bytes(), script.bytes()).with_env("ALLOY_TEST_HOME".bytes(), place.bytes()).with_stderr(child.File("{a.out}/test.log".bytes()))
         for (name, dir) in List[("XDG_DATA_HOME", "data"), ("XDG_CONFIG_HOME", "config"), ("XDG_CACHE_HOME", "cache"), ("XDG_STATE_HOME", "state"), ("APPDATA", "config"), ("LOCALAPPDATA", "cache")] { o = o.with_env(name.bytes(), "{place}/{dir}".bytes()) }
+        if sys.OS == "macos" { o = o.with_env("HOME".bytes(), place.bytes()) } // its directories are all in ~/Library
         if json { o = o.with_stdout(child.File("{a.out}/test.out".bytes())) }
         let c = child.start_with(argv, o)?
         let e = child.wait(c.pid)?

@@ -88,7 +88,7 @@ test('greets', async (app) => {
 ```
 
 `alloy test` builds the app and runs each file of `tests/` that ends in `.test.js`, in the page of a new start of the app, whose directories are empty. The core is the
-real one. It exits with 1 when a test fails. Without a display it makes one, with Xvfb.
+real one. It exits with 1 when a test fails. The same file runs on Linux, macOS and Windows. On Linux without a display it makes one, with Xvfb.
 
 | | |
 |---|---|

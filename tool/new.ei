@@ -49,12 +49,14 @@ pub fn create(home: String, version: String, released: bool, kind: String, dir: 
         }
         let wrote = fs.write_text("{app}/.gitignore".bytes(), "dist/\nnode_modules/\ntarget/\n")?
     }
+    let helper = if kind == String.from("svelte") { String.from("svelte.svelte.ts") } else { "{kind}.ts" }
     let from = if released { "git = \"https://github.com/eider-lang/eider-alloy.git\"\nversion = \"{version}\"" } else { "path = \"{home}\"" }
     for f in fs.walk(app.bytes(), List.new())? {
         let at = utf8.lossy(fs.join(app.bytes(), f))
         if fs.is_dir(at.bytes()) { continue }
         let old = fs.read_text(at.bytes()).unwrap_or(String.from(""))
         let mut text = strings.replace(old, "path = \"ALLOY\"", from)
+        text = strings.replace(text, "HELPERS", if plain { String.from("") } else { "- In a component, use the helpers in `src/alloy/{helper}` rather than `alloy` itself: they know the names and types of the commands, streams and events in `main.ei`, and end with the component.\n" })
         text = strings.replace(text, "WEBDIR", if plain { "web" } else { "dist" })
         text = strings.replace(text, "PAGEDIR", if plain { "web" } else { "src" })
         text = strings.replace(text, "PACKAGE", strings.replace(name, "-", "_")) // Eider allows no - in it

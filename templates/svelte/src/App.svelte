@@ -2,7 +2,7 @@
   import { command } from './alloy/svelte.svelte'
 
   let name = $state('')
-  const greet = command((name: string) => alloy.invoke('greet', name))
+  const greet = command('greet')
 </script>
 
 <main>

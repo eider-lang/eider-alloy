@@ -3,7 +3,7 @@
 # changes of the Eider code. Needs what scripts/window.sh needs.
 #
 #   sh scripts/tools.sh        all of it
-#   sh scripts/tools.sh dev    `alloy dev`, `alloy page` and `alloy crash`: what of it runs on a Mac too
+#   sh scripts/tools.sh dev    `alloy test`, `dev`, `page` and `crash`: what of it runs on a Mac too
 here=$(cd "$(dirname "$0")/.." && pwd -P)
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
@@ -13,7 +13,7 @@ fail=0
 for engine in $engines; do has_engine $engine && break; done
 [ "$(uname)" != Darwin ] || in_window() { # not a .app: `alloy dev` runs the program itself
   mkdir -p "$T/$1/home"
-  EIDER_HOME=${EIDER_HOME:-$HOME/.eider} HOME=$T/$1/home "$2" > "$T/$1/out" 2> "$T/$1/err"
+  EIDER_HOME=${EIDER_HOME:-$HOME/.eider} HOME=$T/$1/home ALLOY_ENGINE_LOG=1 "$2" > "$T/$1/out" 2> "$T/$1/err"
 }
 alloy() { sh "$here/scripts/alloy.sh" "$@"; }
 # says <what> <pattern> <exit code> <arguments>: what the command prints has the pattern
@@ -60,6 +60,7 @@ sed -i 's/^nmae.*//; s/^id = .*/id = "notes"/' "$T/out/alloy.toml"
 says "an id without a dot" "is no id" 1 build "$T/out"
 
 says "reports that are not there" "is not there" 1 crash "$here/examples/notes" "--log=$T/none.log"
+fi
 
 # alloy test, on the example that the guide builds
 notes=$here/examples/notes
@@ -68,24 +69,21 @@ says "the guide's app passes its tests" "ok   notes.test.js: exports" 0 test "$n
 printf "test('sees nothing', async (app) => { await app.click('Nothing') })\n" > "$T/tested/tests/bad.test.js"
 says "a test that fails" 'FAIL bad.test.js: sees nothing: waited 5 seconds for "Nothing"' 1 test "$T/tested"
 mkdir "$T/no"; printf '#!/bin/sh\nexit 1\n' > "$T/no/Xvfb"; chmod +x "$T/no/Xvfb"
-[ -n "$exe" ] || got=$(unset DISPLAY WAYLAND_DISPLAY; PATH=$T/no:$PATH; alloy test "$T/tested" 2>&1); code=$?
-if [ -n "$exe" ]; then echo "skip a display that does not start: Windows has one"; elif [ $code = 1 ] && printf '%s\n' "$got" | grep -q "Xvfb did not start"; then echo "ok   a display that does not start"; else echo "FAIL a display that does not start (exit $code): $got"; fail=1; fi
+[ "$(uname)" != Linux ] || got=$(unset DISPLAY WAYLAND_DISPLAY; PATH=$T/no:$PATH; alloy test "$T/tested" 2>&1); code=$?
+if [ "$(uname)" != Linux ]; then echo "skip a display that does not start: this system has one"; elif [ $code = 1 ] && printf '%s\n' "$got" | grep -q "Xvfb did not start"; then echo "ok   a display that does not start"; else echo "FAIL a display that does not start (exit $code): $got"; fail=1; fi
 says "the same as JSON, with the line and the page" '^{"ok":false,"tests":\[.*{"file":"tests/bad.test.js","test":"sees nothing","ok":false,"error":"waited .* the page has .*Greet.*","line":1,"page":"' 1 test "$T/tested" --json
 says "an app without tests" "no files that end in .test.js" 1 test "$here/examples/hello"
 # ALLOY_TRACE names the calls
-{ cat "$here/js/test.js"; echo "test('stores', async (app) => { await alloy.invoke('store.set', { key: 'k', value: 'v' }) })"; } > "$T/script.js"
-sed -i -e '/^DRIVE$/{r '"$here/js/drive.js"'
-d}' -e '1s/^/stores\n/' "$T/script.js"
+{ echo stores; sed -e '/^DRIVE$/{' -e "r $here/js/drive.js" -e d -e '}' "$here/js/test.js"; echo "test('stores', async (app) => { await alloy.invoke('store.set', { key: 'k', value: 'v' }) })"; } > "$T/script.js"
 printf '#!/bin/sh\nexport ALLOY_TRACE=1 ALLOY_TEST="%s/script.js"\n"%s"; code=$?; echo ended; exit $code\n' "$T" "$notes/target/notes.build/test" > "$T/traced"; chmod +x "$T/traced"
 in_window stores "$T/traced" "$engine" "$engine" || { cat "$T/stores/out"; fail=1; }
 # (on a slow machine a call waits, and the line says so)
 grep -q "^alloy: call store.set: .* ms.*, .* bytes in" "$T/stores/err" && echo "ok   ALLOY_TRACE" || { grep "^alloy" "$T/stores/err"; echo "FAIL ALLOY_TRACE"; fail=1; }
 # a program that is not for tests takes no notice
 says "the notes, as a release" "built" 0 build "$notes"
-printf '#!/bin/sh\nexport ALLOY_TEST="%s/script.js"\ntimeout 5 "%s"\n' "$T" "$notes/target/notes" > "$T/release.sh"; chmod +x "$T/release.sh"
+printf '#!/bin/sh\nexport ALLOY_TEST="%s/script.js"\n"%s" & p=$!\nsleep 5\nkill $p\n' "$T" "$notes/target/notes" > "$T/release.sh"; chmod +x "$T/release.sh"
 in_window released "$T/release.sh" "$engine" "$engine"
 if grep -q "^alloy: engine" "$T/released/err" && ! grep -q "stores" "$T/released/out"; then echo "ok   a release runs no tests"; else cat "$T/released/out"; echo "FAIL a release runs no tests"; fail=1; fi
-fi
 
 # installed, away from this checkout: the app asks for Alloy's release
 XDG_DATA_HOME=$T/share ALLOY_BIN=$T/bin sh "$here/install.sh" --here > "$T/install.log" 2>&1 || { cat "$T/install.log"; echo "FAIL install.sh"; fail=1; }

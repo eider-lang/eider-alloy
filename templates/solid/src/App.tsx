@@ -3,7 +3,7 @@ import { createCommand } from './alloy/solid'
 
 export function App() {
   const [name, setName] = createSignal('')
-  const greet = createCommand((name: string) => alloy.invoke('greet', name))
+  const greet = createCommand('greet')
   return (
     <main>
       <h1>NAME</h1>

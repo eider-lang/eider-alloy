@@ -1,5 +1,5 @@
 #!/bin/sh
-# Every template, which is also the test of each framework: makes an app with `alloy new`, and runs the tests that come with it, for which
+# Every template, which is also the test of each framework: makes an app with `alloy new`, adds tests/templates/live to it, and runs the tests that come with it, for which
 # `alloy test` checks its types, builds it and opens its window. Then what a type error does, and `alloy dev`, with React.
 #
 #   sh scripts/templates.sh               all of them
@@ -21,7 +21,16 @@ jobs= count=0 fail=0
 finish() { for j in $jobs; do wait "$j" || fail=1; done; jobs= count=0; }
 start() { "$@" & jobs="$jobs $!"; count=$((count + 1)); [ $count -lt "${ALLOY_JOBS:-4}" ] || finish; }
 
-build() { { sh "$here/scripts/alloy.sh" new "$1" "$T/new-$1" && sh "$here/scripts/alloy.sh" test "$T/new-$1"; } > "$T/$1.log" 2>&1 && echo "ok   $1" || { cat "$T/$1.log"; echo "FAIL $1"; return 1; }; }
+live() { # beside the template's own page, a component that uses the helpers for streams and events too
+  [ "$1" != html ] || return 0
+  helper=$(sed -n 's/.*helpers in `\(.*\)` rather.*/\1/p' "$T/new-$1/AGENTS.md")
+  [ -f "$T/new-$1/$helper" ] || { echo "AGENTS.md names no helper that is there: $helper"; return 1; }
+  cp "$here"/tests/templates/live/main.ei "$T/new-$1/" && cp "$here/tests/templates/live/live.test.js" "$T/new-$1/tests/" || return 1
+  for f in "$here/tests/templates/live/$1".ts* "$here"/tests/templates/live/*."$1"; do [ ! -f "$f" ] || cp "$f" "$T/new-$1/src/" || return 1; done
+  part=$(cd "$here/tests/templates/live" && ls "$1".ts*)
+  sed "s#</body>#<script type=\"module\" src=\"/src/$part\"></script></body>#" "$T/new-$1/index.html" > "$T/$1.html" && cat "$T/$1.html" > "$T/new-$1/index.html"
+}
+build() { { sh "$here/scripts/alloy.sh" new "$1" "$T/new-$1" && live "$1" && sh "$here/scripts/alloy.sh" test "$T/new-$1"; } > "$T/$1.log" 2>&1 && echo "ok   $1" || { cat "$T/$1.log"; echo "FAIL $1"; return 1; }; }
 mismatch() { # a page that disagrees with its backend must not build: app, what to change in main.ei, how tsc says it
   app=$T/new-react
   cp "$app/main.ei" "$T/keep.ei"

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.11.8 (2026-12-30)
+
+- The helpers for React, Vue, Solid, Svelte, Preact and Lit take the name of a command, `useCommand('greet')`, and know its types from your Eider code: the editor completes the name, and a wrong argument stops the build.
+- The same for streams and events: `useStream`, `useLatest` and `useEvent`, with the names that each framework is used to (docs/web.md). They end with the component. An app made earlier gets them by copying its file and `command.ts` from `js/helpers`.
+- `alloy test` runs on macOS, with the same test files as on Linux and Windows. It asked for Xvfb there.
+
 ## 0.11.7 (2026-12-30)
 
 - `alloy crash` knows crashes in native code: which C function crashed, the line of your source that called it, and what to do when the cause is known. Before, such a report said only that the app had not closed in order. `alloy dev` prints it at once (docs/tools.md).

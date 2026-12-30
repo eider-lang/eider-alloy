@@ -3,7 +3,7 @@ import { ref } from 'vue'
 import { useCommand } from './alloy/vue'
 
 const name = ref('')
-const greet = useCommand((name: string) => alloy.invoke('greet', name))
+const greet = useCommand('greet')
 </script>
 
 <template>

@@ -26,7 +26,7 @@ beside it, before it runs `npm run build`. The templates have it. [commands.md](
 ## What is tested
 
 Each has a template but Angular, and `scripts/templates.sh` makes an app of each template, checks its types, builds it and uses it in a real window: it
-renders, a field is typed into, and a command's answer and its error show.
+renders, a field is typed into, a command's answer and its error show, and a component uses a stream and events until it goes away.
 
 | | Version |
 |---|---|
@@ -41,7 +41,7 @@ renders, a field is typed into, and a command's answer and its error show.
 
 What the tools write is tested by `scripts/web.sh`, with one app for Vite (React, with WebKitGTK 6.0 and 4.1) and one for Angular: a component with its own style
 sheet that loads when it is needed, an image, and a route of the browser that survives a reload. Hot reload is Vite's, and is tested with
-React. Linux only so far.
+React. On Linux and Windows; macOS runs `alloy test` with plain HTML.
 
 Solid 2 has no released Vite plugin yet: 3.0.0-next is the only one that supports it.
 
@@ -61,18 +61,37 @@ same way, plus a second page:
 Their apps are in [tests/web/sites](../tests/web/sites). What runs on the server for each request (API routes, server functions, server
 actions) does not exist in an app: make it a command.
 
-## Commands as state
+## Commands, streams and events in a component
 
-[js/helpers](../js/helpers) has a small file for each framework that turns a call into data, error and pending. An app from
-`alloy new` puts it in `src/alloy/`.
+[js/helpers](../js/helpers) has a small file for each framework; an app from `alloy new` has its own in `src/alloy/`. They take the names in
+your Eider code, which an editor completes, and know the types: a name that is none, a wrong argument or a field that an answer does not
+have stops the build.
 
 ```tsx
-const greet = useCommand((name: string) => alloy.invoke('greet', name))
-// greet.run('Ada'), greet.data, greet.error, greet.pending
+import { useCommand, useEvent, useLatest, useStream } from './alloy/react'
+
+const greet = useCommand('greet')      // greet.run('Ada'), greet.data, greet.error, greet.pending
+const found = useStream('search')      // found.run('milk'), found.items, found.error, found.pending, found.stop()
+const changed = useLatest('changed')   // the value of the latest event, undefined before the first
+useEvent('changed', (note) => { .. })  // each of them
 ```
 
-It is `useCommand` in React, Preact and Vue, `createCommand` in Solid, `command` in Svelte and `new Command(this, ..)` in Lit. `run`
-never rejects, and when calls overlap only the latest counts. Any function that returns a promise will do.
+| | Command | Stream | Latest event | Each event |
+|---|---|---|---|---|
+| React, Preact | `useCommand` | `useStream` | `useLatest` | `useEvent` |
+| Vue | `useCommand` | `useStream` | `useLatest`, a ref | `useEvent` |
+| Solid | `createCommand` | `createStream` | `createLatest`, a signal | `onEvent` |
+| Svelte | `command` | `stream` | `latest`, in `.current` | `onEvent` |
+| Lit | `new Command(this, ..)` | `new Stream(this, ..)` | `new Latest(this, ..)`, in `.value` | `new Listener(this, ..)` |
+
+- `run` never rejects. When calls overlap only the latest counts, and a stream that runs again starts anew.
+- `error` is an [`AlloyError`](commands.md#when-a-call-fails); `error.data` has the type that the handler refuses with.
+- A stream ends, and events are no longer heard, when the component goes away.
+- `items` keeps all that has come. For a stream without an end, or one whose values you do not keep, use `alloy.stream`.
+- `onClick={list.run}` works for a command without an argument: the click is not sent.
+- `useCommand` and its likes also take a function that returns a promise: `useCommand((id: number) => alloy.binary('thumbnail', ..))`.
+
+An app made before 0.11.8 has the older file: take the new one and `command.ts` from [js/helpers](../js/helpers). What it did still works.
 
 ## What a page may do
 
