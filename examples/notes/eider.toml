@@ -13,4 +13,4 @@ uses = []
 
 [deps.json]
 git = "https://github.com/eider-lang/eider-json.git"
-version = "0.12.0"
+version = "0.12.1"
