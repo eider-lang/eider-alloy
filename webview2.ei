@@ -789,6 +789,9 @@ impl engine.Engine for WebView2 {
                     let iconic = (style(window) & 0x20000000) != 0
                     show(window, if has(window, LARGE) != 0 { 3 } else if iconic { 9 } else { 5 })
                     note(window, LARGE, 0)
+                    // WebView2 made its view in a hidden window, and a window without a frame gets no WM_SIZE when it is first shown.
+                    fit(window)
+                    win32.tell(has(window, CONTROLLER), CONTROLLER_VISIBLE, List[1])
                     self.change(window, engine.Focus)
                 } else {
                     if has(window, MODAL) != 0 { let before = unsafe { EnableWindow(has(window, PARENT), 1) } }

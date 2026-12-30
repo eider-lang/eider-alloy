@@ -35,7 +35,8 @@ carry() {
     send($.kCGEventLeftMouseDown, 0)
     for (let i = 1; i < 13; i++) send($.kCGEventLeftMouseDragged, i)
     delay(0.5)
-    send($.kCGEventLeftMouseUp, 12)'
+    send($.kCGEventLeftMouseUp, 12)
+    send($.kCGEventMouseMoved, -12)'
 }
 # What the screen shows in its middle, where the second window is: red, green and blue.
 middle() {
