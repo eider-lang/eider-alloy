@@ -3,6 +3,7 @@ import alloy
 import alloy.assets
 import alloy.command
 import alloy.dialog
+import alloy.engine
 import alloy.menu
 import alloy.scope
 import alloy.system
@@ -23,7 +24,10 @@ type Item = { id: u32, title: String, note: Option[String] }
 type Problem = | TooMany(limit: u32) | Closed
 
 @[derive(Serialize, Deserialize, Typed), types.ts(name = "Make")]
-type Make = | Size(width: i32, height: i32) | Maximize(on: bool) | Fullscreen(on: bool) | Title(text: String) | Hide | Show | Minimize | Close
+type Make = | Size(width: i32, height: i32) | Maximize(on: bool) | Fullscreen(on: bool) | Title(text: String) | Hide | Show | Minimize | Close | Above(on: bool)
+
+@[derive(Serialize, Typed), types.ts(name = "Offers")]
+type Offers = { above: bool, clear: bool, blurred: bool, badge: bool }
 
 @[derive(Serialize, Deserialize, Typed), types.ts(name = "State")]
 type State = { width: i32, height: i32, maximized: bool, fullscreen: bool, visible: bool }
@@ -168,7 +172,11 @@ export fn app_main() uses io, fs, threads, ffi {
         o.min_height = 100
         // Without a parent the first time: GNOME maximizes no window that has one.
         o.frame = plain
-        if !plain { o.parent = String.from("main") }
+        if !plain {
+            o.parent = String.from("main")
+            o.modal = true
+            o.backdrop = engine.Clear
+        }
         let w = windows.open(o)
         Ok(types.Nothing)
     })
@@ -183,6 +191,7 @@ export fn app_main() uses io, fs, threads, ffi {
             Show => { w.show() }
             Minimize => { w.minimize() }
             Close => { w.close() }
+            Above(on) => { w.above(on) }
         }
         Ok(types.Nothing)
     })
@@ -191,6 +200,20 @@ export fn app_main() uses io, fs, threads, ffi {
             Some(s) => Ok(Some(State(s.width, s.height, s.maximized, s.fullscreen, s.visible)))
             None => Ok(None)
         }
+    })
+    app.command("offers", |_: types.Empty| -> Result[Offers, String] {
+        let o = windows.offers()
+        Ok(Offers(o.above, o.clear, o.blurred, o.badge))
+    })
+    // On the icon in the Dock or the taskbar.
+    app.command("sign", |on: bool| -> Result[types.Empty, String] {
+        windows.badge(if on { 42 } else { 0 })
+        windows.progress(if on { Some(60) } else { None })
+        Ok(types.Nothing)
+    })
+    app.command_with("carry", |path: String, call: command.Call| -> Result[types.Empty, String] {
+        windows.named(call.window).drag(List[path])
+        Ok(types.Nothing)
     })
     app.command("tell", |id: u32| -> Result[types.Empty, String] {
         let told = tick.emit_to(windows.named(String.from("second")), Item(id, String.from("t"), None))

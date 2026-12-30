@@ -4,6 +4,7 @@ import std.bytes
 import std.utf8
 import alloy.clib
 import alloy.dialog
+import alloy.engine
 import alloy.host
 import alloy.menu
 import alloy.objc
@@ -200,6 +201,55 @@ pub fn status(icon: String, title: String, items: List[menu.Item]) uses ffi {
         objc.tell(item, "setMenu:", all)
         objc.tell(all, "release", 0)
     }
+    objc.drained(pool)
+}
+
+/// A number on the icon in the Dock, or how far something is. On the main thread.
+pub fn sign(what: engine.Sign) uses ffi {
+    let pool = objc.pool()
+    let app = objc.get(objc.class("NSApplication"), "sharedApplication")
+    let tile = objc.get(app, "dockTile")
+    match what {
+        engine.Badge(n) => { objc.tell(tile, "setBadgeLabel:", if n > 0 { objc.string("{n}".bytes()) } else { 0 }) }
+        engine.Progress(None) => {
+            objc.tell(tile, "setContentView:", 0)
+            objc.note(objc.class("NSObject"), "alloy-bar-of-icon", 0)
+        }
+        engine.Progress(Some(part)) => {
+            let mut bar = objc.noted(objc.class("NSObject"), "alloy-bar-of-icon")
+            if bar == 0 { // the Dock has no such thing itself: the app draws its icon with a bar in it
+                let icon = objc.lent(objc.send_rect(objc.get(objc.class("NSImageView"), "alloc"), "initWithFrame:", 0.0, 0.0, 128.0, 128.0, 0, 0, 0))
+                objc.tell(icon, "setImage:", objc.get(app, "applicationIconImage"))
+                bar = objc.lent(objc.send_rect(objc.get(objc.class("NSProgressIndicator"), "alloc"), "initWithFrame:", 8.0, 8.0, 112.0, 20.0, 0, 0, 0))
+                objc.tell(bar, "setIndeterminate:", 0)
+                objc.tell(icon, "addSubview:", bar)
+                objc.tell(tile, "setContentView:", icon) // which keeps both
+                objc.note(objc.class("NSObject"), "alloy-bar-of-icon", bar)
+            }
+            objc.send_pair(bar, "setDoubleValue:", part as f64, 0.0)
+        }
+    }
+    objc.tell(tile, "display", 0)
+    objc.drained(pool)
+}
+
+/// Starts a drag of files out of `view`, with the press of the button that began it, if that is still held. `source` says that others get a copy.
+pub fn carry(view: u64, press: u64, paths: List[String], source: u64) uses ffi {
+    if press == 0 || objc.get(objc.class("NSEvent"), "pressedMouseButtons") % 2 == 0 { return }
+    let pool = objc.pool()
+    let at = objc.numbers(objc.send(press, "valueForKey:", objc.string("locationInWindow".bytes()), 0, 0, 0), 2)
+    let size = objc.numbers(objc.send(view, "valueForKey:", objc.string("frame".bytes()), 0, 0, 0), 4)
+    let top = if objc.is(view, "isFlipped", 0) { size[3] - at[1] } else { at[1] }
+    let all = objc.get(objc.class("NSMutableArray"), "array")
+    for path in paths {
+        let name = objc.string(path.bytes())
+        let url = objc.send(objc.class("NSURL"), "fileURLWithPath:", name, 0, 0, 0)
+        let item = objc.lent(objc.send(objc.get(objc.class("NSDraggingItem"), "alloc"), "initWithPasteboardWriter:", url, 0, 0, 0))
+        let icon = objc.send(objc.get(objc.class("NSWorkspace"), "sharedWorkspace"), "iconForFile:", name, 0, 0, 0)
+        let nothing = objc.send_rect(item, "setDraggingFrame:contents:", at[0] as f64 - 16.0, top as f64 - 16.0, 32.0, 32.0, icon, 0, 0)
+        objc.tell(all, "addObject:", item)
+    }
+    let drag = objc.send(view, "beginDraggingSessionWithItems:event:source:", all, press, source, 0)
     objc.drained(pool)
 }
 

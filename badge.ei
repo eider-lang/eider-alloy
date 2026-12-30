@@ -1,0 +1,35 @@
+//! alloy.badge: a number as a small picture, for the taskbar of Windows, which shows a picture and no number. Pure.
+
+/// The dots of the digits and of a plus, three in each of five rows.
+fn dots() -> List[str] { List["111101101101111", "010110010010111", "111001111100111", "111001111001111", "101101111001001", "111100111001111", "111100111101111", "111001010010010", "111101111101111", "111101111001111", "000010111010000"] }
+
+/// A picture of 32 by 32 dots for an icon, with a number on red: a BITMAPINFOHEADER, the rows from below, each dot as blue, green, red and
+/// alpha, and a mask that nobody needs.
+pub fn icon(n: i64) -> List[u8] {
+    let mut signs: List[usize] = List.new()
+    if n > 99 { signs = List[9, 9, 10] } else if n > 9 { signs = List[(n / 10) as usize, (n % 10) as usize] } else { signs = List[n as usize] }
+    let big: i64 = if signs.len() == 1 { 4 } else if signs.len() == 2 { 3 } else { 2 }
+    let wide = signs.len() as i64 * 4 * big - big
+    let (left, top) = ((32 - wide) / 2, (32 - 5 * big) / 2)
+    let shapes = dots()
+    let mut out: List[u8] = List.new()
+    for v in List[40, 0, 0, 0, 32, 0, 0, 0, 64, 0, 0, 0, 1, 0, 32, 0] { out.push(v as u8) }
+    for i in 0..24 { out.push(0) }
+    for r in 0..32 {
+        for c in 0..32 {
+            let (x, y) = (c as i64, 31 - r as i64)
+            // Four times the square of the distance from the middle: inside of 15.5 it is red, and fades out up to 16.5.
+            let d = (2 * x - 31) * (2 * x - 31) + (2 * y - 31) * (2 * y - 31)
+            let alpha: i64 = if d <= 900 { 255 as i64 } else if d >= 1024 { 0 as i64 } else { (1024 - d) * 255 / 124 }
+            let (a, b) = (x - left, y - top)
+            let mut ink = false
+            if a >= 0 && b >= 0 && b < 5 * big && a < wide && a / big % 4 < 3 {
+                ink = shapes[signs[(a / big / 4) as usize]].bytes()[(b / big * 3 + a / big % 4) as usize] == 49
+            }
+            let (blue, green, red) = if ink { (255 as i64, 255 as i64, 255 as i64) } else { (28 as i64, 28 as i64, 196 as i64) }
+            for v in List[blue, green, red, alpha] { out.push(v as u8) }
+        }
+    }
+    for i in 0..128 { out.push(0) }
+    out
+}

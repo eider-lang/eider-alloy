@@ -128,6 +128,25 @@
     if (desktop) await becomes('it fills the screen', (s) => s.fullscreen)
     await alloy.invoke('make', { Fullscreen: { on: false } })
     if (desktop) await becomes('and back again', (s) => !s.fullscreen)
+    const offers = await alloy.invoke('offers')
+    lines.push(`     the desktop offers ${JSON.stringify(offers)}`)
+    check('what the desktop offers', mac || windows ? offers.above && offers.clear && offers.badge : true)
+    await alloy.invoke('make', { Above: { on: true } })
+    if (desktop && !mac && offers.above) {
+      const above = await alloy.invoke('do', 'above')
+      check(`it is above all others: ${above}`, above.startsWith('above'))
+    }
+    await alloy.invoke('make', { Above: { on: false } })
+    if (desktop && !mac && !windows) {
+      const { width, height } = await window2()
+      await alloy.invoke('do', 'double')
+      await becomes('two clicks on its title maximize it', (s) => s.maximized)
+      await alloy.invoke('make', { Maximize: { on: false } })
+      await becomes('and it comes back', (s) => !s.maximized && s.width === width && s.height === height)
+    }
+    await alloy.invoke('sign', true)
+    if (desktop && (mac || windows)) await alloy.invoke('do', 'signs')
+    await alloy.invoke('sign', false)
     await alloy.invoke('make', { Title: { text: 'Another' } })
     await alloy.invoke('make', 'Minimize')
     await alloy.invoke('make', 'Show')
@@ -135,12 +154,25 @@
     await becomes('it hides', (s) => !s.visible)
     await alloy.invoke('make', 'Close')
     await becomes('it closes', (s) => s === null)
+    let clicks = 0
+    document.documentElement.style.background = 'rgb(0, 160, 0)' // to be seen through the other window
+    addEventListener('mousedown', () => { clicks++ })
     await alloy.invoke('open', false)
     check('it opens again, without a frame', (await alloy.invoke('heard')) === 'second: loaded')
+    if (desktop) {
+      await pause(500)
+      const seen = await alloy.invoke('do', 'through')
+      const [red, green, blue] = seen.split(' ').map(Number) // of about the color that the page has given itself, as the screen shows it
+      if (offers.clear && !seen.startsWith('nobody')) check(`what is behind it is seen: ${seen}`, green > 100 && red < 100 && blue < 100)
+    }
     if (desktop && !mac) {
       if (!windows) {
         const moved = await alloy.invoke('do', 'drag')
         check(`the user drags it by its own title bar: ${moved}`, moved.startsWith('moved'))
+        await alloy.invoke('do', 'edge')
+        await becomes('and makes it larger by its corner', (s) => s.width === 440 && s.height === 330)
+        await alloy.invoke('do', 'click')
+        check('its parent takes no input', clicks === 0)
       }
       await alloy.invoke('do', 'close')
       const first = await alloy.invoke('heard')
@@ -153,6 +185,11 @@
       await alloy.invoke('make', 'Close')
     }
     await becomes('and closes', (s) => s === null)
+    if (desktop && !mac && !windows) {
+      await alloy.invoke('do', 'click2')
+      check(`until it is gone: ${clicks}`, clicks === 1)
+    }
+    document.documentElement.style.background = ''
 
     await alloy.invoke('copy', 'é copied')
     const text = (kind) => alloy.invoke('copied', kind).then((b) => b && new TextDecoder().decode(new Uint8Array(b)))
@@ -199,8 +236,18 @@
       check(`the shortcut pastes: ${field.value}`, field.value.includes('é copied'))
       field.remove()
       check('another program gets the text', (await act('paste-elsewhere')) === 'é copied')
+      if (!mac && !windows) check('and the image', (await act('image-elsewhere')) === '00ff0a00')
       await act('copy-elsewhere')
       check('and gives it', (await text('text/plain')) === 'from elsewhere')
+      const held = document.body.appendChild(document.createElement('div'))
+      held.draggable = true
+      held.style = 'position: fixed; inset: 0; background: silver'
+      held.addEventListener('dragstart', (event) => { event.preventDefault(); alloy.invoke('carry', `${from}/two.dat`) })
+      if (!(await act('carry')).startsWith('nobody')) {
+        const carried = await alloy.invoke('heard')
+        check(`a file dragged out of a page, and dropped: ${carried}`, carried === `file ${from}/two.dat`)
+      }
+      held.remove()
       if (mac || windows) {
         if (windows) {
           await act('drop')

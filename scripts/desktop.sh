@@ -15,7 +15,7 @@ if [ "$1" = --prepare ]; then
   hm exec "${1:-$vm}" -- sh -ec '
     export DEBIAN_FRONTEND=noninteractive
     apt-get update -qq
-    apt-get install -y -qq --no-install-recommends mutter xvfb xdotool xclip python3-gi gir1.2-gtk-3.0 gnome-keyring dbus dbus-x11 libwebkitgtk-6.0-4 libwebkit2gtk-4.1-0 \
+    apt-get install -y -qq --no-install-recommends mutter xvfb xdotool xclip x11-utils python3-gi gir1.2-gtk-3.0 gnome-keyring dbus dbus-x11 libwebkitgtk-6.0-4 libwebkit2gtk-4.1-0 \
       at-spi2-core bubblewrap xdg-dbus-proxy clang lld git curl ca-certificates minisign diffutils adwaita-icon-theme fonts-dejavu-core gsettings-desktop-schemas
     # A link into /proc, which the sandbox of WebKit cannot mount.
     if [ -L /etc/resolv.conf ]; then cat /etc/resolv.conf > /etc/resolv.new; mv /etc/resolv.new /etc/resolv.conf; fi

@@ -22,7 +22,7 @@ extern "c" fn g_app_info_set_as_default_for_type(info: u64, kind: u64, error: u6
 extern "c" fn g_desktop_app_info_new(id: u64) -> u64
 extern "c" fn LSRegisterURL(bundle: u64, again: i32) -> i32 // macOS
 extern "c" fn LSSetDefaultHandlerForURLScheme(scheme: u64, id: u64) -> i32
-extern "c" fn g_filename_to_uri(path: u64, host: u64, error: u64) -> u64
+pub extern "c" fn g_filename_to_uri(path: u64, host: u64, error: u64) -> u64
 
 /// `id` is the app's name for the system, like "org.example.notes"; `name` the one for people, `program` its file, and `version`
 /// that of the app's eider.toml.

@@ -44,6 +44,9 @@ pub fn handed_over(words: List[String]) -> bool uses ffi {
 /// Shows the icon and its menu, from the main thread.
 pub fn show_tray(t: tray.Tray) uses ffi { appkit.status(t.icon, t.title, t.items) }
 
+/// A badge or progress on the icon in the Dock, from the main thread.
+pub fn sign(what: engine.Sign) uses ffi { appkit.sign(what) }
+
 /// Makes the app known to macOS, from the main thread.
 pub fn begin(wants: freedesktop.Wants) uses ffi {
     if wants.changes { macos.hear_changes() }

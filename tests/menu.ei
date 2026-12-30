@@ -1,5 +1,6 @@
-// Shortcuts as GTK writes them, and as AppKit takes them.
+// Shortcuts as GTK writes them, and as AppKit takes them, and the number that Windows gets as a picture.
 import core.sys
+import alloy.badge
 import alloy.menu
 
 fn main() uses io {
@@ -15,6 +16,18 @@ fn main() uses io {
         match menu.mac_code(k.bytes()) {
             Some((code, held)) => { print("  in the background {code} {held}") }
             None => { print("  not in the background") }
+        }
+    }
+    for n in List[7 as i64, 42, 100] {
+        let icon = badge.icon(n)
+        print("{n}: {icon.len()} bytes")
+        for r in 0..16 {
+            let mut line: List[u8] = List.new()
+            for c in 0..32 {
+                let at = (40 + ((31 - r * 2) * 32 + c) * 4) as usize
+                line.push(if icon[at + 3] == 0 { 46 } else if icon[at] == 255 { 35 } else { 45 })
+            }
+            print(sys.to_string(line))
         }
     }
 }

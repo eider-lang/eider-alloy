@@ -65,6 +65,8 @@ pub type Note =
     | ReadClip(kind: String, to: Chan[List[u8]])
     | WriteClip(parts: List[(String, List[u8])])
     | Displays(to: Chan[List[engine.Display]])
+    | Offers(to: Chan[engine.Offers])
+    | Sign(what: engine.Sign)
     | Notice(number: i64, text: Option[List[String]]) // in `alloy test`: its title, text, and the ids of its buttons; None takes it back
     | SetTray(tray: tray.Tray)
     | Dark(on: bool)

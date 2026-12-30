@@ -1,21 +1,27 @@
 # macOS
 
 A first version ([#28](https://github.com/eider-lang/eider-alloy/issues/28)), for macOS 11 and later on Apple silicon. Intel Macs are not supported. The smoke test runs on macOS 15
-and 26, with real keys. It needs Eider 0.11.3 or a later 0.11:
+and 26, with real keys and a real pointer. It needs Eider 0.11.5 or a later 0.11, with [mise](https://mise.jdx.dev):
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/eider-lang/eider-lang/v0.11.3/install.sh | sh -s -- --toolchain-version 0.11
+mise use -g github:eider-lang/eider-lang
+```
+
+mise offers a release about a day after it is made; `--minimum-release-age 0s` gets it at once. Or without mise:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/eider-lang/eider-lang/v0.11.5/install.sh | sh -s -- --toolchain-version 0.11
 ```
 
 **Build apps again that Eider 0.11.0 or 0.11.1 has built for macOS.** With those a program can end without a word, rarely, when one of its threads ends
 ([eider-lang#311](https://github.com/eider-lang/eider-lang/issues/311)).
 
 **Works:** `alloy build`; `alloy package app` and `dmg` ([shipping.md](shipping.md#macos)); windows, also without a frame and filling the screen; the app's pages, commands, streams, events and binary data;
-files and scopes; the clipboard; the menu bar, shortcuts and menus at the pointer; dialogs for files and messages;
+files and scopes; the clipboard; files dropped on a window and dragged out of one; windows above all others, clear or blurred; a badge and progress on the icon in the Dock; the menu bar, shortcuts and menus at the pointer; dialogs for files and messages;
 links and files that open the app, a second start that goes to the first, and the icon in the menu bar (`app.tray`);
 updates ([shipping.md](shipping.md#updates)); the theme, the language, the battery, keeping awake, starting with the login, secrets, and shortcuts while another app is in front.
 
-**Written and not tested:** files dropped on a window; what `on_system` tells of sleep and of the lock; notices, of which the tests see only that the user is asked. GitHub's machines never show that question, so nobody can answer it there.
+**Written and not tested:** what `on_system` tells of sleep and of the lock; notices, of which the tests see only that the user is asked. GitHub's machines never show that question, so nobody can answer it there.
 
 ## What differs from Linux
 

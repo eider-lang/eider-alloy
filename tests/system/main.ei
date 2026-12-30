@@ -130,6 +130,15 @@ export fn app_main() uses io, fs, threads, ffi {
         check("what the desktop got", say("said"), "Inhibit ('System test', 'a film'); UnInhibit (5,); ShowItems (['file://{place}/a%20b.txt'], '')")
         check("no program from an address", shown(s.open(String.from("file:///bin/sh"))), String.from("not an address of the web or of mail: file:///bin/sh"))
 
+        let none = app_windows.offers().badge
+        let has_dock = say("dock")
+        app_windows.badge(3)
+        app_windows.progress(Some(7))
+        app_windows.progress(None)
+        app_windows.badge(0)
+        let there = app_windows.offers().badge
+        check("a dock comes", "{none} {there}", String.from("false true"))
+        check("what it is to show", say("said"), String.from("Update ('application://org.example.alloy-test.desktop', {{'count': <int64 3>, 'count-visible': <true>}}); Update ('application://org.example.alloy-test.desktop', {{'progress': <0.070000000000000007>, 'progress-visible': <true>}}); Update ('application://org.example.alloy-test.desktop', {{'progress': <0.0>, 'progress-visible': <false>}}); Update ('application://org.example.alloy-test.desktop', {{'count': <int64 0>, 'count-visible': <false>}})"))
         check("no tray yet", "{s.has_tray()}", String.from("false"))
         let has = say("tray")
         let pause: Chan[bool] = Chan.new()

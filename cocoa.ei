@@ -230,6 +230,19 @@ export fn on_picture(block: u64, image: u64, error: u64) uses ffi {
     }
 }
 
+/// The block that sees each press of the button, and each move with it held, before the app: a drag of files has to begin with the last of them.
+export fn on_press(block: u64, event: u64) -> u64 uses ffi {
+    comptime if sys.OS == "macos" {
+        let before = shared("alloy-press")
+        share("alloy-press", objc.get(event, "retain"))
+        if before != 0 { objc.tell(before, "release", 0) }
+    }
+    event
+}
+
+/// draggingSession:sourceOperationMaskForDraggingContext: Others get a copy.
+export fn on_carry(self: u64, selector: u64, drag: u64, context: u64) -> u64 { 1 }
+
 /// draggingEntered: and draggingUpdated: with files it is a copy for us, and all else is the page's.
 export fn on_drag(self: u64, selector: u64, drag: u64) -> u64 uses ffi {
     comptime if sys.OS == "macos" {
@@ -294,6 +307,7 @@ pub fn load(program: String, forgets: bool) -> Cocoa uses ffi {
         ("userNotificationCenter:willPresentNotification:withCompletionHandler:", "eider_cocoa__on_present", "v@:@@@?"),
         ("userNotificationCenter:didReceiveNotificationResponse:withCompletionHandler:", "eider_cocoa__on_response", "v@:@@@?"),
         ("alloyNoticed:", "eider_cocoa__on_noticed", "v@:@"),
+        ("draggingSession:sourceOperationMaskForDraggingContext:", "eider_cocoa__on_carry", "Q@:@q"),
     ])
     let tray = objc.define("AlloyTray", "NSObject", List[("alloyTray:", "eider_cocoa__on_tray", "v@:@"), ("alloyChosen:", "eider_cocoa__on_tray_entry", "v@:@")])
     share("alloy-tray", objc.new("AlloyTray"))
@@ -313,12 +327,31 @@ pub fn load(program: String, forgets: bool) -> Cocoa uses ffi {
     share("alloy-bar", bar) // of a window without one
     let center = appkit.centre()
     if center != 0 { objc.tell(center, "setDelegate:", object) } // before the start has ended, or the click that started the app is lost
+    objc.note(app, "alloy-watch", objc.get(objc.send(objc.class("NSEvent"), "addLocalMonitorForEventsMatchingMask:handler:", 2 + 64, objc.block("eider_cocoa__on_press", 0), 0, 0), "retain"))
     objc.tell(app, "finishLaunching", 0)
     objc.drained(pool)
     Cocoa(app, queue, object, forgets)
 }
 
-fn view_of(window: u64) -> u64 uses ffi { objc.get(window, "contentView") }
+fn view_of(window: u64) -> u64 uses ffi { objc.noted(window, "alloy-view") }
+
+/// Puts the page into a window that shows what is behind it, or a view of macOS's that blurs it.
+fn reveal(window: u64, view: u64, w: f64, h: f64, blurred: bool) uses ffi {
+    objc.tell(window, "setOpaque:", 0)
+    objc.tell(window, "setBackgroundColor:", objc.get(objc.class("NSColor"), "clearColor"))
+    let no = objc.send(objc.class("NSNumber"), "numberWithBool:", 0, 0, 0, 0)
+    let nothing = objc.send(view, "setValue:forKey:", no, objc.string("drawsBackground".bytes()), 0, 0)
+    if !blurred {
+        objc.tell(window, "setContentView:", view)
+        return
+    }
+    let behind = objc.send_rect(objc.get(objc.class("NSVisualEffectView"), "alloc"), "initWithFrame:", 0.0, 0.0, w, h, 0, 0, 0)
+    objc.tell(behind, "setMaterial:", 21) // under the page of a window
+    objc.tell(view, "setAutoresizingMask:", 18)
+    objc.tell(behind, "addSubview:", view)
+    objc.tell(window, "setContentView:", behind)
+    objc.tell(behind, "release", 0)
+}
 
 /// The names of a media type for the clipboard.
 fn pasteboard(kind: String) -> u64 uses ffi {
@@ -352,15 +385,18 @@ impl engine.Engine for Cocoa {
         objc.tell(config, "release", 0)
         objc.tell(view, "setNavigationDelegate:", self.object)
         if host.marked("alloy_dev") && objc.is(view, "respondsToSelector:", objc.selector("setInspectable:")) { objc.tell(view, "setInspectable:", 1) } // macOS 13.3
-        objc.tell(window, "setContentView:", view)
+        objc.note(window, "alloy-view", view)
+        if options.backdrop == engine.Solid { objc.tell(window, "setContentView:", view) } else { reveal(window, view, w, h, options.backdrop == engine.Blurred) }
         objc.tell(view, "release", 0) // the window has it
         objc.tell(window, "setDelegate:", self.object)
         objc.tell(window, "makeFirstResponder:", view)
         if options.min_width > 0 || options.min_height > 0 { objc.send_pair(window, "setContentMinSize:", options.min_width as f64, options.min_height as f64) }
         objc.tell(window, "center", 0)
         objc.note(window, "alloy-parent", parent)
+        if options.modal { objc.note(window, "alloy-modal", parent) }
         objc.note(window, "alloy-menu", shared("alloy-bar"))
         self.change(window, engine.Title(options.title))
+        if options.above { self.change(window, engine.Above(true)) }
         if options.maximized { self.change(window, engine.Maximized(true)) }
         if options.fullscreen { self.change(window, engine.Fullscreen(true)) }
         let address = objc.send(objc.class("NSURL"), "URLWithString:", objc.string(url), 0, 0, 0)
@@ -382,6 +418,8 @@ impl engine.Engine for Cocoa {
             engine.Minimize => { objc.tell(window, "miniaturize:", 0) }
             engine.Visible(on) => {
                 objc.note(window, "alloy-hidden", if on { 0 } else { 1 })
+                let held = objc.noted(window, "alloy-modal")
+                if held != 0 { objc.tell(held, "setIgnoresMouseEvents:", if on { 1 } else { 0 }) }
                 if on {
                     let parent = objc.noted(window, "alloy-parent")
                     if parent != 0 { let above = objc.send(parent, "addChildWindow:ordered:", window, 1, 0, 0) }
@@ -393,6 +431,8 @@ impl engine.Engine for Cocoa {
                 objc.tell(self.app, "activateIgnoringOtherApps:", 1)
                 objc.tell(window, "makeKeyAndOrderFront:", 0)
             }
+            engine.Above(on) => { objc.tell(window, "setLevel:", if on { 3 } else { 0 }) }
+            engine.Carry(paths) => { appkit.carry(view_of(window), shared("alloy-press"), paths, self.object) }
             engine.Edit(what) => {
                 let action = if what == "Undo" { "undo:" } else if what == "Redo" { "redo:" } else if what == "Cut" { "cut:" } else if what == "Copy" { "copy:" } else if what == "Paste" { "paste:" } else { "selectAll:" }
                 let done = objc.send(self.app, "sendAction:to:from:", objc.selector(action), 0, 0, 0)
@@ -410,6 +450,8 @@ impl engine.Engine for Cocoa {
         objc.drained(pool)
         out
     }
+
+    fn offers(self) -> engine.Offers { engine.Offers(true, true, true, true) }
 
     fn displays(self) -> List[engine.Display] uses ffi {
         let pool = objc.pool()
@@ -520,6 +562,8 @@ impl engine.Engine for Cocoa {
             if objc.get(self.app, "mainMenu") == bar { objc.tell(self.app, "setMainMenu:", shared("alloy-bar")) }
             objc.tell(bar, "release", 0)
         }
+        let held = objc.noted(window, "alloy-modal")
+        if held != 0 { objc.tell(held, "setIgnoresMouseEvents:", 0) }
         objc.tell(view, "stopLoading", 0)
         objc.tell(view, "setNavigationDelegate:", 0)
         objc.tell(window, "setDelegate:", 0)

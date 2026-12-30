@@ -7,6 +7,7 @@
 import core.sys
 import std.bytes
 import std.utf8
+import alloy.badge
 import alloy.clib
 import alloy.engine
 import alloy.host
@@ -30,12 +31,12 @@ extern "c" fn EnumThreadWindows(thread: u32, call: u64, data: u64) -> i32
 extern "c" fn FindWindowW(class: u64, title: u64) -> u64
 extern "c" fn GetCurrentThreadId() -> u32
 extern "c" fn GetLastError() -> u32
-extern "c" fn GetSystemMetrics(what: i32) -> i32
+pub extern "c" fn GetSystemMetrics(what: i32) -> i32
 extern "c" fn GetSystemPowerStatus(into: u64) -> i32
 extern "c" fn GetUserDefaultLocaleName(into: u64, most: i32) -> i32
 extern "c" fn GetWindowThreadProcessId(window: u64, process: u64) -> u32
-extern "c" fn ILCreateFromPathW(path: u64) -> u64
-extern "c" fn ILFree(item: u64)
+pub extern "c" fn ILCreateFromPathW(path: u64) -> u64
+pub extern "c" fn ILFree(item: u64)
 pub extern "c" fn LoadIconW(program: u64, name: u64) -> u64
 extern "c" fn LoadImageW(program: u64, name: u64, kind: u32, width: i32, height: i32, flags: u32) -> u64
 extern "c" fn PathCreateFromUrlW(url: u64, path: u64, size: u64, flags: u32) -> i32
@@ -84,6 +85,9 @@ pub fn begin() uses ffi {
     let renewed = win32.wide("TaskbarCreated".bytes())
     host.mark("alloy-taskbar", unsafe { RegisterWindowMessageW(renewed) as u64 })
     win32.free(renewed)
+    let button = win32.wide("TaskbarButtonCreated".bytes())
+    host.mark("alloy-button", unsafe { RegisterWindowMessageW(button) as u64 })
+    win32.free(button)
     if host.marked("alloy_dev") && host.variable("ALLOY_DEV_ERROR").len() > 0 { let timer = unsafe { SetTimer(desk, 1, 200, 0) } }
 }
 
@@ -312,6 +316,58 @@ pub fn withdraw(number: i64) uses ffi {
     let done = unsafe { Shell_NotifyIconW(1, at) }
     win32.free(at)
     if host.marked_as("alloy-icon") == 0 { take_away() }
+}
+
+// ---- the app's button in the taskbar
+
+/// Remembers what the button is to show, for windows that come later too, and shows it.
+pub fn sign(what: engine.Sign) uses ffi {
+    match what {
+        engine.Badge(n) => { host.mark("alloy-badge", if n > 0 { n as u64 } else { 0 }) }
+        engine.Progress(Some(part)) => { host.mark("alloy-progress", if part < 0 { 1 } else if part > 100 { 101 } else { part as u64 + 1 }) }
+        engine.Progress(None) => { host.mark("alloy-progress", 0) }
+    }
+    host.mark("alloy-signed", 1)
+    each_window(clib.callback("eider_shell__on_sign"), 0)
+}
+
+export fn on_sign(window: u64, none: u64) -> i32 uses ffi {
+    comptime if sys.OS == "windows" { if window != desk() { show_signs(window) } }
+    1
+}
+
+/// For one window. Before it has a button Windows refuses, and says when it has one.
+pub fn show_signs(window: u64) uses ffi {
+    if host.marked_as("alloy-signed") == 0 { return }
+    if host.marked_as("alloy-list") == 0 {
+        let (class, name, to) = (win32.guid("56fdf344-fd6d-11d0-958a-006097c9a090"), win32.guid("ea1afb91-9e28-4b86-90e9-9e9f8a5eefaf"), win32.room(8))
+        let failed = unsafe { CoCreateInstance(class, 0, 1, name, to) }
+        let list = if failed == 0 { win32.get(to) } else { 0 }
+        for m in List[class, name, to] { win32.free(m) }
+        if list == 0 { return } // no taskbar
+        win32.tell(list, 3, List.new())
+        host.mark("alloy-list", list)
+    }
+    let list = host.marked_as("alloy-list")
+    let part = host.marked_as("alloy-progress")
+    win32.tell(list, 10, List[window, if part == 0 { 0 } else { 2 }])
+    if part > 0 { win32.tell(list, 9, List[window, part - 1, 100]) }
+    let n = host.marked_as("alloy-badge")
+    if n == 0 {
+        win32.tell(list, 18, List[window, 0, 0])
+        return
+    }
+    let icon = unsafe { CreateIconFromResourceEx(badge.icon(n as i64), 1, 0x30000, 32, 32, 0) }
+    let says = win32.wide("{n}".bytes())
+    win32.tell(list, 18, List[window, icon, says]) // which copies it
+    win32.free(says)
+    if icon != 0 { let gone = unsafe { DestroyIcon(icon) } }
+}
+
+/// Whether windows can have a blurred backdrop: from Windows 11 22H2 on.
+pub fn blurs() -> bool uses ffi {
+    let build = win32.registry(win32.MACHINE, "Software\\Microsoft\\Windows NT\\CurrentVersion", "CurrentBuildNumber")
+    bytes.parse_u64(build).unwrap_or(0) >= 22621
 }
 
 // ---- what alloy.system offers

@@ -74,3 +74,21 @@ app.on_files(|paths: List[String], w: alloy.Window| -> () { .. })
 
 `scope.file(path)` makes each a file to read and write. With it, files that the user drops on a window come to the app with their paths, and the page does not see that drop. Without it the
 page gets the drop as in a browser: contents, no paths.
+
+## Files dragged out of the page
+
+The page says that a drag begins, and the app which files it is about. Other programs get copies.
+
+```js
+row.draggable = true
+row.addEventListener('dragstart', (event) => { event.preventDefault(); alloy.invoke('drag', note.id) })
+```
+
+```eider
+app.command_with("drag", |id: String, call: command.Call| -> Result[types.Empty, String] {
+    windows.named(call.window).drag(List[path_of(id)])  // whole paths, of files that are there
+    Ok(types.Nothing)
+})
+```
+
+Answer quickly: when the user has let go of the button before `drag`, nothing happens. Never take a path from the page.

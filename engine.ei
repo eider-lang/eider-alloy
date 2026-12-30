@@ -26,7 +26,23 @@ pub type Options = {
     menu: bool,         // has the app's menu, if it has a frame
     files: bool,        // files that are dropped on it go to `on_files`, not to the page
     modal: bool,        // and the parent takes no input as long as this one is open
+    above: bool,        // stays above the windows of all apps, where the system has that (`Offers`)
+    backdrop: Backdrop,
 }
+
+/// What is behind a page where it paints nothing. A desktop without the one that is asked for has `Solid`.
+pub type Backdrop =
+    | Solid
+    | Clear             // what is behind the window
+    | Blurred           // the same, as the system's own windows have it
+
+/// What this desktop has of the things that not each has.
+pub type Offers = { above: bool, clear: bool, blurred: bool, badge: bool }
+
+/// On the app's icon in the dock or the taskbar.
+pub type Sign =
+    | Badge(i64)              // a number; 0: none
+    | Progress(Option[i64])   // of 100
 
 pub type Change =
     | Title(String)
@@ -36,6 +52,8 @@ pub type Change =
     | Minimize
     | Visible(bool)
     | Focus
+    | Above(bool)
+    | Carry(List[String]) // the user, who holds the button of the mouse, drags these files out of the page
     | Edit(str)         // what an Edit menu does, by WebKit's name for it: "Copy"
     // The user moves the window (-1) or an edge of it: 0 to 7 from the top left, by rows. From a point of the page, which is also one of the screen.
     | Drag(edge: i32, button: i32, x: i32, y: i32, screen_x: i32, screen_y: i32)
@@ -72,6 +90,8 @@ pub trait Engine {
     fn change(self, window: u64, change: Change)
     fn state(self, window: u64) -> State
     fn displays(self) -> List[Display]
+    /// Of `badge` it does not know: that is the desktop's (alloy.freedesktop).
+    fn offers(self) -> Offers
     /// The menu bar of a window, in place of the one before.
     fn set_menu(self, window: u64, items: List[menu.Item])
     /// Changes an entry of the bar.

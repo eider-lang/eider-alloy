@@ -71,7 +71,7 @@ user() {
     what=$(cat "$1/did/do" 2>/dev/null)
     [ "$what" != "$last" ] || continue
     last=$what
-    w=$(xdotool search --onlyvisible --name '^Second$' | tail -1)
+    w=$(xdotool search --onlyvisible --name '^Second$' | tail -1) m=$(xdotool search --onlyvisible --name '^Smoke$' | tail -1)
     set -- "$1" $(place)
     x0=$2 y0=$3 did=done
     case $what in
@@ -79,6 +79,20 @@ user() {
         xdotool mousemove $((x0 + 200)) $((y0 + 20)) sleep 0.2 mousedown 1 sleep 0.2 mousemove_relative 30 20 sleep 0.2 mousemove_relative 30 20 sleep 0.2 mouseup 1 sleep 0.3
         set -- "$1" $(place)
         [ "$2 $3" = "$((x0 + 60)) $((y0 + 40))" ] && did="moved" || did="from $x0 $y0 to $2 $3" ;;
+      edge)
+        xdotool mousemove $((x0 + 398)) $((y0 + 298)) sleep 0.2 mousedown 1 sleep 0.2 mousemove_relative 20 15 sleep 0.2 mousemove_relative 20 15 sleep 0.2 mouseup 1 sleep 0.3 ;;
+      double) # what the system has above the page, and a shadow below it, are of a size that only it knows
+        h=$(xdotool getwindowgeometry "$w" | sed -n 's/.*Geometry: [0-9]*x//p')
+        xdotool windowactivate "$w" sleep 0.3 mousemove $((x0 + 200)) $((y0 + h - 345)) sleep 0.2 click --repeat 2 --delay 80 1 sleep 0.5 ;;
+      above) did=$(xprop -id "$w" _NET_WM_STATE | grep -q ABOVE && echo above || xprop -id "$w" _NET_WM_STATE) ;;
+      through) did=$(python3 "$here/tests/smoke/drag.py" pixel $((x0 + 200)) $((y0 + 200))) ;;
+      click*) set -- "$1" $(w=$m place); xdotool mousemove $(($2 + 40)) $(($3 + 400)) sleep 0.2 click 1 sleep 0.4 ;;
+      carry)
+        set -- "$1" $(w=$m place)
+        xdotool mousemove $(($2 + 200)) $(($3 + 200)) sleep 0.2 mousedown 1 sleep 0.2
+        for i in 1 2 3 4 5 6 7 8 9 10 11 12; do xdotool mousemove_relative 15 8 sleep 0.08; done
+        xdotool sleep 0.4 mouseup 1 sleep 0.3 ;;
+      image-elsewhere) did=$(timeout 3 xclip -selection clipboard -o -t image/png | od -An -tx1 | tr -d ' \n') ;;
       place) mkdir "$1/files"; echo one > "$1/files/one.txt"; echo two > "$1/files/two.dat"; did=$1/files ;;
       open) xdotool key shift sleep 0.5 key ctrl+o ;;
       pick) xdotool sleep 2 key Down sleep 0.3 key Return ;;

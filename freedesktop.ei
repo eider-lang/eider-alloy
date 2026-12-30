@@ -111,6 +111,36 @@ pub fn renew_tray(revision: u64) uses ffi {
     bus.session().emit(tray.MENU, "com.canonical.dbusmenu", "LayoutUpdated", "(ui)", "({revision}, 0)")
 }
 
+const SIGNS: str = "com.canonical.Unity"
+
+/// Whether a dock or a taskbar shows what `sign` says. Those of KDE and Ubuntu, and Dash to Dock, have this name on D-Bus.
+pub fn has_signs() -> bool uses ffi {
+    comptime if sys.OS == "windows" { return true }
+    match bus.session().call(DBUS, String.from("/org/freedesktop/DBus"), String.from(DBUS), String.from("NameHasOwner"), "(s)", "('{SIGNS}',)") {
+        Ok(v) => v == String.from("(true,)")
+        Err(why) => false
+    }
+}
+
+/// A badge or progress on the app's icon, which the dock knows by the .desktop file.
+pub fn sign(id: String, what: engine.Sign) uses ffi {
+    comptime if sys.OS == "windows" {
+        shell.sign(what)
+        return
+    }
+    let mut says = String.from("")
+    match what {
+        engine.Badge(n) => { says = "'count': <int64 {n}>, 'count-visible': <{n > 0}>" }
+        engine.Progress(Some(part)) => {
+            let p = if part < 0 { 0 as i64 } else if part > 100 { 100 as i64 } else { part }
+            says = "'progress': <{p / 100}.{p % 100 / 10}{p % 10}>, 'progress-visible': <true>"
+        }
+        engine.Progress(None) => { says = String.from("'progress': <0.0>, 'progress-visible': <false>") }
+    }
+    let app: String = "application://{id}.desktop"
+    bus.session().emit("/com/canonical/unity/launcherentry/1", "com.canonical.Unity.LauncherEntry", "Update", "(sa{{sv}})", "({variant.quote(app)}, {{{says}}})")
+}
+
 /// What a call or a signal means, after a call has been answered. `icon` is the app's in the tray, for the time `revision`.
 pub fn heard(s: system.System, wants: Wants, icon: Option[tray.Tray], revision: u64, said: engine.Said) -> Option[What] uses ffi {
     comptime if sys.OS == "windows" { return from_windows(wants, icon, said) }

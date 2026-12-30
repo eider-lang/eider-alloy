@@ -72,7 +72,7 @@ pub fn app(title: str, web: List[u8]) -> App uses ffi {
 
 /// What a window is to be like, for `Windows.open`. Its page is the app's first one, or that of `path`.
 pub fn window(name: str, title: str) -> engine.Options {
-    engine.Options(String.from(name), String.from(title), String.from("/"), 900, 600, 0, 0, true, true, false, false, false, String.from(""), false, true, false, false)
+    engine.Options(String.from(name), String.from(title), String.from("/"), 900, 600, 0, 0, true, true, false, false, false, String.from(""), false, true, false, false, false, engine.Solid)
 }
 
 /// The app's windows, from any thread: `let windows = app.windows()`, for the handlers to use.
@@ -91,6 +91,18 @@ impl Windows {
         self.link.tell(session.Displays(to))
         to.recv().unwrap_or(List.new())
     }
+    /// What this desktop can do: windows above all others, what is behind a page, a badge on the icon.
+    fn offers(self) -> engine.Offers uses ffi {
+        let to: Chan[engine.Offers] = Chan.new()
+        self.link.tell(session.Offers(to))
+        let mut out = to.recv().unwrap_or(engine.Offers(false, false, false, false))
+        out.badge = comptime if sys.OS == "macos" { true } else { freedesktop.has_signs() }
+        out
+    }
+    /// A number on the app's icon in the dock or the taskbar; 0 takes it away.
+    fn badge(self, n: i64) uses ffi { self.link.tell(session.Sign(engine.Badge(n))) }
+    /// How far something is, of 100, on the same icon; None when it is over.
+    fn progress(self, part: Option[i64]) uses ffi { self.link.tell(session.Sign(engine.Progress(part))) }
     /// The window called `name`. What is asked of one that is not open does nothing.
     fn named(self, name: String) -> Window { Window(name, self.link) }
 }
@@ -107,6 +119,11 @@ impl Window {
     fn show(self) uses ffi { self.make(engine.Visible(true)) }
     fn hide(self) uses ffi { self.make(engine.Visible(false)) }
     fn focus(self) uses ffi { self.make(engine.Focus) }
+    /// Above the windows of all apps, or not any more. `Windows.offers` says whether the system has that.
+    fn above(self, on: bool) uses ffi { self.make(engine.Above(on)) }
+    /// The user drags these files, by their whole paths, out of the page, and another program gets them. For a command that the page calls on
+    /// `dragstart`, while the button of the mouse is held; else nothing happens.
+    fn drag(self, paths: List[String]) uses ffi { if paths.len() > 0 { self.make(engine.Carry(paths)) } }
     fn make(self, change: engine.Change) uses ffi { self.link.tell(session.Do(self.name, change)) }
     /// Opens a menu at the pointer, usually from a command that the page calls on `contextmenu`. What is chosen goes to `on_menu`.
     fn popup(self, items: List[menu.Item]) uses ffi { self.link.tell(session.Popup(self.name, items)) }
@@ -1115,6 +1132,11 @@ impl Run {
                 to.send(ui.displays())
                 to.close()
             }
+            session.Offers(to) => {
+                to.send(ui.offers())
+                to.close()
+            }
+            session.Sign(what) => { comptime if sys.OS == "macos" { dock.sign(what) } else { freedesktop.sign(self.app.id, what) } }
             session.SetTray(t) => {
                 self.app.desk.tray = Some(t)
                 self.trays = self.trays + 1

@@ -84,7 +84,7 @@ pub fn look() -> List[Finding] uses io, fs, net {
     let system = family(fs.read_text("/etc/os-release".bytes()).unwrap_or(String.from("")))
     let mut out: List[Finding] = List.new()
     let eider = run.said(run.words(List["eider", "eiderc", "--version"]))
-    out.push(Finding(String.from("Eider"), eider.is_some(), true, first_line(eider), String.from("gh release download --repo eider-lang/eider-lang --pattern install.sh && sh install.sh --toolchain")))
+    out.push(Finding(String.from("Eider"), eider.is_some(), true, first_line(eider), String.from("mise use -g github:eider-lang/eider-lang, or see https://github.com/eider-lang/eider-lang#get-started")))
     let clang = run.said(run.words(List["clang", "--version"]))
     out.push(Finding(String.from("clang"), clang.is_some(), true, first_line(clang), install(system, "clang lld", "clang lld", "clang lld", "clang lld")))
 

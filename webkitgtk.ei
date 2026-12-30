@@ -77,19 +77,17 @@ extern "c" fn gtk_window_is_fullscreen(window: u64) -> i32 // GTK 4
 extern "c" fn gtk_window_minimize(window: u64) // GTK 4
 extern "c" fn gtk_window_iconify(window: u64) // GTK 3
 extern "c" fn gtk_window_is_active(window: u64) -> i32
-extern "c" fn gtk_widget_get_window(widget: u64) -> u64 // GTK 3
 extern "c" fn gdk_window_get_state(window: u64) -> i32 // GTK 3
+extern "c" fn gtk_window_set_keep_above(window: u64, on: i32) // GTK 3
+extern "c" fn webkit_web_view_set_background_color(view: u64, color: u64)
 extern "c" fn gtk_window_begin_move_drag(window: u64, button: i32, x: i32, y: i32, time: u32) // GTK 3
 extern "c" fn gtk_window_begin_resize_drag(window: u64, edge: i32, button: i32, x: i32, y: i32, time: u32) // GTK 3
-extern "c" fn gtk_native_get_surface(window: u64) -> u64 // GTK 4
 extern "c" fn gdk_display_get_monitors(display: u64) -> u64 // GTK 4
 extern "c" fn gdk_display_get_n_monitors(display: u64) -> i32 // GTK 3
 extern "c" fn gdk_display_get_monitor(display: u64, i: i32) -> u64 // GTK 3
 extern "c" fn gdk_monitor_get_geometry(monitor: u64, into: u64)
 extern "c" fn gdk_monitor_get_model(monitor: u64) -> u64
 extern "c" fn gdk_monitor_get_scale_factor(monitor: u64) -> i32
-extern "c" fn gdk_display_get_default_seat(display: u64) -> u64
-extern "c" fn gdk_seat_get_pointer(seat: u64) -> u64
 extern "c" fn gdk_toplevel_begin_move(surface: u64, device: u64, button: i32, x: f64, y: f64, time: u32) // GTK 4
 extern "c" fn gdk_toplevel_begin_resize(surface: u64, edge: i32, device: u64, button: i32, x: f64, y: f64, time: u32) // GTK 4
 
@@ -396,6 +394,14 @@ impl engine.Engine for WebKitGtk {
         }
         if !options.resizable { unsafe { gtk_window_set_resizable(window, 0) } }
         if !options.frame { unsafe { gtk_window_set_decorated(window, 0) } }
+        if options.above { self.change(window, engine.Above(true)) }
+        if options.backdrop == engine.Clear && gtk.sees_through(self.gtk4) {
+            gtk.clear(self.gtk4, window)
+            let none = unsafe { g_malloc0(32) } // a GdkRGBA, of floats or doubles
+            unsafe { webkit_web_view_set_background_color(view, none) }
+            unsafe { g_free(none) }
+        }
+        if !self.gtk4 { gtk.can_carry(window) }
         if parent != 0 {
             unsafe { gtk_window_set_transient_for(window, parent) }
             if options.modal { unsafe { gtk_window_set_modal(window, 1) } }
@@ -424,6 +430,8 @@ impl engine.Engine for WebKitGtk {
             engine.Minimize => { if self.gtk4 { unsafe { gtk_window_minimize(window) } } else { unsafe { gtk_window_iconify(window) } } }
             engine.Visible(on) => { if on { unsafe { gtk_window_present(window) } } else { unsafe { gtk_widget_set_visible(window, 0) } } }
             engine.Focus => { unsafe { gtk_window_present(window) } }
+            engine.Above(on) => { if gtk.has_above(self.gtk4) { unsafe { gtk_window_set_keep_above(window, if on { 1 } else { 0 }) } } }
+            engine.Carry(paths) => { gtk.carry(self.gtk4, window, paths) }
             engine.Edit(what) => { unsafe { webkit_web_view_execute_editing_command(g_object_get_data(window, "alloy-view"), what) } }
             engine.Drag(edge, button, x, y, a, b) => { if self.gtk4 { self.drag(window, edge, button, x, y) } else if edge < 0 { unsafe { gtk_window_begin_move_drag(window, button, a, b, 0) } } else { unsafe { gtk_window_begin_resize_drag(window, edge, button, a, b, 0) } } }
         }
@@ -456,6 +464,8 @@ impl engine.Engine for WebKitGtk {
         }
         engine.State(width, height, max != 0, full, seen != 0, active != 0)
     }
+
+    fn offers(self) -> engine.Offers uses ffi { engine.Offers(gtk.has_above(self.gtk4), gtk.sees_through(self.gtk4), false, false) }
 
     fn displays(self) -> List[engine.Display] uses ffi {
         let display = unsafe { gdk_display_get_default() }

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.11.10 (2026-12-30)
+
+- Windows that stay above those of all apps (`o.above`, `Window.above`), and windows that show the desktop where the page paints nothing, clear or blurred (`o.backdrop`). `windows.offers()` says what the desktop has: GTK 4 has nothing above all others, and only macOS and Windows 11 blur (docs/windows.md).
+- A number and progress on the app's icon in the dock or the taskbar: `windows.badge(3)`, `windows.progress(Some(40))`.
+- `Window.drag` lets the user drag files out of the page into other programs (docs/desktop.md).
+- On macOS the parent of a `modal` window takes no clicks while that is open. Before, `modal` did nothing there.
+- Made and tested with Eider 0.11.5. `alloy doctor` and the docs install Eider with mise.
+
 ## 0.11.9 (2026-12-30)
 
 - `Window.pick` gives the files that the user chooses as `scope.File`, which can be read and written, and nothing beside them; `Window.pick_folder` gives a folder the same way. `scope.choices` lets the page come back to a chosen file by an id, without paths (docs/security.md).

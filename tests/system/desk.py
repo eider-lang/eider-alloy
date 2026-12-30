@@ -151,6 +151,9 @@ def desk(conn, sender, path, iface, method, args, inv):
     elif what == 'tray':
         tray()
         reply('')
+    elif what == 'dock':
+        Gio.bus_own_name_on_connection(bus, 'com.canonical.Unity', 0, None, None)
+        reply('')
     elif what == 'item':
         ask('/StatusNotifierItem', 'org.freedesktop.DBus.Properties', 'GetAll', V('(s)', ('org.kde.StatusNotifierItem',)), lambda r: reply(sorted(r[0].items()) if isinstance(r, tuple) else r))
     elif what == 'layout':
@@ -174,6 +177,7 @@ def desk(conn, sender, path, iface, method, args, inv):
         GLib.timeout_add(100, lambda: os.kill(pid, signal.SIGTERM))
 
 
+bus.signal_subscribe(None, 'com.canonical.Unity.LauncherEntry', 'Update', None, None, 0, lambda c, sender, path, i, member, args: said.append(f'{member} {args}'))
 bus.register_object('/test/desk', xml('test.desk', {'Do': (['as'], ['s'])}), desk, None, None)
 Gio.bus_own_name_on_connection(bus, 'test.desk', 0, None, None)
 GLib.MainLoop().run()

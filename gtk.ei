@@ -6,6 +6,7 @@ import std.utf8
 import alloy.clib
 import alloy.dialog
 import alloy.menu
+import alloy.system
 
 extern "c" fn g_dgettext(domain: str, text: str) -> u64
 extern "c" fn g_queue_free(queue: u64)
@@ -128,6 +129,34 @@ extern "c" fn gtk_drag_finish(context: u64, ok: i32, delete: i32, time: u32) // 
 extern "c" fn gdk_file_list_get_type() -> usize // GTK 4
 extern "c" fn gdk_file_list_get_files(list: u64) -> u64 // GTK 4
 extern "c" fn gtk_drop_target_new(kind: usize, actions: i32) -> u64 // GTK 4
+
+pub extern "c" fn gtk_widget_get_window(widget: u64) -> u64 // GTK 3
+pub extern "c" fn gtk_native_get_surface(window: u64) -> u64 // GTK 4
+pub extern "c" fn gdk_display_get_default_seat(display: u64) -> u64
+pub extern "c" fn gdk_seat_get_pointer(seat: u64) -> u64
+extern "c" fn g_type_name_from_instance(object: u64) -> u64
+extern "c" fn gdk_display_is_composited(display: u64) -> i32 // GTK 4
+extern "c" fn gdk_display_is_rgba(display: u64) -> i32 // GTK 4
+extern "c" fn gdk_screen_get_default() -> u64 // GTK 3
+extern "c" fn gdk_screen_is_composited(screen: u64) -> i32 // GTK 3
+extern "c" fn gdk_screen_get_rgba_visual(screen: u64) -> u64 // GTK 3
+extern "c" fn gtk_widget_set_visual(widget: u64, visual: u64) // GTK 3
+extern "c" fn gtk_widget_set_app_paintable(widget: u64, on: i32) // GTK 3
+extern "c" fn gtk_css_provider_new() -> u64 // GTK 4
+extern "c" fn gtk_css_provider_load_from_data(provider: u64, css: str, size: i64) // GTK 4
+extern "c" fn gtk_style_context_add_provider_for_display(display: u64, provider: u64, rank: u32) // GTK 4
+extern "c" fn gtk_widget_add_css_class(widget: u64, name: str) // GTK 4
+extern "c" fn gdk_surface_get_device_position(surface: u64, device: u64, x: u64, y: u64, held: u64) -> i32 // GTK 4
+extern "c" fn gdk_drag_begin(surface: u64, device: u64, content: u64, actions: i32, x: f64, y: f64) -> u64 // GTK 4
+extern "c" fn gtk_drag_icon_get_for_drag(drag: u64) -> u64 // GTK 4
+extern "c" fn gtk_drag_icon_set_child(icon: u64, child: u64) // GTK 4
+extern "c" fn gtk_image_new_from_icon_name(name: str) -> u64 // GTK 4
+extern "c" fn gtk_image_set_pixel_size(image: u64, size: i32) // GTK 4
+extern "c" fn gdk_window_get_device_position(window: u64, device: u64, x: u64, y: u64, held: u64) -> u64 // GTK 3
+extern "c" fn gtk_drag_begin_with_coordinates(widget: u64, kinds: u64, actions: i32, button: i32, event: u64, x: i32, y: i32) -> u64 // GTK 3
+extern "c" fn gtk_drag_set_icon_name(context: u64, name: str, x: i32, y: i32) // GTK 3
+extern "c" fn gtk_target_list_add_uri_targets(list: u64, info: u32) // GTK 3
+extern "c" fn gtk_selection_data_set_uris(data: u64, uris: u64) -> i32 // GTK 3
 
 /// A copy that lives until the program ends, for what GTK keeps.
 fn c(b: List[u8]) -> u64 uses ffi { unsafe { g_strndup(b) } }
@@ -610,4 +639,104 @@ pub fn dropped(paths: u64) -> List[String] uses ffi {
     }
     unsafe { g_queue_free(paths) }
     out
+}
+
+// ---- what a window may look like
+
+/// GTK 4 has no windows above all others, and Wayland lets no app ask for it.
+pub fn has_above(gtk4: bool) -> bool uses ffi { !gtk4 && clib.text(unsafe { g_type_name_from_instance(gdk_display_get_default()) }) == "GdkX11Display".bytes() }
+
+/// Whether the desktop mixes a window with what is behind it.
+pub fn sees_through(gtk4: bool) -> bool uses ffi {
+    if gtk4 {
+        let display = unsafe { gdk_display_get_default() }
+        return unsafe { gdk_display_is_composited(display) != 0 && gdk_display_is_rgba(display) != 0 }
+    }
+    let screen = unsafe { gdk_screen_get_default() }
+    unsafe { gdk_screen_is_composited(screen) != 0 && gdk_screen_get_rgba_visual(screen) != 0 }
+}
+
+/// Takes the background of a window away, before it is shown.
+pub fn clear(gtk4: bool, window: u64) uses ffi {
+    if !gtk4 {
+        unsafe { gtk_widget_set_visual(window, gdk_screen_get_rgba_visual(gdk_screen_get_default())) }
+        unsafe { gtk_widget_set_app_paintable(window, 1) }
+        return
+    }
+    let provider = unsafe { gtk_css_provider_new() }
+    unsafe { gtk_css_provider_load_from_data(provider, "window.alloy-clear {{ background: none; }}", -1) }
+    unsafe { gtk_style_context_add_provider_for_display(gdk_display_get_default(), provider, 600) }
+    unsafe { g_object_unref(provider) }
+    unsafe { gtk_widget_add_css_class(window, "alloy-clear") }
+}
+
+// ---- files dragged out of the page
+
+/// GTK 3 asks the window for what is dragged.
+export fn on_carry(window: u64, context: u64, data: u64, info: u32, time: u32, none: u64) uses ffi {
+    let uris = unsafe { g_object_get_data(window, "alloy-carries") }
+    if uris != 0 { let set = unsafe { gtk_selection_data_set_uris(data, uris) } }
+}
+
+pub fn can_carry(window: u64) uses ffi { clib.connect(window, "drag-data-get", "eider_gtk__on_carry", 0) }
+
+/// GTK 4: the drag is over, and both signals may say so.
+export fn on_carried(drag: u64, none: u64) uses ffi { let_go(drag) }
+export fn on_cancelled(drag: u64, why: i32, none: u64) uses ffi { let_go(drag) }
+
+fn let_go(drag: u64) uses ffi {
+    let over = unsafe { g_object_get_data(drag, "alloy-over") }
+    if over != 0 { return }
+    unsafe { g_object_set_data(drag, "alloy-over", 1) }
+    unsafe { g_object_unref(drag) }
+}
+
+/// Starts a drag of files from the pointer, if its first button is held: without it the drag would never end.
+pub fn carry(gtk4: bool, window: u64, paths: List[String]) uses ffi {
+    let surface = if gtk4 { unsafe { gtk_native_get_surface(window) } } else { unsafe { gtk_widget_get_window(window) } }
+    let device = unsafe { gdk_seat_get_pointer(gdk_display_get_default_seat(gdk_display_get_default())) }
+    if surface == 0 || device == 0 { return }
+    let at = unsafe { g_malloc0(24) }
+    if gtk4 { let over = unsafe { gdk_surface_get_device_position(surface, device, at, at + 8, at + 16) } } else { let over = unsafe { gdk_window_get_device_position(surface, device, at, at + 8, at + 16) } }
+    let held = clib.int(at + 16)
+    unsafe { g_free(at) }
+    if (held & 256) == 0 { return }
+
+    let mut uris: List[u64] = List.new()
+    for path in paths {
+        let p = unsafe { g_strndup(path.bytes()) }
+        let uri = unsafe { g_filename_to_uri(p, 0, 0) }
+        unsafe { g_free(p) }
+        if uri != 0 { uris.push(uri) } // else it is no whole path
+    }
+    if uris.len() == 0 { return }
+    if gtk4 {
+        let mut text: List[u8] = List.new()
+        for uri in uris {
+            text.extend(clib.taken(uri))
+            text.extend("\r\n".bytes())
+        }
+        let kind = c("text/uri-list".bytes())
+        let b = unsafe { g_bytes_new(text) }
+        let content = unsafe { gdk_content_provider_new_for_bytes(kind, b) }
+        let gone = clib.unpacked(b)
+        unsafe { g_free(kind) }
+        let drag = unsafe { gdk_drag_begin(surface, device, content, 1, 0.0, 0.0) }
+        unsafe { g_object_unref(content) }
+        if drag == 0 { return }
+        clib.connect(drag, "dnd-finished", "eider_gtk__on_carried", 0)
+        clib.connect(drag, "cancel", "eider_gtk__on_cancelled", 0)
+        let image = unsafe { gtk_image_new_from_icon_name("text-x-generic") }
+        unsafe { gtk_image_set_pixel_size(image, 48) }
+        unsafe { gtk_drag_icon_set_child(gtk_drag_icon_get_for_drag(drag), image) }
+        return
+    }
+    uris.push(0)
+    unsafe { g_strfreev(g_object_get_data(window, "alloy-carries")) } // of the drag before
+    unsafe { g_object_set_data(window, "alloy-carries", clib.numbers(uris)) }
+    let kinds = unsafe { gtk_target_list_new(0, 0) }
+    unsafe { gtk_target_list_add_uri_targets(kinds, 0) }
+    let context = unsafe { gtk_drag_begin_with_coordinates(window, kinds, 1, 1, 0, -1, -1) }
+    if context != 0 { unsafe { gtk_drag_set_icon_name(context, "text-x-generic", 0, 0) } }
+    unsafe { gtk_target_list_unref(kinds) }
 }

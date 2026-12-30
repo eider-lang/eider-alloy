@@ -25,6 +25,28 @@ tray() { # the icons at the right are the second menu bar of a process
   osascript -e 'tell application "System Events" to tell process "smoke" to click menu bar item 1 of menu bar 2' & sleep 1; see "tray-$1"
   osascript -e "tell application \"System Events\" to tell process \"smoke\" to click menu item \"$1\" of menu 1 of menu bar item 1 of menu bar 2"
 }
+# With the pointer: from the middle of the app's first window, held, to the right and down.
+carry() {
+  osascript -l JavaScript -e '
+    ObjC.import("CoreGraphics")
+    const [x, y] = Application("System Events").processes.byName("smoke").windows[0].position()
+    const send = (kind, at) => { $.CGEventPost($.kCGHIDEventTap, $.CGEventCreateMouseEvent($(), kind, { x: x + 200 + at * 15, y: y + 200 + at * 8 }, $.kCGMouseButtonLeft)); delay(0.1) }
+    send($.kCGEventMouseMoved, 0)
+    send($.kCGEventLeftMouseDown, 0)
+    for (let i = 1; i < 13; i++) send($.kCGEventLeftMouseDragged, i)
+    delay(0.5)
+    send($.kCGEventLeftMouseUp, 12)'
+}
+# What the screen shows in its middle, where the second window is: red, green and blue.
+middle() {
+  see through
+  screencapture -x -t bmp "$T/screen.bmp"
+  python3 -c 'import struct, sys
+b = open(sys.argv[1], "rb").read()
+at, w, h, bits = struct.unpack_from("<I", b, 10)[0], *struct.unpack_from("<ii", b, 18), struct.unpack_from("<H", b, 28)[0] // 8
+i = at + (abs(h) // 2) * ((w * bits + 3) // 4 * 4) + w // 2 * bits
+print(b[i + 2], b[i + 1], b[i])' "$T/screen.bmp"
+}
 user() {
   last=
   while sleep 0.1; do
@@ -32,6 +54,9 @@ user() {
     [ "$what" != "$last" ] || continue
     last=$what did=done
     case $what in
+      signs) sleep 1; see signs ;;
+      through) did=$(middle) ;;
+      carry) carry 2>> "$T/user.log" ;;
       place) mkdir "$T/files"; echo one > "$T/files/one.txt"; echo two > "$T/files/two.dat"; did=$(cd "$T/files" && pwd -P) ;;
       open) sleep 0.5; keys 'keystroke "o" using command down' ;;
       pick) sleep 2; see pick; keys 'keystroke "g" using {command down, shift down}'; sleep 1; keys "keystroke \"$T_REAL/files/one.txt\""; sleep 1; keys 'key code 36'; sleep 1; keys 'key code 36' ;;

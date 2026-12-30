@@ -10,7 +10,7 @@ import alloy.win32
 extern "c" fn AppendMenuW(menu: u64, flags: u32, id: u64, label: u64) -> i32
 extern "c" fn CheckMenuItem(menu: u64, id: u32, how: u32) -> u32
 extern "c" fn CloseClipboard() -> i32
-extern "c" fn CoCreateInstance(class: u64, outer: u64, where: u32, name: u64, out: u64) -> i32
+pub extern "c" fn CoCreateInstance(class: u64, outer: u64, where: u32, name: u64, out: u64) -> i32
 extern "c" fn CreateMenu() -> u64
 extern "c" fn CreatePopupMenu() -> u64
 extern "c" fn DestroyMenu(menu: u64) -> i32
@@ -26,6 +26,9 @@ extern "c" fn GlobalSize(memory: u64) -> usize
 extern "c" fn GlobalUnlock(memory: u64) -> i32
 pub extern "c" fn LoadLibraryW(name: u64) -> u64
 extern "c" fn MessageBoxW(window: u64, text: u64, title: u64, how: u32) -> i32
+extern "c" fn GetAsyncKeyState(key: i32) -> i32
+extern "c" fn SHCreateShellItemArrayFromIDLists(count: u32, items: u64, out: u64) -> i32
+extern "c" fn SHDoDragDrop(window: u64, data: u64, source: u64, allowed: u32, out: u64) -> i32
 extern "c" fn OpenClipboard(window: u64) -> i32
 extern "c" fn RegisterClipboardFormatW(name: u64) -> u32
 extern "c" fn SHCreateItemFromParsingName(path: u64, context: u64, name: u64, out: u64) -> i32
@@ -361,6 +364,35 @@ fn fragment(b: List[u8]) -> List[u8] {
     }
     let (from, to) = (place("StartFragment:"), place("EndFragment:"))
     if from > 0 && from <= to && to <= b.len() { bytes.slice(b, from, to) } else { b }
+}
+
+// ---- files dragged out of the page
+
+/// Has the user drag files from here, and is back when they have been let go. Only while the first button is held.
+pub fn carry(window: u64, paths: List[String]) uses ffi {
+    let swapped = unsafe { GetSystemMetrics(23) } // SM_SWAPBUTTON
+    let held = unsafe { GetAsyncKeyState(if swapped != 0 { 2 } else { 1 }) }
+    if (win32.word(held) & 0x8000) == 0 { return }
+    let mut items: List[u64] = List.new()
+    for p in paths {
+        let at = win32.path(p)
+        let one = unsafe { ILCreateFromPathW(at) }
+        win32.free(at)
+        if one != 0 { items.push(one) } // else it is not there
+    }
+    if items.len() == 0 { return }
+    let (all, to) = (clib.numbers(items), win32.room(8))
+    let failed = unsafe { SHCreateShellItemArrayFromIDLists(items.len() as u32, all, to) }
+    let list = if failed == 0 { win32.get(to) } else { 0 }
+    win32.put(to, 0)
+    let (kind, name) = (win32.guid("b8c0bd9f-ed24-455c-83e6-d5390c4fe8c4"), win32.guid("0000010e-0000-0000-c000-000000000046")) // BHID_DataObject, IDataObject
+    let got = win32.call(list, 3, List[0, kind, name, to])
+    let data = if got == 0 { win32.get(to) } else { 0 }
+    if data != 0 { let done = unsafe { SHDoDragDrop(window, data, 0, 1, to) } } // to copy, with the shell's own picture
+    win32.drop(data)
+    win32.drop(list)
+    for m in List[all, to, kind, name] { win32.free(m) }
+    for i in items { unsafe { ILFree(i) } }
 }
 
 // ---- dropped files

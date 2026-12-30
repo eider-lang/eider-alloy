@@ -121,6 +121,26 @@ static void put(const char *dir, const char *name, const char *text) {
   MoveFileExA(new, path, MOVEFILE_REPLACE_EXISTING);
 }
 
+/* With DESK_REAL the app is on the desktop that a person would see, whose taskbar and pointer are real. */
+static void screen(const char *path) {
+  int w = GetSystemMetrics(SM_CXSCREEN), h = GetSystemMetrics(SM_CYSCREEN);
+  HDC from = GetDC(0), dc = CreateCompatibleDC(from);
+  BITMAPINFO b = {{sizeof(BITMAPINFOHEADER), w, -h, 1, 24, BI_RGB, 0, 0, 0, 0, 0}, {{0, 0, 0, 0}}};
+  void *bits;
+  HBITMAP map = CreateDIBSection(dc, &b, DIB_RGB_COLORS, &bits, 0, 0);
+  SelectObject(dc, map);
+  BitBlt(dc, 0, 0, w, h, from, 0, 0, SRCCOPY);
+  GdiFlush();
+  DWORD size = (DWORD)((w * 3 + 3) / 4 * 4 * h);
+  BITMAPFILEHEADER f = {0x4d42, 54 + size, 0, 0, 54};
+  FILE *out = fopen(path, "wb");
+  if (!out) return;
+  fwrite(&f, 1, 14, out);
+  fwrite(&b.bmiHeader, 1, 40, out);
+  fwrite(bits, 1, size, out);
+  fclose(out);
+}
+
 static HDESK desktop;
 static DWORD WINAPI user(void *to) {
   const char *dir = to;
@@ -138,7 +158,35 @@ static DWORD WINAPI user(void *to) {
     strcpy(did, "done");
     HWND main = window(desktop, "AlloyWindow", "Smoke");
     snprintf(path, sizeof path, "%s/files", dir);
-    if (!strcmp(what, "place")) {
+    if (!strcmp(what, "above")) {
+      if (!(GetWindowLongA(window(desktop, "AlloyWindow", "Second"), GWL_EXSTYLE) & WS_EX_TOPMOST)) strcpy(did, "not at all");
+      else strcpy(did, "above");
+    } else if (!strcmp(what, "signs") || !strcmp(what, "through") || !strcmp(what, "carry")) {
+      const char *seen = getenv("DESK_REAL");
+      strcpy(did, "nobody sees this desktop");
+      if (seen) {
+        char to[600];
+        snprintf(to, sizeof to, "%s/%s.bmp", seen, what);
+        strcpy(did, "done");
+        Sleep(1000);
+        RECT r;
+        GetWindowRect(what[0] == 't' ? window(desktop, "AlloyWindow", "Second") : main, &r);
+        if (what[0] == 'c') {
+          int x = r.left + 200, y = r.top + 200;
+          SetCursorPos(x, y);
+          Sleep(200);
+          mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0);
+          for (int i = 0; i < 12; i++) { Sleep(80); mouse_event(MOUSEEVENTF_MOVE, 15, 8, 0, 0); }
+          Sleep(400);
+          screen(to);
+          mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0);
+        } else screen(to);
+        if (what[0] == 't') {
+          COLORREF c = GetPixel(GetDC(0), r.left + 200, r.top + 200);
+          sprintf(did, "%d %d %d", GetRValue(c), GetGValue(c), GetBValue(c));
+        }
+      }
+    } else if (!strcmp(what, "place")) {
       CreateDirectoryA(path, 0);
       put(path, "one.txt", "one\n");
       put(path, "two.dat", "two\n");
@@ -255,7 +303,8 @@ int main(int n, char **a) {
     fprintf(stderr, "desk: no window station: error %lu\n", GetLastError());
     return 2;
   }
-  HDESK desk = CreateDesktopA(name, 0, 0, 0, GENERIC_ALL, 0);
+  if (getenv("DESK_REAL")) strcpy(name, "Default");
+  HDESK desk = getenv("DESK_REAL") ? OpenDesktopA(name, 0, FALSE, GENERIC_ALL) : CreateDesktopA(name, 0, 0, 0, GENERIC_ALL, 0);
   if (!desk) { fprintf(stderr, "desk: no desktop: error %lu\n", GetLastError()); return 2; }
   strcat(station, "\\");
   strcat(station, name);
