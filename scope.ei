@@ -74,11 +74,13 @@ fn listed(dir: i32) -> Result[List[String], String] uses ffi {
         close_it(dir)
         return Err(String.from("cannot list it"))
     }
+    // On Intel, `readdir` by this name gives the older record, with a short number of the file before the name.
+    let name_at: u64 = if sys.ARCH == "x86_64" { 8 } else { 21 }
     let mut out: List[String] = List.new()
     while true {
         let one = unsafe { readdir(all) }
         if one == 0 { break }
-        let name = utf8.lossy(clib.text(one + 21))
+        let name = utf8.lossy(clib.text(one + name_at))
         if name != String.from(".") && name != String.from("..") { out.push(name) }
     }
     let done = unsafe { closedir(all) }
