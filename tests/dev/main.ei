@@ -3,17 +3,29 @@ import alloy
 import alloy.types
 import std.env
 import std.fs
+import std.time
 
 const WEB: List[u8] = comptime embed_dir("web")
 const WORD: str = "one"
 
-export fn app_main() uses io, fs, threads {
+extern "c" fn atoi(text: u64) -> i32
+
+fn number_at(at: u64) -> i32 uses ffi {
+    let n = unsafe { atoi(at) }
+    n + 1
+}
+
+export fn app_main() uses io, fs, clock, threads, ffi {
     let mut app = alloy.app("Dev", WEB)
     let log = env.get("ALLOY_TEST_LOG".bytes()).unwrap()
     app.command("word", |_: types.Empty| -> Result[String, String] { Ok("{WORD} {app_id()}") })
     app.command("say", |s: String| -> Result[types.Empty, String] {
         let wrote = fs.append(log, "{s}\n".bytes())
         Ok(types.Nothing)
+    })
+    app.command("slow", |i: i32| -> Result[i32, String] {
+        time.sleep_ms(2000)
+        Ok(i)
     })
     // for `alloy crash`
     app.command("item", |i: i32| -> Result[i32, String] {
@@ -28,6 +40,8 @@ export fn app_main() uses io, fs, threads {
         let r: Result[i32, String] = Err(String.from("no such note"))
         Ok(r.unwrap())
     })
+    app.command("doomed", |_: types.Empty| -> Result[bool, String] { Ok(env.get("ALLOY_TEST_DOOMED".bytes()).is_some()) })
+    app.command("native", |i: i32| -> Result[i32, String] { Ok(number_at(i as u64)) })
     app.run()
     print("ok the app\nended")
 }

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.11.7 (2026-12-30)
+
+- `alloy crash` knows crashes in native code: which C function crashed, the line of your source that called it, and what to do when the cause is known. Before, such a report said only that the app had not closed in order. `alloy dev` prints it at once (docs/tools.md).
+- `alloy package` and `alloy release` keep the lines of each build in `target/symbols/`, so that a report from a user of the packaged app can be read. Keep that directory. `alloy build` takes about a tenth longer for it; `alloy dev` does not.
+- `alloy dev`: Ctrl+Shift+L shows every call of the page with its argument, answer, time and error, also those that still run. `alloy page calls` prints the same for scripts and agents.
+- `on_report` gets the new kind `native`. `app` now means that nothing says why the app ended.
+
 ## 0.11.6 (2026-12-29)
 
 - `alloy page` right after `alloy dev` waits until the app has been built and its page has loaded. In 0.11.5 it could wait 45 seconds for nothing.

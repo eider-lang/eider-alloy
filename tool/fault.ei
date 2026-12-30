@@ -1,0 +1,178 @@
+//! Crashes in native code. For the program: the few instructions that note what the processor was doing, for alloy/fault.ei, which says why.
+//! For `alloy crash`: which build a report is of, and the functions and lines of its addresses.
+
+import core.sys
+import std.bytes
+import std.fs
+import std.proc
+import std.strings
+import std.utf8
+import alloy_tool.build
+import alloy_tool.run
+import alloy_tool.win
+
+const LINUX_X86: str = ".text\n.globl alloy_on_signal\n.type alloy_on_signal,%function\nalloy_on_signal:\n.cfi_startproc\npushq %rbx\n.cfi_def_cfa_offset 16\n.cfi_offset %rbx,-16\nmovl %edi, %ebx\nleaq alloy_crash(%rip), %rcx\nmovslq %edi, %rax\nmovq %rax, 8(%rcx)\nmovq 16(%rsi), %rax\nmovq %rax, 16(%rcx)\nmovq 168(%rdx), %rax\nmovq %rax, 24(%rcx)\nleaq 32(%rcx), %rdi\nmovl $57, %esi\ncall backtrace@PLT\nmovl %ebx, %edi\nleaq alloy_crash(%rip), %rsi\nmovl %eax, %edx\nmovl 512(%rsi), %ecx\ncall eider_fault__on_signal\npopq %rbx\n.cfi_def_cfa_offset 8\nret\n.cfi_endproc\n.size alloy_on_signal,.-alloy_on_signal\n.bss\n.p2align 4\n.globl alloy_crash\n.type alloy_crash,%object\n.size alloy_crash,2048\nalloy_crash: .zero 2048\n"
+const LINUX_ARM: str = ".text\n.p2align 2\n.globl alloy_on_signal\n.type alloy_on_signal,%function\nalloy_on_signal:\n.cfi_startproc\nstp x29, x30, [sp, #-32]!\n.cfi_def_cfa_offset 32\n.cfi_offset x29,-32\n.cfi_offset x30,-24\nmov x29, sp\nstr x19, [sp, #16]\n.cfi_offset x19,-16\nmov w19, w0\nadrp x9, alloy_crash\nadd x9, x9, :lo12:alloy_crash\nsxtw x10, w0\nstr x10, [x9, #8]\nldr x10, [x1, #16]\nstr x10, [x9, #16]\nldr x10, [x2, #440]\nstr x10, [x9, #24]\nadd x0, x9, #32\nmov w1, #57\nbl backtrace\nmov w2, w0\nmov w0, w19\nadrp x1, alloy_crash\nadd x1, x1, :lo12:alloy_crash\nldr w3, [x1, #512]\nbl eider_fault__on_signal\nldr x19, [sp, #16]\nldp x29, x30, [sp], #32\nret\n.cfi_endproc\n.size alloy_on_signal,.-alloy_on_signal\n.bss\n.p2align 4\n.globl alloy_crash\n.type alloy_crash,%object\n.size alloy_crash,2048\nalloy_crash: .zero 2048\n"
+const MAC_X86: str = ".text\n.p2align 4\n.globl _alloy_on_signal\n_alloy_on_signal:\n.cfi_startproc\npushq %rbp\n.cfi_def_cfa_offset 16\n.cfi_offset %rbp,-16\nmovq %rsp, %rbp\n.cfi_def_cfa_register %rbp\npushq %rbx\nsubq $8, %rsp\n.cfi_offset %rbx,-24\nmovl %edi, %ebx\nleaq _alloy_crash(%rip), %rcx\nmovslq %edi, %rax\nmovq %rax, 8(%rcx)\nmovq 24(%rsi), %rax\nmovq %rax, 16(%rcx)\nmovq 48(%rdx), %rax\nmovq 144(%rax), %rax\nmovq %rax, 24(%rcx)\nleaq 32(%rcx), %rdi\nmovl $57, %esi\ncall _backtrace\nmovl %ebx, %edi\nleaq _alloy_crash(%rip), %rsi\nmovl %eax, %edx\nmovl 512(%rsi), %ecx\ncall _eider_fault__on_signal\naddq $8, %rsp\npopq %rbx\npopq %rbp\nret\n.cfi_endproc\n.globl _alloy_crash\n.zerofill __DATA,__common,_alloy_crash,2048,4\n"
+const MAC_ARM: str = ".text\n.p2align 2\n.globl _alloy_on_signal\n_alloy_on_signal:\n.cfi_startproc\nstp x20, x19, [sp, #-32]!\nstp x29, x30, [sp, #16]\nadd x29, sp, #16\n.cfi_def_cfa x29, 16\n.cfi_offset x30,-8\n.cfi_offset x29,-16\n.cfi_offset x19,-24\n.cfi_offset x20,-32\nmov w19, w0\nadrp x9, _alloy_crash@PAGE\nadd x9, x9, _alloy_crash@PAGEOFF\nsxtw x10, w0\nstr x10, [x9, #8]\nldr x10, [x1, #24]\nstr x10, [x9, #16]\nldr x10, [x2, #48]\nldr x10, [x10, #272]\nstr x10, [x9, #24]\nadd x0, x9, #32\nmov w1, #57\nbl _backtrace\nmov w2, w0\nmov w0, w19\nadrp x1, _alloy_crash@PAGE\nadd x1, x1, _alloy_crash@PAGEOFF\nldr w3, [x1, #512]\nbl _eider_fault__on_signal\nldp x29, x30, [sp, #16]\nldp x20, x19, [sp], #32\nret\n.cfi_endproc\n.globl _alloy_crash\n.zerofill __DATA,__common,_alloy_crash,2048,4\n"
+// Windows calls it for each exception, also for those that its own libraries make and handle: only these can be the end. The last instructions name
+// the file that has the code.
+const WIN_X86: str = ".text\n.p2align 4\n.globl alloy_on_signal\n.def alloy_on_signal; .scl 2; .type 32; .endef\n.seh_proc alloy_on_signal\nalloy_on_signal:\nsubq $40, %rsp\n.seh_stackalloc 40\n.seh_endprologue\nmovq (%rcx), %rax\nmovl (%rax), %edx\ncmpl $0xC0000005, %edx\nje 1f\ncmpl $0xC000001D, %edx\nje 1f\ncmpl $0xC0000094, %edx\nje 1f\ncmpl $0xC0000006, %edx\nje 1f\ncmpl $0xC0000374, %edx\njne 2f\n1:\nleaq alloy_crash(%rip), %r10\nmovq %rdx, 8(%r10)\nmovq 40(%rax), %rdx\nmovq %rdx, 16(%r10)\nmovq 16(%rax), %rdx\nmovq %rdx, 24(%r10)\nxorl %ecx, %ecx\nmovl $57, %edx\nleaq 32(%r10), %r8\nxorl %r9d, %r9d\ncall RtlCaptureStackBackTrace\nleaq alloy_crash(%rip), %r10\nmovq 24(%r10), %rcx\nleaq 1536(%r10), %rdx\ncall RtlPcToFileHeader\nmovq %rax, %rcx\nleaq alloy_crash+1024(%rip), %rdx\nmovl $299, %r8d\ncall GetModuleFileNameA\nleaq alloy_crash(%rip), %rcx\nmovl 512(%rcx), %edx\ncall eider_fault__on_fault\n2:\nxorl %eax, %eax\naddq $40, %rsp\nret\n.seh_endproc\n.bss\n.p2align 4\n.globl alloy_crash\nalloy_crash: .zero 2048\n.section .drectve,\"yn\"\n.ascii \" -export:alloy_on_signal -export:alloy_crash,data\"\n"
+const WIN_ARM: str = ".text\n.p2align 2\n.globl alloy_on_signal\n.def alloy_on_signal; .scl 2; .type 32; .endef\n.seh_proc alloy_on_signal\nalloy_on_signal:\nstp x29, x30, [sp, #-16]!\n.seh_save_fplr_x 16\nmov x29, sp\n.seh_set_fp\n.seh_endprologue\nldr x8, [x0]\nldr w9, [x8]\nmovz w10, #0xC000, lsl #16\nsub w10, w9, w10\ncmp w10, #0x5\nb.eq 1f\ncmp w10, #0x6\nb.eq 1f\ncmp w10, #0x1D\nb.eq 1f\ncmp w10, #0x94\nb.eq 1f\ncmp w10, #0x374\nb.ne 2f\n1:\nadrp x11, alloy_crash\nadd x11, x11, :lo12:alloy_crash\nstr x9, [x11, #8]\nldr x9, [x8, #40]\nstr x9, [x11, #16]\nldr x9, [x8, #16]\nstr x9, [x11, #24]\nmov w0, #0\nmov w1, #57\nadd x2, x11, #32\nmov x3, #0\nbl RtlCaptureStackBackTrace\nadrp x11, alloy_crash\nadd x11, x11, :lo12:alloy_crash\nldr x0, [x11, #24]\nadd x1, x11, #1536\nbl RtlPcToFileHeader\nadrp x11, alloy_crash\nadd x11, x11, :lo12:alloy_crash\nadd x1, x11, #1024\nmov w2, #299\nbl GetModuleFileNameA\nadrp x0, alloy_crash\nadd x0, x0, :lo12:alloy_crash\nldr w1, [x0, #512]\nbl eider_fault__on_fault\n2:\nmov w0, #0\n.seh_startepilogue\nldp x29, x30, [sp], #16\n.seh_save_fplr_x 16\n.seh_endepilogue\nret\n.seh_endproc\n.bss\n.p2align 4\n.globl alloy_crash\nalloy_crash: .zero 2048\n.section .drectve,\"yn\"\n.ascii \" -export:alloy_on_signal -export:alloy_crash,data\"\n"
+
+/// What the program has more in its assembler: nothing with an Alloy that is older than this, before 0.11.7.
+pub fn code(library: String) -> String uses fs {
+    if !fs.exists("{library}/fault.ei".bytes()) { return String.from("") }
+    let arm = sys.ARCH == "aarch64"
+    String.from(if sys.OS == "macos" { if arm { MAC_ARM } else { MAC_X86 } } else if win.on() { if arm { WIN_ARM } else { WIN_X86 } } else if arm { LINUX_ARM } else { LINUX_X86 })
+}
+
+/// A name for what the compiler has made, so that a report finds the build that it is of.
+pub fn stamp(library: List[u8]) -> String {
+    let (mut a, mut b) = (7 as u64, 11 as u64)
+    for c in library {
+        a = (a * 257 + c as u64) % 2147483647
+        b = (b * 263 + c as u64) % 2147483629
+    }
+    "{a}-{b}"
+}
+
+fn kept(a: build.App) -> String { "{a.dir}/target/symbols" }
+
+fn gathered(a: build.App) -> String { "{a.out}/lines" }
+
+/// macOS: the lines are in the compiler's own files, where `atos` of macOS 26 does not look, so this gathers them. A build for development has none.
+pub fn gather(a: build.App, from: Option[String]) -> Result[bool, String] uses io, fs, net {
+    if sys.OS != "macos" { return Ok(false) }
+    let old = fs.remove_all(gathered(a).bytes())
+    match from {
+        Some(program) => {
+            let o = proc.output(List["dsymutil".bytes(), "--flat".bytes(), "-o".bytes(), gathered(a).bytes(), program.bytes()])?
+            if o.code != 0 { return Err(utf8.lossy(o.err)) }
+            Ok(true)
+        }
+        None => Ok(false)
+    }
+}
+
+/// Keeps what turns the addresses of a crash into lines, before the program is packed without it.
+pub fn keep(a: build.App) -> Result[bool, String] uses io, fs, net {
+    let which = fs.read_text("{a.out}/build.txt".bytes()).unwrap_or(String.from(""))
+    if which.len() == 0 { return Ok(false) }
+    let made = fs.mkdir_all(kept(a).bytes())?
+    let to = "{kept(a)}/{a.name}-{a.about.version}-{which}"
+    let from = if sys.OS == "macos" { gathered(a) } else { a.program }
+    let wrote = fs.write(to.bytes(), fs.read(from.bytes())?)?
+    Ok(true)
+}
+
+/// The file with the lines of a build.
+fn program(a: build.App, which: String) -> Option[String] uses fs {
+    if fs.read_text("{a.out}/build.txt".bytes()).unwrap_or(String.from("")) == which { for p in List[gathered(a), a.program, win.program("{a.out}/test")] { if fs.exists(p.bytes()) { return Some(p) } } }
+    for f in fs.list(kept(a).bytes()).unwrap_or(List.new()) {
+        let name = utf8.lossy(f)
+        if strings.ends_with(name, "-{which}") { return Some("{kept(a)}/{name}") }
+    }
+    None
+}
+
+/// A function of the program and where it is; without a line, line 0 and no file.
+pub type Place = { name: String, file: String, line: usize }
+
+fn parsed(name: String, at: String) -> Option[Place] {
+    let whole = strings.replace(strings.split(at, " (")[0], "\\", "/")
+    if name.len() == 0 || strings.starts_with(name, "?") { return None }
+    let i = bytes.rfind_byte(whole.bytes(), 58).unwrap_or(0)
+    let line = bytes.parse_u64(bytes.slice(whole.bytes(), i + 1, whole.len())).unwrap_or(0) as usize
+    if line == 0 || strings.starts_with(whole, "?") { return Some(Place(name, String.from(""), 0)) }
+    Some(Place(name, utf8.lossy(bytes.slice(whole.bytes(), 0, i)), line))
+}
+
+/// What a function is called in the source, and whether that is the app's own: eiderc has names like `f_clib__0alloy__callback.i`.
+pub fn plain(name: String) -> (String, bool) {
+    let mut n = strings.trim_suffix(strings.trim_prefix(strings.trim_prefix(name, "_"), "eclone_"), ".i")
+    if !strings.starts_with(n, "f_") { return (strings.split(name, ".closure")[0], true) } // with lines it has the source's name
+    let own = strings.find(n, "__0").is_none()
+    let mut out = none()
+    for part in strings.split(strings.trim_prefix(n, "f_"), "__") { if !strings.starts_with(part, "closure") { out = part } }
+    // A number at the end tells functions of one name apart.
+    if let Some(i) = bytes.rfind_byte(out.bytes(), 95) { if out.len() == i + 9 && hexadecimal(bytes.slice(out.bytes(), i + 1, out.len())) { out = utf8.lossy(bytes.slice(out.bytes(), 0, i)) } }
+    (out, own)
+}
+
+fn none() -> String { String.from("") }
+
+fn hexadecimal(b: List[u8]) -> bool {
+    for c in b { if !((c >= 48 && c <= 57) || (c >= 97 && c <= 102)) { return false } }
+    true
+}
+
+/// `deep (in notes) (/home/ada/notes/main.ei:17)`, as `atos` says it.
+fn of_atos(l: String) -> Option[Place] {
+    let i = bytes.rfind_byte(l.bytes(), 40)?
+    parsed(strings.split(l, " (in ")[0], strings.trim_suffix(utf8.lossy(bytes.slice(l.bytes(), i + 1, l.len())), ")"))
+}
+
+/// The places of some addresses, for each the inmost first; None for all when the build or the system's tool for it is not here, with the reason.
+pub fn places(a: build.App, which: String, at: List[u64]) -> Result[List[List[Place]], String] uses io, fs, net {
+    let file = match program(a, which) {
+        Some(p) => p
+        None => { return Err(String.from("The lines are not known here: this build is neither in target/ nor in target/symbols/. Look on the machine that packaged it.")) }
+    }
+    let mac = sys.OS == "macos"
+    let mut argv: List[List[u8]] = List.new()
+    if mac { argv = List["atos".bytes(), "-i".bytes(), "-fullPath".bytes(), "-o".bytes(), file.bytes()] } else {
+        let tool = if win.on() { "llvm-addr2line" } else if run.has("addr2line") { "addr2line" } else if run.has("llvm-addr2line") { "llvm-addr2line" } else { "eu-addr2line" }
+        if !run.has(tool) { return Err(String.from("The lines are not known: this needs addr2line, which is in the package binutils.")) }
+        argv = List[tool.bytes(), "-a".bytes(), "-f".bytes(), "-i".bytes(), "-e".bytes(), file.bytes()]
+        if win.on() { argv.push("--relative-address".bytes()) }
+    }
+    for n in at { argv.push(hex(n).bytes()) }
+    let said = strings.lines(strings.replace(utf8.lossy(proc.output(argv)?.out), "\r", ""))
+    let mut out: List[List[Place]] = List.new()
+    if mac {
+        // With -i a line for each function that was put into another, and an empty line after each address.
+        out.push(List.new())
+        for l in said { if strings.trim(l).len() == 0 { out.push(List.new()) } else if let Some(p) = of_atos(l) { out[out.len() - 1].push(p) } }
+        return Ok(out)
+    }
+    let mut i = 0 as usize
+    while i < said.len() {
+        if strings.starts_with(said[i], "0x") { // the address, and then two lines for each function
+            out.push(List.new())
+            i = i + 1
+        } else {
+            if i + 1 < said.len() && out.len() > 0 { if let Some(p) = parsed(said[i], said[i + 1]) { out[out.len() - 1].push(p) } }
+            i = i + 2
+        }
+    }
+    Ok(out)
+}
+
+fn hex(n: u64) -> String {
+    let digits = List["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "a", "b", "c", "d", "e", "f"]
+    let mut out = String.from("")
+    let mut left = n
+    while left > 0 || out.len() == 0 {
+        out = "{digits[(left % 16) as usize]}{out}"
+        left = left / 16
+    }
+    "0x{out}"
+}
+
+pub fn from_hex(text: String) -> u64 {
+    let mut n: u64 = 0
+    for c in strings.trim_prefix(text, "0x").bytes() {
+        let d = if c >= 97 && c <= 102 { c - 87 } else if c >= 48 && c <= 57 { c - 48 } else { return n }
+        if n >= 1152921504606846976 { return 0 }
+        n = n * 16 + d as u64
+    }
+    n
+}
+
+/// Has a program write down how its last run has ended, which it otherwise does at its next start.
+pub fn settle(program: String) uses io, fs, net {
+    // One of an older Alloy would open its window.
+    if bytes.find(fs.read(program.bytes()).unwrap_or(List.new()), "--alloy-reports".bytes(), 0).is_none() { return }
+    let done = proc.output(List[program.bytes(), "--alloy-reports".bytes()])
+}

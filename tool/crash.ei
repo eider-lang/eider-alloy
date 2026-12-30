@@ -7,6 +7,7 @@ import std.fs
 import std.strings
 import std.utf8
 import alloy_tool.build
+import alloy_tool.fault
 import alloy_tool.say
 
 /// An entry of reports.log.
@@ -116,21 +117,43 @@ fn around(lines: List[String], line: usize) -> List[String] {
 
 fn indent(l: String) -> usize { l.len() - strings.trim_start(l).len() }
 
+/// The last line of what begins at a line, both counted from 0.
+fn end_of(lines: List[String], i: usize) -> usize {
+    let deep = indent(lines[i])
+    let mut end = i
+    for k in i + 1..lines.len() {
+        if strings.trim(lines[k]).len() == 0 { continue }
+        if indent(lines[k]) < deep || (indent(lines[k]) == deep && !strings.starts_with(strings.trim(lines[k]), "}}")) { break }
+        end = k
+        if indent(lines[k]) == deep { break }
+    }
+    end
+}
+
+/// Where the app defines a function, or in it calls one of C: a build for development has no lines, only names.
+fn in_source(a: build.App, name: String, calls: String) -> Option[(String, usize)] uses fs {
+    for file in sources(a, List[".ei"]) {
+        let lines = lines_of(a, file)
+        for i in 0..lines.len() {
+            if strings.find(lines[i], "fn {name}(").is_none() || strings.starts_with(strings.trim(lines[i]), "//") || strings.starts_with(lines[i], "extern") { continue }
+            let mut at: List[usize] = List.new()
+            for k in i..end_of(lines, i) + 1 { if calls.len() > 0 && strings.find(lines[k], "{calls}(").is_some() { at.push(k + 1) } }
+            // The system does not always say which one it was, but C is called in `unsafe` only.
+            if at.len() == 0 { for k in i..end_of(lines, i) + 1 { if has(lines[k], "unsafe {{") { at.push(k + 1) } } }
+            let line = if at.len() == 1 { at[0] } else { i + 1 }
+            return Some((file, line))
+        }
+    }
+    None
+}
+
 /// Where the app defines the handler of a command: the file, and its first and last line.
 fn handler(a: build.App, command: String) -> Option[(String, usize, usize)] uses fs {
     for file in sources(a, List[".ei"]) {
         let lines = lines_of(a, file)
         for i in 0..lines.len() {
             if !has(lines[i], "(\"") || bytes.find(lines[i].bytes(), "(\"{command}\"".bytes(), 0).is_none() || strings.starts_with(strings.trim(lines[i]), "//") { continue }
-            let deep = indent(lines[i])
-            let mut end = i
-            for k in i + 1..lines.len() {
-                if strings.trim(lines[k]).len() == 0 { continue }
-                if indent(lines[k]) < deep || (indent(lines[k]) == deep && !strings.starts_with(strings.trim(lines[k]), "}}")) { break }
-                end = k
-                if indent(lines[k]) == deep { break }
-            }
-            return Some((file, i + 1, end + 1))
+            return Some((file, i + 1, end_of(lines, i) + 1))
         }
     }
     None
@@ -174,7 +197,97 @@ fn owned(all: List[str]) -> List[String] {
     out
 }
 
-fn explain(a: build.App, e: Entry) -> Crash uses fs {
+/// What a signal, or an exception of Windows, means, and what to do about it. Only where that is certain is the cause known.
+fn meaning(signal: String, at: u64) -> (bool, String, List[str]) {
+    let wild = List["Look at what the app hands to C there: memory that has been freed already, or that is shorter than C was told."]
+    if signal == String.from("SIGSEGV") || signal == String.from("SIGBUS") || signal == String.from("0xc0000005") {
+        if at < 4096 { return (true, String.from("native code used an address that is 0, or next to it: it was given nothing where it needs something"), List["Check what the app hands to C there: whatever C gave it may be 0 when it failed, and has to be checked before it is used.", "In Eider: `if handle == 0 {{ return Err(String.from(\"..\")) }}`."]) }
+        return (false, String.from("native code used memory that is not there, or not its own"), wild)
+    }
+    if signal == String.from("SIGFPE") || signal == String.from("0xc0000094") { return (true, String.from("native code divided by zero"), List["Check the number that the app hands to C there before the call."]) }
+    if signal == String.from("SIGABRT") { return (false, String.from("a native library ended the app itself, as libraries do when they find something wrong"), List["It mostly says why on the standard error: run alloy dev, do the same again, and read what comes before the crash."]) }
+    if signal == String.from("0xc0000374") { return (false, String.from("Windows found the memory of the process damaged: something wrote past its end, or freed it twice"), wild) }
+    (false, "native code stopped with {signal}", List["The processor could not go on there: often a library checks something and ends this way."])
+}
+
+/// A crash in native code: `alloy.fault` has written the signal, who called whom, and the build.
+fn native(a: build.App, inout c: Crash) uses io, fs, net {
+    let lines = c.entry.lines
+    if lines.len() < 2 { return }
+    let (signal, used) = strings.split_once(lines[0], " at ").unwrap_or((lines[0], none()))
+    let (known, means, how) = meaning(signal, fault.from_hex(used))
+    c.what = means
+    let mut frames: List[String] = List.new()
+    let mut which = none()
+    let mut at: List[u64] = List.new()
+    for i in 1..lines.len() {
+        if let Some(rest) = strings.strip_prefix(lines[i], "version ") {
+            let (version, build) = strings.split_once(rest, ", build ").unwrap_or((rest, none()))
+            which = build
+            c.note = if a.about.version.len() > 0 && version != a.about.version { "The crash is of version {version}, and the source here is {a.about.version}: lines may have moved." } else { none() }
+            c.entry.version = version
+            continue
+        }
+        // A caller's address is the one after its call, so that of the call is before it.
+        let back = if i == 1 { 0 as u64 } else { 1 }
+        if let Some(n) = strings.strip_prefix(lines[i], "app+") { at.push(fault.from_hex(n) - back) }
+        frames.push(lines[i])
+    }
+    let mut found: List[List[fault.Place]] = List.new()
+    if at.len() > 0 {
+        match fault.places(a, which, at) {
+            Ok(all) => { found = all }
+            Err(why) => { c.look.push(why) }
+        }
+    }
+    let mut trace: List[String] = List.new()
+    let mut n = 0 as usize
+    let mut before = none()
+    for f in frames {
+        if !strings.starts_with(f, "app+") {
+            let (called, more) = strings.split_once(f, " in ").unwrap_or((none(), f))
+            let bare = strings.split(called, "+")[0]
+            let short = if called.len() > 0 { "{bare} in {more}" } else { f }
+            if c.file.len() == 0 { before = short }
+            trace.push(short)
+            continue
+        }
+        let here = if n < found.len() { found[n] } else { List.new() }
+        n = n + 1
+        if here.len() == 0 { trace.push("{f} in {a.name}") }
+        for p in here {
+            let (name, own) = fault.plain(p.name)
+            let mut file = strings.trim_prefix(strings.trim_prefix(p.file, "{a.dir}/"), "./")
+            let mut line = p.line
+            if line == 0 && name == p.name && has(name, "_t_") { continue } // eiderc's own
+            if line == 0 {
+                let calls = if has(before, " in ") { strings.split(before, " in ")[0] } else { none() }
+                let there = if own { in_source(a, name, calls) } else { None }
+                if let Some((f, l)) = there {
+                    file = f
+                    line = l
+                } else {
+                    trace.push(if own { "{name} in {a.name}" } else { "{name} of a package of {a.name}" })
+                    continue
+                }
+            }
+            if c.file.len() == 0 && fs.exists("{a.dir}/{file}".bytes()) && !strings.starts_with(file, "/") {
+                c.file = file
+                c.line = line
+                c.called = if before.len() > 0 { "`{name}`, which called {before}" } else { "`{name}`" }
+            }
+            trace.push("{name} at {file}:{line}")
+        }
+    }
+    // Who does not see a line of the app cannot do anything with advice about it.
+    c.known = known && c.file.len() > 0
+    if c.known { c.fix = owned(how) } else if c.file.len() > 0 { for h in how { c.look.push(String.from(h)) } } else {
+        c.look.push(String.from("No code of the app is known to be in it. If it stays, look for the library below in the reports of others, and try a newer version of it."))
+    }
+    for i in 0..trace.len() { if i < 12 { c.look.push(if i == 0 { "in   {trace[i]}" } else { "from {trace[i]}" }) } }
+}
+
+fn explain(a: build.App, e: Entry) -> Crash uses io, fs, net {
     let first = if e.lines.len() > 0 { e.lines[0] } else { none() }
     let mut c = Crash(e, none(), none(), 0, List.new(), none(), false, List.new(), List.new(), none())
     if a.about.version.len() > 0 && e.version != a.about.version { c.note = "The report is from version {e.version}, and the source here is {a.about.version}: lines may have moved." }
@@ -236,8 +349,10 @@ fn explain(a: build.App, e: Entry) -> Crash uses fs {
         c.what = "the system's web engine crashed while it showed the window \"{e.place}\". Alloy loaded the page again"
         c.look.push(String.from("It may have run out of memory: watch the page's memory while you use it."))
         if sys.OS == "linux" { c.look.push(String.from("Or it is the graphics driver: see whether it stays with ALLOY_SAFE_GRAPHICS=1 alloy dev.")) }
+    } else if e.kind == String.from("native") {
+        native(a, inout c)
     } else {
-        c.what = String.from("it ended without closing in order: a crash in native code, or it was killed, or the computer went off")
+        c.what = String.from("it ended without closing in order: it was killed, or the computer went off")
     }
     if e.kind == String.from("engine") || e.kind == String.from("app") {
         c.look.push(if sys.OS == "macos" { "macOS keeps crash reports: ~/Library/Logs/DiagnosticReports/{a.name}-*.ips" } else if sys.OS == "windows" { String.from("Windows keeps them in the Event Viewer: Windows Logs, Application.") } else { "The system may have the crash: coredumpctl info {a.name}" })
@@ -276,7 +391,7 @@ fn object(c: Crash) -> String {
 }
 
 /// The last report, or all with the newest first.
-pub fn last(a: build.App, log: String, all: bool, json: bool) -> Result[String, String] uses fs {
+pub fn last(a: build.App, log: String, all: bool, json: bool) -> Result[String, String] uses io, fs, net {
     let text = fs.read_text(log.bytes()).unwrap_or(none())
     let found = entries(text)
     if found.len() == 0 {
@@ -298,7 +413,7 @@ pub fn last(a: build.App, log: String, all: bool, json: bool) -> Result[String, 
 }
 
 /// For `alloy dev`: what has been added to the reports since they had `before` bytes.
-pub fn since(a: build.App, log: String, before: usize) -> String uses fs {
+pub fn since(a: build.App, log: String, before: usize) -> String uses io, fs, net {
     let text = fs.read(log.bytes()).unwrap_or(List.new())
     let mut out = none()
     for e in entries(utf8.lossy(bytes.slice(text, if before < text.len() { before } else { text.len() }, text.len()))) {

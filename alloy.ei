@@ -27,6 +27,7 @@ import alloy.dock
 import alloy.command
 import alloy.dialog
 import alloy.engine
+import alloy.fault
 import alloy.freedesktop
 import alloy.host
 import alloy.menu
@@ -406,8 +407,8 @@ fn drive[E: engine.Engine](app: App, ui: E) uses threads, ffi {
         }
     })
     let state = app.system().dirs().state
-    if report.begin(state) { notes.send(session.Reported("app", String.from(""), String.from("it did not close in order the last time"))) }
-    let mut run = Run(app, List[session.new(app.api, String.from(""), 0, List.new(), notes, host.wake)], 0, 0, Map.new(), Map.new(), 0, 0, false, false, List.new(), host.variable("ALLOY_TRACE").len() > 0, List.new())
+    if let Some(r) = report.begin(state) { notes.send(session.Reported(r.kind, r.place, r.text)) }
+    let mut run = Run(app, List[session.new(app.api, String.from(""), 0, List.new(), notes, host.wake)], 0, 0, Map.new(), Map.new(), 0, 0, false, false, List.new(), host.variable("ALLOY_TRACE").len() > 0, host.marked("alloy_dev"), List.new())
     run.pages[0].open = false // no window: it has the tasks that belong to none
     run.settle_in(ui)
     run.open(ui, app.window)
@@ -534,7 +535,7 @@ fn failed(why: String) -> List[u8] {
 }
 
 /// The app while it runs, on the main thread.
-type Run = { app: App, pages: List[session.Session], opened: u64, tokens: u64, asked: Map[u64, Chan[dialog.Answer]], clips: Map[u64, Chan[List[u8]]], trays: u64, broke: i64, themed: bool, testing: bool, answers: List[dialog.Answer], tracing: bool, held: List[(String, String, List[u8], List[u8])] }
+type Run = { app: App, pages: List[session.Session], opened: u64, tokens: u64, asked: Map[u64, Chan[dialog.Answer]], clips: Map[u64, Chan[List[u8]]], trays: u64, broke: i64, themed: bool, testing: bool, answers: List[dialog.Answer], tracing: bool, dev: bool, held: List[(String, String, List[u8], List[u8])] }
 
 fn number(text: List[u8]) -> i32 {
     if text.len() > 0 && text[0] == 45 { return 0 - number(bytes.slice(text, 1, text.len())) }
@@ -592,7 +593,7 @@ impl Run {
         }
         self.opened = self.opened % 65535 + 1
         let mut page = session.new(self.app.for_window(options.name), options.name, self.opened, secret, self.app.link.notes, host.wake)
-        if self.tracing { page.clock = Some(host.now) }
+        if self.tracing || self.dev { page.clock = Some(host.now) }
         let mut wanted = options.copy()
         wanted.files = self.app.files.is_some()
         if options.remember || host.marked("alloy_dev") {
@@ -697,6 +698,22 @@ impl Run {
         ui.evaluate(window, script)
         let not = utf8.lossy(failed(String.from("this is no JavaScript")))
         ui.evaluate(window, "if (window[Symbol.for('alloy.asked')] !== {id}) window.webkit.messageHandlers.alloy.postMessage('{secret}wtold {id} ' + encodeURIComponent('{not}')); window[Symbol.for('alloy.asked')] = {id}; 0".bytes())
+    }
+
+    /// In a development build, tells the page of a call: for js/panel.js, which `alloy dev` puts there.
+    fn show_call[E: engine.Engine](self, ui: E, t: session.Trace, over: bool) uses ffi {
+        if !self.dev { return }
+        if let Some(i) = self.named(t.window) {
+            let none = "''".bytes()
+            let mut script = "window[Symbol.for('alloy.calls')]?.heard({{id:{t.key},over:{over},ok:{t.ok},kind:'{t.kind}',waited:{t.waited},ran:{t.ran},took:{t.took},gave:{t.gave},name:".bytes()
+            script.extend(command.encode(utf8.lossy(t.name)).unwrap_or(none))
+            script.extend(",input:".bytes())
+            script.extend(command.encode(utf8.lossy(t.input)).unwrap_or(none))
+            script.extend(",answer:".bytes())
+            script.extend(command.encode(utf8.lossy(t.answer)).unwrap_or(none))
+            script.extend("}}); 0".bytes())
+            ui.evaluate(self.pages[i].window, script)
+        }
     }
 
     /// Hands `alloy page` its answer.
@@ -935,7 +952,11 @@ impl Run {
     /// Something from a task.
     fn note[E: engine.Engine](inout self, ui: E, n: session.Note) uses threads, ffi {
         match n {
-            session.Traced(t) => { host.complain(utf8.lossy(traced(t))) }
+            session.Came(t) => { self.show_call(ui, t, false) }
+            session.Traced(t) => {
+                if self.tracing { host.complain(utf8.lossy(traced(t))) }
+                self.show_call(ui, t, true)
+            }
             session.Found(request, f, header, range) => {
                 let mut head = List[("Content-Security-Policy", header), ("Accept-Ranges", "bytes".bytes())]
                 let size = f.body.len()
@@ -1106,10 +1127,20 @@ fn size_in(line: List[u8]) -> Option[(String, i32, i32, bool)] {
 
 extern "c" fn alloy_app_main()
 
+/// Started with this, a program only writes down how its last run has ended.
+const REPORTS: str = "--alloy-reports"
+
 /// `main` of the program (alloy build): the app's own `app_main`, on the process's main thread.
 export fn start() -> i32 uses ffi {
     let program = host.begin()
+    fault.install()
     let words = host.words()
+    if words.len() == 1 && words[0] == String.from(REPORTS) { // `alloy dev` and `alloy crash` ask at once
+        let about = host.about()
+        let state = system.System(about[0], about[2], program, about[1]).dirs().state
+        if let Some(r) = report.left(state) { report.keep(state, about[1], r) }
+        host.leave_with(0)
+    }
     if words.len() == 1 && words[0] == String.from(updater.PROBE) {
         host.print_last("alloy-probe {host.about()[1]}\n".bytes())
     }

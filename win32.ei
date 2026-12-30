@@ -18,7 +18,7 @@ extern "c" fn WideCharToMultiByte(page: u32, flags: u32, from: u64, count: i32, 
 extern "c" fn CLSIDFromString(text: u64, to: u64) -> i32
 extern "c" fn CoTaskMemFree(memory: u64)
 pub extern "c" fn lstrlenW(text: u64) -> i32
-extern "c" fn GetModuleHandleW(name: u64) -> u64
+pub extern "c" fn GetModuleHandleW(name: u64) -> u64
 extern "c" fn RegGetValueW(key: u64, path: u64, name: u64, what: u32, kind: u64, data: u64, size: u64) -> i32
 extern "c" fn RegSetKeyValueW(key: u64, path: u64, name: u64, kind: u32, data: u64, size: u32) -> i32
 extern "c" fn RegDeleteKeyValueW(key: u64, path: u64, name: u64) -> i32

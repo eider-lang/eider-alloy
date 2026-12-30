@@ -9,6 +9,7 @@ import std.proc
 import std.strings
 import std.utf8
 import alloy_tool.build
+import alloy_tool.fault
 import alloy_tool.bundle
 import alloy_tool.patch
 import alloy_tool.run
@@ -99,6 +100,7 @@ pub fn publish(a: build.App, site: String, key: String, channel: String, share: 
     // The same version again changes only its channel or its share. Its program must not change, because somebody may have it.
     if !fs.exists("{site}/{name}".bytes()) {
         let built = build.build(a, build.Release)?
+        let kept = fault.keep(a)?
         let to = "{site}/{name}"
         if sys.OS == "macos" { let wrote = fs.write(to.bytes(), bundle_of(a)?)? } else if win.on() { let wrote = fs.write(to.bytes(), fs.read(setup.finished(a)?.bytes())?)? } else if run.has("strip") {
             let o = proc.output(List["strip".bytes(), "-o".bytes(), to.bytes(), a.program.bytes()])?

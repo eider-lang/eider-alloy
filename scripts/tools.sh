@@ -109,6 +109,7 @@ for e in $engine; do
   for i in $(seq 100); do [ -s "$T/dev.pid" ] && break; sleep 0.1; done; sleep 0.3
   says "$e: alloy page waits until the app is there" '^  button "Again"' 0 page look "--in=$T/app"
   heard "word one 0.3.7" "$e: the app runs, and knows its version"
+  kill -0 $window 2>/dev/null || { cat "$T/$e/out" "$T/$e/err"; echo "FAIL $e: alloy dev has ended"; exit 1; }
   word 'str = "two"'
   heard "word two 0.3.7" "$e: a change of its code"
   # as an agent works: it looks, uses the page, and calls a command that crashes
@@ -123,6 +124,13 @@ for e in $engine; do
   [ "$(head -c 4 "$T/$e.png" | tail -c 3)" = PNG ] && echo "ok   $e: as a PNG" || { echo "FAIL $e: no PNG"; fail=1; }
   says "$e: a window that is not open" 'only: main' 1 page look --window=x "--in=$T/app"
   says "$e: what the page has told the console" 'log: pressed 1' 0 page console "--in=$T/app"
+  says "$e: what the page has called" 'call word(null): [0-9.]* ms, 4 bytes in, 11 out' 0 page calls "--in=$T/app"
+  got=$(alloy page eval 'void alloy.invoke("slow", 1)' "--in=$T/app")
+  says "$e: a call that still runs" 'call slow(1): still running' 0 page calls "--in=$T/app"
+  sleep 2.2
+  says "$e: and that it was slow" '"name":"slow","argument":"1","running":false,"ok":true,"ms":[12][0-9][0-9][0-9]' 0 page calls --json "--in=$T/app"
+  says "$e: the panel of calls" '^Calls to the app.*slow.*[12][0-9][0-9][0-9]\.[0-9] ms' 0 page eval '(dispatchEvent(new KeyboardEvent("keydown", { ctrlKey: true, shiftKey: true, code: "KeyL" })), window[Symbol.for("alloy.calls")].show(true).innerText.replace(/\s+/g, " "))' "--in=$T/app"
+  got=$(alloy page picture "$T/panel.png" "--in=$T/app"); [ -z "$KEEP" ] || cp "$T/panel.png" "$KEEP"
   for c in item:'main.ei:[0-9]*' value:'v.unwrap()' error:'no such note'; do
     says "$e: a handler that crashes" 'crash' 1 page call "${c%%:*}" 5 "--in=$T/app"
     got=$(cat "$T/$e/home/.local/state/org.example.alloy-dev/reports.log" 2> /dev/null || cat "$T/$e/home/local/org.example.alloy-dev/State/reports.log" 2> /dev/null || cat "$T/$e/home/Library/Application Support/org.example.alloy-dev/State/reports.log")
@@ -139,6 +147,20 @@ for e in $engine; do
   grep "built again" "$T/$e/err"
   grep -q "^How to fix it" "$T/$e/err" && echo "ok   $e: alloy dev says how to fix a crash" || { echo "FAIL $e: no advice"; fail=1; }
   ! grep -q " app$" "$T/reports.log" && echo "ok   $e: and closed in order each time" || { echo "FAIL $e: it did not close in order"; fail=1; }
+  # a crash in native code: in C's atoi, which the app has given 8 for an address
+  rm -f "$T/dev.pid"
+  in_window "$e-native" "$T/dev" "$e" "$e" & window=$!
+  for i in $(seq 100); do [ -s "$T/dev.pid" ] && break; sleep 0.1; done; sleep 0.3
+  got=$(alloy page wait "The page." "--in=$T/app" && { alloy page call native 8 "--in=$T/app" & sleep 3; kill $! 2> /dev/null; } 2>&1)
+  for i in $(seq 50); do kill -0 $window 2> /dev/null || break; sleep 0.1; done
+  if grep -q "main.ei:$(grep -n 'atoi(at)' "$T/app/main.ei" | cut -d: -f1)$" "$T/$e-native/err" && grep -q "an address that is 0" "$T/$e-native/err" && grep -q "^How to fix it" "$T/$e-native/err"; then echo "ok   $e: a crash in native code has its line, and what to do"; else cat "$T/$e-native/err"; find "$T/$e-native" -name reports.log -exec tail -20 {} \;; echo "FAIL $e: a crash in native code"; fail=1; fi
+  # and the same in a program for users, which has no lines in it when it is packaged: its next start writes the report
+  says "$e: the app, for users" 'built' 0 build "$T/app"
+  printf '#!/bin/sh\nexport ALLOY_TEST_DOOMED=1\n"%s"; "%s" --alloy-reports; echo ended\n' "$T/app/target/app$exe" "$T/app/target/app$exe" > "$T/doomed"; chmod +x "$T/doomed"
+  in_window "$e-users" "$T/doomed" "$e" "$e"
+  log=$(find "$T/$e-users" -name reports.log | head -1)
+  says "$e: its report has the line, from the build" '"kind":"native".*"file":"main.ei","line":'"$(grep -n 'atoi(at)' "$T/app/main.ei" | cut -d: -f1)"',.*"cause_known":true' 0 crash "$T/app" "--log=$log" --json
+  [ $fail = 0 ] || [ "$(uname)" != Darwin ] || { at=$(sed -n 's/^  app+//p' "$log"); atos -i -fullPath -o "$T/app/target/app.build/lines" $at; } # what the system says
   grep -q "^ended" "$T/$e/out" || { cat "$T/$e/out" "$T/$e/err"; echo "FAIL $e: the app did not end with alloy dev"; fail=1; }
 done
 [ $fail = 0 ] && echo "ALL OK"

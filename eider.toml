@@ -1,6 +1,6 @@
 [package]
 name = "alloy"
-version = "0.11.6"
+version = "0.11.7"
 eider = "0.11"
 description = "Desktop apps for Linux, macOS and Windows with a web UI in the system's webview and a native Eider core (early: Linux prototype)"
 
@@ -12,6 +12,7 @@ version = "0.11.1"
 # All C that Alloy calls, from webkitgtk.ei: Alloy has no C code of its own. `alloy_app_main` is the app.
 [ffi]
 symbols = [
+    "AddVectoredExceptionHandler",
     "AdjustWindowRectExForDpi",
     "AllowSetForegroundWindow",
     "AppendMenuW",
@@ -195,13 +196,18 @@ symbols = [
     "_NSGetArgv",
     "_close",
     "_commit",
+    "_dyld_get_image_vmaddr_slide",
     "_exit",
+    "_llseek",
+    "_lwrite",
     "_read",
     "_wgetenv",
     "_wopen",
     "_write",
     "access",
     "alloy_app_main",
+    "backtrace",
+    "backtrace_symbols_fd",
     "bcopy",
     "cairo_surface_destroy",
     "cairo_surface_write_to_png",
@@ -210,6 +216,7 @@ symbols = [
     "clock_gettime_nsec_np",
     "close",
     "closedir",
+    "creat",
     "dlerror",
     "dlopen",
     "dlsym",
@@ -359,6 +366,7 @@ symbols = [
     "gdk_toplevel_begin_move",
     "gdk_toplevel_begin_resize",
     "gdk_window_get_state",
+    "getauxval",
     "getentropy",
     "getenv",
     "gethostuuid",
@@ -491,6 +499,8 @@ symbols = [
     "open",
     "openat",
     "proc_pidpath",
+    "pwrite",
+    "raise",
     "read",
     "readdir",
     "readlink",
@@ -498,6 +508,8 @@ symbols = [
     "rename",
     "renameat",
     "sel_registerName",
+    "sigaction",
+    "signal",
     "soup_message_get_status",
     "soup_message_headers_append",
     "soup_message_headers_get_one",

@@ -11,6 +11,7 @@ import std.fd
 import std.fs
 import std.strings
 import std.utf8
+import alloy_tool.fault
 import alloy_tool.manifest
 import alloy_tool.run
 import alloy_tool.win
@@ -79,7 +80,8 @@ pub fn library(a: App) -> Result[String, String] uses io, fs {
 fn compile(a: App, what: What) -> Result[bool, String] uses io, fs, net {
     let to = "{a.out}/app"
     let mut argv = List["eider".bytes(), "eiderc".bytes(), "build".bytes(), "--lib".bytes(), "main.ei".bytes(), "-o".bytes(), to.bytes()]
-    if what == Dev { argv.push("--no-opt".bytes()) } // before Eider 0.10.11 it is not heeded, and the build is only slower
+    // -g has the lines for `alloy crash`. It makes each build for development a third slower, and there crash.ei finds them by the functions' names.
+    argv.push(if what == Dev { "--no-opt".bytes() } else { "-g".bytes() }) // before Eider 0.10.11 it is not heeded, and the build is only slower
     step(argv, a.dir, "{a.out}/build.log")
 }
 
@@ -127,6 +129,9 @@ fn windows(name: String) -> bool {
 /// system. The program then names libdl.so.2 for it, which every glibc has; `-z lazy` has each looked up at its first call. app.s is what the program knows about itself.
 fn prepare(a: App) -> Result[bool, String] uses io, fs, net {
     let from = library(a)?
+    let build = fault.stamp(fs.read("{a.out}/libapp.a".bytes())?)
+    let noted = fs.write_text("{a.out}/build.txt".bytes(), build)?
+    let more = fault.code(from)
     let mut names: List[String] = List.new()
     let table = fs.read_text("{from}/eider.toml".bytes())?
     for line in strings.lines(table) {
@@ -138,19 +143,19 @@ fn prepare(a: App) -> Result[bool, String] uses io, fs, net {
             }
         }
     }
-    if sys.OS == "macos" { return prepare_mac(a, names) }
-    if win.on() { return prepare_win(a, from, names) }
+    if sys.OS == "macos" { return prepare_mac(a, names, build, more) }
+    if win.on() { return prepare_win(a, from, names, build, more) }
     let mut text = String.from("")
     for name in names { text.append(".globl {name}\n.type {name},%function\n{name}:\n") }
     let wrote = fs.write_text("{a.out}/engine.s".bytes(), text)?
-    let about = quoted("{a.about.id}\n{a.about.version}\n{a.about.name}")
-    let wrote2 = fs.write_text("{a.out}/app.s".bytes(), ".section .rodata\n.globl alloy_about\nalloy_about:\n.asciz {about}\n.section .note.GNU-stack,\"\",%progbits\n")?
+    let about = quoted("{a.about.id}\n{a.about.version}\n{a.about.name}\n{build}")
+    let wrote2 = fs.write_text("{a.out}/app.s".bytes(), ".section .rodata\n.globl alloy_about\nalloy_about:\n.asciz {about}\n{more}.section .note.GNU-stack,\"\",%progbits\n")?
     step(List[cc().bytes(), "-shared".bytes(), "-nostdlib".bytes(), "-Wl,-soname,libdl.so.2".bytes(), "-x".bytes(), "assembler".bytes(), "engine.s".bytes(), "-o".bytes(), "engine.so".bytes()], a.out, "{a.out}/link.log")
 }
 
 /// macOS: what `prepare` and `link` are there. Its linker takes no name on trust, so the program has the names of the Linux engine in it; to call one
 /// would end it, and nothing does (alloy.host). Three of GLib's that all modules use are C's own there, in other words.
-fn prepare_mac(a: App, names: List[String]) -> Result[bool, String] uses fs {
+fn prepare_mac(a: App, names: List[String], build: String, more: String) -> Result[bool, String] uses fs {
     let arm = sys.ARCH == "aarch64"
     let go = if arm { "b" } else { "jmp" }
     let one = if arm { "mov x1, #1" } else { "movl $1, %esi" }
@@ -158,15 +163,15 @@ fn prepare_mac(a: App, names: List[String]) -> Result[bool, String] uses fs {
     for n in names { if n != String.from("g_free") && n != String.from("g_strndup") && n != String.from("g_malloc0") { text.append(".globl _{n}\n_{n}:\n") } }
     text.push_str(if arm { "brk #1\n" } else { "ud2\n" })
     let wrote = fs.write_text("{a.out}/engine.s".bytes(), text)?
-    let about = quoted("{a.about.id}\n{a.about.version}\n{a.about.name}")
-    fs.write_text("{a.out}/app.s".bytes(), ".text\n.p2align 2\n.globl _alloy_app_main\n_alloy_app_main: {go} _eider_app_main\n.section __TEXT,__const\n.globl _alloy_about\n_alloy_about:\n.asciz {about}\n")?
+    let about = quoted("{a.about.id}\n{a.about.version}\n{a.about.name}\n{build}")
+    fs.write_text("{a.out}/app.s".bytes(), ".text\n.p2align 2\n.globl _alloy_app_main\n_alloy_app_main: {go} _eider_app_main\n.section __TEXT,__const\n.globl _alloy_about\n_alloy_about:\n.asciz {about}\n{more}")?
     Ok(true)
 }
 
-fn prepare_win(a: App, from: String, names: List[String]) -> Result[bool, String] uses io, fs, net {
-    let about = quoted("{a.about.id}\n{a.about.version}\n{a.about.name}")
+fn prepare_win(a: App, from: String, names: List[String], build: String, more: String) -> Result[bool, String] uses io, fs, net {
+    let about = quoted("{a.about.id}\n{a.about.version}\n{a.about.name}\n{build}")
     let icon = if a.about.icon.len() > 0 { "{a.dir}/{a.about.icon}" } else { String.from("") }
-    let made = win.prepare(a.out, from, names, about, win.About(a.about.name, a.about.version, a.about.publisher, icon))?
+    let made = win.prepare(a.out, from, names, about, win.About(a.about.name, a.about.version, a.about.publisher, icon), more)?
     let tool = variable("WINDRES")
     step(List[if tool.len() > 0 { tool.bytes() } else { "windres".bytes() }, "-O".bytes(), "coff".bytes(), "app.rc".bytes(), "app.res".bytes()], a.out, "{a.out}/link.log")
 }
@@ -201,7 +206,7 @@ fn link(a: App, to: String, mark: str) -> Result[bool, String] uses io, fs, net 
     if win.on() { return link_win(a, to, mark) }
     let mut argv = List[cc().bytes(), "-pie".bytes(), "-o".bytes(), to.bytes(), "-Wl,-u,eider_app_main,-u,eider_alloy__start".bytes(), "libapp.a".bytes(), "app.s".bytes(), "engine.so".bytes()]
     for flag in strings.fields(variable("CFLAGS")) { argv.push(flag.bytes()) }
-    argv.push("-Wl,--defsym=main=eider_alloy__start,--defsym=alloy_app_main=eider_app_main,-z,lazy,--export-dynamic-symbol=alloy_about".bytes())
+    argv.push("-Wl,--defsym=main=eider_alloy__start,--defsym=alloy_app_main=eider_app_main,-z,lazy,--export-dynamic-symbol=alloy_about,--export-dynamic-symbol=alloy_crash,--export-dynamic-symbol=alloy_on_signal".bytes())
     for m in List["webkitgtk", "gtk", "bus"] { argv.push("-Wl,--export-dynamic-symbol=eider_{m}__*".bytes()) }
     if mark.len() > 0 { argv.push("-Wl,--defsym={mark}=eider_app_main,--export-dynamic-symbol={mark}".bytes()) }
     argv.push("-lm".bytes())
@@ -259,11 +264,14 @@ pub fn build(a: App, what: What) -> Result[String, String] uses io, fs, net {
     if npm && (what == Release || what == Test) {
         let done = step(win.shell(a.about.build), a.dir, "{a.out}/page.log")?
         let again = compile(a, what)?
+        let ready = prepare(a)?
     }
     if what == Test {
         let linked = link(a, win.program("{a.out}/test"), "alloy_test")?
+        let lines = fault.gather(a, Some("{a.out}/test"))?
         return Ok(String.from(""))
     }
     let linked = link(a, a.program, if what == Dev { "alloy_dev" } else { "" })?
+    let lines = fault.gather(a, if what == Dev { None } else { Some(a.program) })?
     Ok(String.from(""))
 }

@@ -34,6 +34,7 @@ DRIVE
     press: (key, at) => after(() => app.press(key, at)),
     wait: (what) => after(() => app.see(what)),
     console: () => ({ console: heard() }),
+    calls: () => ({ calls: window[Symbol.for('alloy.calls')]?.list ?? [] }),
     call: async (command, argument) => ({ value: await window.alloy.invoke(command, argument === undefined ? undefined : JSON.parse(argument)) }),
     async eval() {
       const value = await (
@@ -43,11 +44,12 @@ CODE
     },
   }
   // For people. The first character says whether it went well.
-  const written = ({ ok, error, kind, title, url, text, controls, console, value }) => {
+  const written = ({ ok, error, kind, title, url, text, controls, console, calls, value }) => {
     if (!ok) return `-${error}${kind ? ` (${kind})` : ''}`
     const out = []
     if (url) out.push(`${title} (${url})`, '', text.trim(), '', ...controls.map((c) => `  ${c.kind} "${c.name}"${c.value === undefined || c.value === '' ? '' : ` = ${JSON.stringify(c.value)}`}${c.disabled ? ', disabled' : ''}`))
     if (console && (!url || console.length)) out.push(...(url ? ['', 'console:'] : []), ...(console.length ? console.map((l) => `  ${l.level}: ${l.text}`) : ['the console is empty']))
+    if (calls) out.push(...(calls.length ? calls.map(window[Symbol.for('alloy.calls')].line) : ['the page has called nothing']))
     if (value !== undefined) out.push(typeof value === 'string' ? value : JSON.stringify(value, null, 2))
     return `+${out.join('\n')}`
   }

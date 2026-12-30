@@ -100,7 +100,7 @@ pub type About = { name: String, version: String, publisher: String, icon: Strin
 
 /// Writes what is linked with the app into `out`: `from` is Alloy's own directory, `names` are the functions of the other engines, and
 /// `about` is what the program knows about itself, for the assembler.
-pub fn prepare(out: String, from: String, names: List[String], about: String, app: About) -> Result[bool, String] uses fs {
+pub fn prepare(out: String, from: String, names: List[String], about: String, app: About, more: String) -> Result[bool, String] uses fs {
     let mut all = names.copy()
     for n in others() { if !all.contains(String.from(n)) { all.push(String.from(n)) } }
     let wrote = fs.write_text("{out}/engine.s".bytes(), stand_in(all))?
@@ -109,6 +109,7 @@ pub fn prepare(out: String, from: String, names: List[String], about: String, ap
     for m in List["win32", "winui", "shell", "webview2"] {
         for f in declared(fs.read_text("{from}/{m}.ei".bytes())?, true) { text.append(".ascii \" -export:eider_{m}__{f}\"\n") }
     }
+    text.append(more)
     let wrote2 = fs.write_text("{out}/app.s".bytes(), text)?
     let mut rc = String.from("1 24 \"app.manifest\"\n")
     if app.icon.len() > 0 {

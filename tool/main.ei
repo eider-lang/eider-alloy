@@ -13,6 +13,7 @@ import alloy_tool.check
 import alloy_tool.crash
 import alloy_tool.dev
 import alloy_tool.doctor
+import alloy_tool.fault
 import alloy_tool.manifest
 import alloy_tool.new
 import alloy_tool.package
@@ -167,6 +168,7 @@ fn main() uses io, fs, net, clock {
         } else if what == String.from("crash") {
             let log = valued(flags, "--log=", String.from(""))
             if log.len() > 0 && !fs.exists(log.bytes()) { fail(json, "{log} is not there") }
+            if log.len() == 0 && fs.exists(a.program.bytes()) { fault.settle(a.program) }
             match crash.last(a, if log.len() > 0 { log } else { crash.log_of(a) }, flags.contains(String.from("--all")), json) {
                 Ok(all) => { io.outln(all.bytes()) }
                 Err(why) => { fail(json, why) }
@@ -241,6 +243,7 @@ fn packed(a: build.App, kind: String) -> Result[String, String] uses io, fs, net
     let on = if mac { "a Mac" } else if setup_ { "Windows" } else { "Linux" }
     if mac != (sys.OS == "macos") || setup_ != win.on() { return Err("alloy package {kind} needs {on}") }
     let built = build.build(a, build.Release)?
+    let kept = fault.keep(a)?
     if mac { bundle.pack(a, kind, name) } else if setup_ { setup.pack(a, name) } else { package.pack(a, kind, name) }
 }
 

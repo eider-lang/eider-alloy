@@ -1,9 +1,11 @@
 //! alloy.report: what went wrong in an app, in a file on its user's machine: `<state>/reports.log`. Nothing is sent anywhere, unless the
 //! app does it in `App.on_report`.
 
+import core.sys
 import std.bytes
 import std.strings
 import std.utf8
+import alloy.fault
 import alloy.host
 
 /// `kind` is one of:
@@ -11,7 +13,8 @@ import alloy.host
 /// - `handler`: one of the app's handlers has trapped. `place` is the command.
 /// - `page`: an error in the page that nothing caught. `place` is the window.
 /// - `engine`: the process that shows the page has crashed. `place` is the window.
-/// - `app`: the app ended last time without closing in order: it crashed, or was killed, or the machine went off.
+/// - `native`: native code has crashed the last time, a C library or the system's own. `text` says where, for `alloy crash`.
+/// - `app`: the app ended last time without closing in order, and nothing says why: it was killed, or the machine went off.
 pub type Report = { kind: str, place: String, text: String }
 
 /// What the file may have. The oldest reports go.
@@ -33,18 +36,34 @@ pub fn keep(state: String, version: String, r: Report) uses ffi {
     let kept = host.put_file(state, String.from("reports.log"), all)
 }
 
-/// Notes that the app runs. True when the last one has not closed in order.
-pub fn begin(state: String) -> bool uses ffi {
-    let before = strings.trim(utf8.lossy(host.file("{state}/running")))
-    let alive = before.len() > 0 && host.alive(before)
-    if alive { return false } // another one, which keeps its note
+/// How the last run has ended, when it was not in order; only once. None too while another process of the app runs.
+pub fn left(state: String) -> Option[Report] uses ffi {
+    let note = strings.lines(utf8.lossy(host.file("{state}/running"))) // the process, its version, and its build
+    if note.len() == 0 || note[0].len() == 0 || host.alive(note[0]) { return None }
+    let crash = fault.told(host.file("{state}/crash"), sys.OS)
+    host.remove("{state}/running")
+    host.remove("{state}/crash")
+    match crash {
+        Some(text) => Some(Report("native", String.from(""), if note.len() > 2 { "{text}version {note[1]}, build {note[2]}" } else { text }))
+        None => Some(Report("app", String.from(""), String.from("it did not close in order the last time")))
+    }
+}
+
+/// Notes that the app runs, and gives how the last run has ended.
+pub fn begin(state: String) -> Option[Report] uses ffi {
+    let before = left(state)
+    if host.file("{state}/running").len() > 0 { return None } // another one, which keeps its note
     let me = host.pid()
-    let kept = host.put_file(state, String.from("running"), "{me}\n".bytes())
-    before.len() > 0
+    let about = host.about()
+    let kept = host.put_file(state, String.from("running"), "{me}\n{about[1]}\n{about[3]}\n".bytes())
+    fault.watch("{state}/crash")
+    before
 }
 
 pub fn end(state: String) uses ffi {
     let me = host.pid()
-    if strings.trim(utf8.lossy(host.file("{state}/running"))) != "{me}" { return }
+    let note = strings.lines(utf8.lossy(host.file("{state}/running")))
+    if note.len() == 0 || note[0] != "{me}" { return }
     host.remove("{state}/running")
+    host.remove("{state}/crash")
 }

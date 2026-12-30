@@ -1,0 +1,208 @@
+//! alloy.fault: where native code has crashed: a C library, or a system's own code. Eider's code traps instead, and alloy/session.ei reports that.
+//!
+//! In a process that has crashed almost nothing may be used, also no memory of Eider's. So what the handler needs is made before: `alloy_crash`, 2048
+//! bytes that `alloy build` puts into the program (tool/fault.ei), and a file that is open. A few instructions there, `alloy_on_signal`, put into it what the
+//! processor was doing and who called, and then call `on_signal` below, which writes it down. The next start reads it.
+//!
+//! The first 512 bytes, eight for each number: 0 where the program was put, 8 the signal, or on Windows the exception, 16 the address that
+//! was used, 24 where the code was, 32 up to 57 callers, 496 on Windows how large the program is. In memory the file follows, at 512.
+
+import core.sys
+import std.bytes
+import std.sort
+import std.strings
+import std.utf8
+import alloy.clib
+import alloy.win32
+import alloy.winscope
+
+extern "c" fn backtrace(into: u64, most: i32) -> i32
+extern "c" fn backtrace_symbols_fd(from: u64, count: i32, to: i32)
+extern "c" fn creat(path: u64, mode: i32) -> i32
+extern "c" fn getauxval(what: u64) -> u64
+extern "c" fn pwrite(to: i32, from: u64, size: usize, at: i64) -> i64
+extern "c" fn raise(number: i32) -> i32
+extern "c" fn sigaction(number: i32, new: u64, old: u64) -> i32
+extern "c" fn signal(number: i32, call: u64) -> u64
+extern "c" fn _dyld_get_image_vmaddr_slide(image: u32) -> u64
+extern "c" fn AddVectoredExceptionHandler(first: u32, call: u64) -> u64
+extern "c" fn _llseek(file: i32, to: i32, from: i32) -> i32
+extern "c" fn _lwrite(file: i32, from: u64, size: u32) -> u32
+
+const HEAD: usize = 512
+
+/// The process is about to end with this signal. Only what POSIX allows in a handler: no memory, no lock.
+export fn on_signal(number: i32, room: u64, count: i32, file: i32) uses ffi {
+    comptime if sys.OS != "windows" {
+        if file > 2 {
+            let wrote = unsafe { pwrite(file, room, HEAD, 0) }
+            unsafe { backtrace_symbols_fd(room + 24, count + 1, file) } // the place itself, and then the callers
+        }
+        // And now what would have happened without this.
+        let usual = unsafe { signal(number, 0) }
+        let again = unsafe { raise(number) }
+    }
+}
+
+/// Windows: an exception that may be the end. Somebody may still handle it: then the app closes in order, and nobody reads this.
+export fn on_fault(room: u64, file: i32) uses ffi {
+    comptime if sys.OS == "windows" {
+        if file > 0 {
+            let start = unsafe { _llseek(file, 0, 0) }
+            let wrote = unsafe { _lwrite(file, room, 512) }
+            let name = unsafe { _lwrite(file, room + 1024, 300) }
+        }
+    }
+}
+
+fn put(at: u64, number: u64) uses ffi { let same = unsafe { memcpy(at, clib.raw(number)) } }
+
+/// At the very start of the program: Eider's own handler, for a stack that is full, hands on what it does not know to the one before it.
+pub fn install() uses ffi {
+    let room = clib.address("alloy_crash")
+    let call = clib.address("alloy_on_signal")
+    if room == 0 || call == 0 { return }
+    comptime if sys.OS == "windows" {
+        let set = unsafe { AddVectoredExceptionHandler(0, call) }
+    } else {
+        let loaded = unsafe { backtrace(room + 32, 4) } // the first call loads a library
+        put(room + 32, 0)
+        // struct sigaction: with where it happened, on the stack for signals.
+        let new = unsafe { g_malloc0(256) }
+        put(new, call)
+        comptime if sys.OS == "macos" { put(new + 8, 65 * 4294967296) } else { put(new + 136, 134217732) }
+        for number in signals() { let set = unsafe { sigaction(number, new, 0) } }
+        unsafe { g_free(new) }
+    }
+}
+
+/// ILL, TRAP, ABRT, FPE, BUS and SEGV.
+fn signals() -> List[i32] { if sys.OS == "macos" { List[4, 5, 6, 8, 10, 11] } else { List[4, 5, 6, 8, 7, 11] } }
+
+/// Opens the file for a crash of this process.
+pub fn watch(path: String) uses ffi {
+    let room = clib.address("alloy_crash")
+    if room == 0 { return }
+    let mut nothing: List[u8] = List.new()
+    for i in 0..HEAD { nothing.push(0) }
+    comptime if sys.OS == "windows" {
+        let at = win32.path(path)
+        let file = unsafe { CreateFileW(at, 1073741824, 7, 0, 2, 0, 0) }
+        win32.free(at)
+        if file == 18446744073709551615 { return }
+        let base = unsafe { GetModuleHandleW(0) }
+        put(room, base)
+        put(room + 496, win32.get_int(base + win32.get_int(base + 60) as u64 + 80) as u64)
+        put(room + 512, file)
+    } else {
+        let at = unsafe { g_strndup(path.bytes()) }
+        let file = unsafe { creat(at, 384) }
+        unsafe { g_free(at) }
+        if file < 3 { return }
+        let wrote = unsafe { write(file, nothing) } // the callers' names follow it
+        // Linux: the program's headers, which are 64 bytes into it.
+        let base = comptime if sys.OS == "macos" { unsafe { _dyld_get_image_vmaddr_slide(0) } } else { unsafe { getauxval(3) } }
+        put(room, if sys.OS == "macos" { base } else { base - 64 })
+        put(room + 512, file as u64)
+    }
+}
+
+fn number(b: List[u8], at: usize) -> u64 {
+    let mut n: u64 = 0
+    for k in 0..(8 as usize) { n = n * 256 + b[at + 7 - k] as u64 }
+    n
+}
+
+pub fn hex(n: u64) -> String {
+    let digits = "0123456789abcdef".bytes()
+    let mut out: List[u8] = List.new()
+    let mut left = n
+    while left > 0 || out.len() == 0 {
+        out.push(digits[(left % 16) as usize])
+        left = left / 16
+    }
+    "0x{utf8.lossy(sort.reverse(out))}"
+}
+
+fn from_hex(text: String) -> u64 {
+    let mut n: u64 = 0
+    for c in strings.trim_prefix(text, "0x").bytes() {
+        let d = if c >= 97 && c <= 102 { c - 87 } else if c >= 48 && c <= 57 { c - 48 } else { return n }
+        if n >= 1152921504606846976 { return 0 }
+        n = n * 16 + d as u64
+    }
+    n
+}
+
+type Frame = { from: String, name: String, at: u64 }
+
+/// A line of `backtrace_symbols_fd`: `/lib64/libc.so.6(atoi+0x14) [0x7f86]`, or on macOS `3   Notes   0x00000001 atoi + 20`.
+fn frame(line: String, mac: bool) -> Option[Frame] {
+    let b = line.bytes()
+    if mac {
+        let i = bytes.find(b, " 0x".bytes(), 0)?
+        if i < 4 { return None }
+        let (at, name) = strings.split_once(utf8.lossy(bytes.slice(b, i + 1, b.len())), " ")?
+        return Some(Frame(strings.trim(utf8.lossy(bytes.slice(b, 4, i))), strings.replace(name, " + ", "+"), from_hex(at)))
+    }
+    let i = bytes.rfind_byte(b, 91)?
+    let at = from_hex(utf8.lossy(bytes.slice(b, i + 1, b.len())))
+    match bytes.rfind_byte(b, 40) {
+        Some(k) => Some(Frame(utf8.lossy(bytes.slice(b, 0, k)), strings.split(utf8.lossy(bytes.slice(b, k + 1, i)), ")")[0], at))
+        None => Some(Frame(strings.trim(utf8.lossy(bytes.slice(b, 0, i))), String.from(""), at))
+    }
+}
+
+fn last(path: String) -> String {
+    let parts = strings.split(strings.replace(path, "\\", "/"), "/")
+    parts[parts.len() - 1]
+}
+
+fn signal_name(n: u64) -> String {
+    for (number, name) in List[(4 as u64, "SIGILL"), (5, "SIGTRAP"), (6, "SIGABRT"), (7, "SIGBUS"), (8, "SIGFPE"), (10, "SIGBUS"), (11, "SIGSEGV")] { if n == number { return String.from(name) } }
+    hex(n)
+}
+
+/// What the file says, None when there was no crash: a line `SIGSEGV at 0x8`, and then who called whom, the last first. `app+0x57ae` is a place in the
+/// program, for `alloy crash`; `atoi+0x14 in libc.so.6` is one in a library.
+pub fn told(b: List[u8], os: str) -> Option[String] {
+    if b.len() < HEAD || number(b, 8) == 0 { return None }
+    let (base, what, used, at) = (number(b, 0), number(b, 8), number(b, 16), number(b, 24))
+    let kind = if os == "windows" { hex(what) } else { signal_name(what) }
+    let mut out = "{kind} at {hex(used)}\n"
+    let mut all: List[Frame] = List.new()
+    let mut own = String.from("app")
+    if os == "windows" {
+        let end = base + number(b, 496)
+        let name = last(utf8.lossy(bytes.split(bytes.slice(b, HEAD, b.len()), 0)[0]))
+        for i in 0..(57 as usize) {
+            let a = number(b, 32 + i * 8)
+            if a == 0 { break }
+            all.push(Frame(if a >= base && a < end { own } else if a == at { name } else { String.from("") }, String.from(""), a))
+        }
+    } else {
+        for l in strings.lines(utf8.lossy(bytes.slice(b, HEAD, b.len()))) { if let Some(f) = frame(l, os == "macos") { all.push(f) } }
+        if all.len() > 1 { own = all[1].from } // the handler's
+    }
+    // The callers begin with the handler and what called it, and may have the place itself once more.
+    let first = if os == "windows" { 0 as usize } else { 1 }
+    let mut from = all.len()
+    for i in first..all.len() { if all[i].at == at && from == all.len() { from = i } }
+    if from == all.len() {
+        for i in first..all.len() { if strings.starts_with(all[i].name, "_sigtramp") { from = i + 1 } }
+        if from == all.len() && all.len() > first + 2 { from = first + 2 }
+        if first == 1 && all.len() > 0 { all.insert(from, all[0]) } else { out.append("{hex(at)}\n") }
+    }
+    let mut before = String.from("")
+    for i in from..all.len() {
+        let f = all[i]
+        let mut line = String.from("")
+        if f.from == own && f.at >= base { line = "app+{hex(f.at - base)}\n" } else if f.from.len() > 0 && f.from != String.from("???") {
+            let name = if f.name.len() > 0 && !strings.starts_with(f.name, "+") { "{f.name} in " } else { String.from("") }
+            line = "{name}{last(f.from)}\n"
+        }
+        if line != before { out.append(line) }
+        before = line
+    }
+    Some(out)
+}

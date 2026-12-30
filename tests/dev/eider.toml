@@ -6,3 +6,6 @@ eider = "0.11"
 [deps.alloy]
 path = "ALLOY"
 uses = ["ffi", "threads"]
+
+[ffi]
+symbols = ["atoi"]

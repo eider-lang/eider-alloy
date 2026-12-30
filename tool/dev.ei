@@ -13,6 +13,7 @@ import std.time
 import std.utf8
 import alloy_tool.build
 import alloy_tool.crash
+import alloy_tool.fault
 import alloy_tool.run
 import alloy_tool.win
 
@@ -132,7 +133,9 @@ fn follow(a: build.App, home: String) -> Result[i32, String] uses io, fs, net, c
         }
     }
     let mut screens: List[child.Child] = List.new()
-    let console = fs.write_text("{a.out}/error.txt.js".bytes(), fs.read_text("{home}/js/console.js".bytes()).unwrap_or(String.from("")))
+    let console = fs.read_text("{home}/js/console.js".bytes()).unwrap_or(String.from(""))
+    let panel = fs.read_text("{home}/js/panel.js".bytes()).unwrap_or(String.from(""))
+    let wrote = fs.write_text("{a.out}/error.txt.js".bytes(), "{console}\n;{panel}")
     let out = match display(a, inout screens) {
         Ok(on) => watch(a, url, !served, on)
         Err(why) => Err(why)
@@ -148,6 +151,7 @@ fn watch(a: build.App, url: String, page: bool, display: String) -> Result[i32, 
     let log = crash.log_of(a)
     let mut told = fs.read(log.bytes()).unwrap_or(List.new()).len()
     let mut app = start(a, url, display)?
+    if display.len() == 0 { say(String.from("Ctrl+Shift+L in the window shows what the page calls")) }
     while true {
         time.sleep_ms(200)
         let size = fs.read(log.bytes()).unwrap_or(List.new()).len()
@@ -155,7 +159,13 @@ fn watch(a: build.App, url: String, page: bool, display: String) -> Result[i32, 
             io.errln(crash.since(a, log, told).bytes())
             told = size
         }
-        if let Some(e) = child.try_wait(app.pid)? { return Ok(if e.signal != 0 { 128 + e.signal } else { e.code }) }
+        if let Some(e) = child.try_wait(app.pid)? {
+            if e.signal != 0 || e.code != 0 {
+                fault.settle(a.program)
+                io.errln(crash.since(a, log, told).bytes())
+            }
+            return Ok(if e.signal != 0 { 128 + e.signal } else { e.code })
+        }
         if signal.pending()?.len() > 0 {
             stop(a, app)
             return Ok(130)

@@ -37,6 +37,9 @@ without a package.json is part of the program, so it works the same way.
 
 Code that does not build leaves the old app running, with the error over its page. Right-click for WebKit's inspector. `ALLOY_CONSOLE=1` prints the page's console.
 
+**Ctrl+Shift+L** in the app's window opens a panel with every call of the page: the command, its argument and answer, how long the handler ran, and its error. Those that still run count on, and
+those that took 100 ms or more stand out. It is only there under `alloy dev`; `alloy page calls` prints the same.
+
 `ALLOY_TRACE=1` prints every call when it has ended, in any build: its window, how long it waited for a thread, how long the handler ran, and the sizes. It also says
 when the window's own thread was busy for more than 50 ms with Alloy's work; what GTK and WebKit do by themselves is not counted.
 
@@ -66,6 +69,7 @@ Hello, Ada.
 | `click <at>`, `type <at> <text>`, `press <key> [at]`, `wait <text>` | as in [tests](#tests). They print the page as it is afterwards, and what the console said meanwhile |
 | `picture <file.png>` | what can be seen of the page |
 | `console` | the last 500 lines |
+| `calls` | the last 500 calls to the app: argument, time, sizes and error, and those that still run. With `--json` the answers too |
 | `call <command> [json]` | calls a command of the app |
 | `eval <javascript>` | the value of an expression; it may use `await` |
 
@@ -121,8 +125,24 @@ How to fix it
 ```
 
 `alloy dev` prints this when it happens. `--all` has all that the app's [reports](shipping.md#reports) keep, and `--log=reports.log` reads the file that a user has sent you.
-Alloy gives advice for the causes that it knows, those that Eider and the page's engine name; otherwise it says that it does not know the cause, and where to look. For a crash in
-native code that is still all: no function and no line.
+Alloy gives advice for the causes that it knows, those that Eider and the page's engine name; otherwise it says that it does not know the cause, and where to look.
+
+A crash in native code, a C library or the system's own, has the function and the line in your source from which it was called:
+
+```text
+notes 1.2.0: native code used an address that is 0, or next to it: it was given nothing where it needs something.
+
+  main.ei:14
+    13  fn number_at(at: u64) -> i32 uses ffi {
+  > 14      let n = unsafe { atoi(at) }
+    15      n + 1
+
+It came from `number_at`, which called atoi in libc.so.6, at 2026-12-30T00:11:15Z.
+```
+
+- `alloy package` and `alloy release` keep the lines of each build in `target/symbols/`, because the program that users get has none. **Keep that directory** as long as people use the version: without it a report has no lines.
+- Under `alloy dev` the line is found by the function's name. If the function calls the same C function more than once, you get where the function begins.
+- Which of your functions called that one is not known yet, and a stack that is full, from a function that calls itself without end, is reported only as `app`. The lines need `addr2line` on Linux (the package binutils), `dsymutil` and `atos` on macOS and `llvm-addr2line` on Windows, which come with the compilers.
 
 ## alloy.toml
 

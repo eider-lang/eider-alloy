@@ -33,6 +33,7 @@ alloy page type Name Ada
 alloy page click Greet             # then prints what the page has become, and what the console said
 alloy page picture /tmp/app.png    # what it looks like
 alloy page console
+alloy page calls                   # what the page called: arguments, times, errors, and what still runs
 alloy page call greet '"Ada"'      # a command of the core, with its argument as JSON
 alloy page eval 'document.title'
 ```
