@@ -6,7 +6,7 @@
 #   sh install.sh 0.10.3       that version, not the newest
 #   sh install.sh --here       from this checkout, as it is
 #
-# Needs Eider 0.11 and clang; afterwards `alloy doctor` says what else is missing. To remove it, delete those two.
+# Needs Eider 0.12 and clang; afterwards `alloy doctor` says what else is missing. To remove it, delete those two.
 set -eu
 die() { echo "install.sh: $*" >&2; exit 1; }
 repo=https://github.com/eider-lang/eider-alloy
@@ -26,9 +26,8 @@ else
   case $v in [0-9]*.[0-9]*.[0-9]*) ;; *) die "cannot tell the version: $v" ;; esac
   curl -fsSL "$repo/archive/refs/tags/v$v.tar.gz" | tar -xzf - -C "$work" --strip-components 1 || die "there is no version $v"
 fi
-# Windows: git writes a link as a text, and tar may do so too.
 windows=; ! command -v cygpath > /dev/null || windows=1
-[ -z "$windows" ] || { rm -f "$work/tool/patch.ei"; cp "$work/patch.ei" "$work/tool/patch.ei"; }
+rm -f "$work/tool/patch.ei"; cp "$work/patch.ei" "$work/tool/patch.ei" # the command uses it too; before 0.12.0 it was a link
 mkdir -p "$work/bin"
 (cd "$work" && eider eiderc build tool/main.ei -o bin/alloy) > "$work/log" 2>&1 || { cat "$work/log" >&2; die "the command does not build"; }
 rm "$work/log"

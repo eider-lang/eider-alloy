@@ -3,5 +3,7 @@ target/
 eider.lock
 examples/*/eider.lock
 node_modules/
+# a copy of patch.ei, by scripts/alloy.sh and install.sh
+/tool/patch.ei
 tests/web/.dev/
 .angular/

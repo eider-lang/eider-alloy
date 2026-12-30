@@ -2,6 +2,7 @@
 
 import core.sys
 import std.env
+import std.error
 import std.fs
 import std.io
 import std.strings
@@ -125,7 +126,7 @@ fn main() uses io, fs, net, clock {
         if args.len() < 2 { fail(json, String.from("alloy key <file>")) }
         match release.make_key(args[1]) {
             Ok(public) => { if json { io.outln("{{\"ok\":true,\"public\":{text(public)}}}".bytes()) } else { io.outln("{public}".bytes()) } }
-            Err(why) => { fail(json, why) }
+            Err(why) => { fail(json, "{why}") }
         }
     } else if what == String.from("new") {
         if args.len() < 3 { fail(json, String.from("alloy new <framework> <directory>")) }
@@ -134,14 +135,14 @@ fn main() uses io, fs, net, clock {
             Ok(app) => {
                 if json { io.outln("{{\"ok\":true,\"app\":{text(app)}}}".bytes()) } else { io.outln("made {app}\n\n  cd {args[2]}\n  alloy dev".bytes()) }
             }
-            Err(why) => { fail(json, why) }
+            Err(why) => { fail(json, "{why}") }
         }
     } else {
         if !List[String.from("types"), String.from("build"), String.from("run"), String.from("dev"), String.from("caps"), String.from("package"), String.from("release"), String.from("test"), String.from("page"), String.from("crash")].contains(what) { fail(json, "no such command: {what}. `alloy --help` has them all") }
         let a = match build.find(dir) {
             Ok(a) => a
             Err(why) => {
-                fail(json, why)
+                fail(json, "{why}")
                 return
             }
         }
@@ -152,7 +153,7 @@ fn main() uses io, fs, net, clock {
                     if json { io.outln(all.bytes()) }
                     if !good { env.exit(1) }
                 }
-                Err(why) => { fail(json, why) }
+                Err(why) => { fail(json, "{why}") }
             }
         } else if page_ {
             args.remove(0)
@@ -163,7 +164,7 @@ fn main() uses io, fs, net, clock {
                     if good || json { io.outln(all.bytes()) } else { io.errln("alloy: {all}".bytes()) }
                     if !good { env.exit(1) }
                 }
-                Err(why) => { fail(json, why) }
+                Err(why) => { fail(json, "{why}") }
             }
         } else if what == String.from("crash") {
             let log = valued(flags, "--log=", String.from(""))
@@ -171,7 +172,7 @@ fn main() uses io, fs, net, clock {
             if log.len() == 0 && fs.exists(a.program.bytes()) { fault.settle(a.program) }
             match crash.last(a, if log.len() > 0 { log } else { crash.log_of(a) }, flags.contains(String.from("--all")), json) {
                 Ok(all) => { io.outln(all.bytes()) }
-                Err(why) => { fail(json, why) }
+                Err(why) => { fail(json, "{why}") }
             }
         } else if what == String.from("release") {
             if kind.len() == 0 { fail(json, String.from("alloy release <site> [directory]")) }
@@ -179,19 +180,19 @@ fn main() uses io, fs, net, clock {
             let or = |a: String, b: str| -> String { if a.len() > 0 { a } else { String.from(b) } }
             match release.publish(a, kind, build.variable("ALLOY_KEY"), or(build.variable("ALLOY_CHANNEL"), "stable"), or(build.variable("ALLOY_SHARE"), "100")) {
                 Ok(done) => { if json { io.outln("{{\"ok\":true}}".bytes()) } else { io.errln(done.bytes()) } }
-                Err(why) => { fail(json, why) }
+                Err(why) => { fail(json, "{why}") }
             }
         } else if what == String.from("package") {
             if !List[String.from("deb"), String.from("rpm"), String.from("app"), String.from("dmg"), String.from("exe")].contains(kind) { fail(json, String.from("alloy package deb, rpm, app, dmg or exe")) }
             if fs.exists("{a.dir}/alloy.caps".bytes()) { stop_if_grown(a, json) }
             match packed(a, kind) {
                 Ok(file) => { if json { io.outln("{{\"ok\":true,\"package\":{text(file)}}}".bytes()) } else { io.errln("built {file}".bytes()) } }
-                Err(why) => { fail(json, why) }
+                Err(why) => { fail(json, "{why}") }
             }
         } else if what == String.from("types") {
             match build.build(a, build.Types) {
                 Ok(t) => { io.out(t.bytes()) }
-                Err(why) => { fail(json, why) }
+                Err(why) => { fail(json, "{why}") }
             }
         } else if what == String.from("build") || what == String.from("run") {
             let dev = flags.contains(String.from("--dev"))
@@ -201,12 +202,12 @@ fn main() uses io, fs, net, clock {
                     if json { io.outln("{{\"ok\":true,\"program\":{text(a.program)}}}".bytes()) } else { io.errln("built {a.program}".bytes()) }
                     if what == String.from("run") { env.exit(run.loud(List[a.program.bytes()], a.dir).unwrap_or(1)) }
                 }
-                Err(why) => { fail(json, why) }
+                Err(why) => { fail(json, "{why}") }
             }
         } else if what == String.from("dev") {
             match dev.run_it(a, home) {
                 Ok(code) => { env.exit(code) }
-                Err(why) => { fail(json, why) }
+                Err(why) => { fail(json, "{why}") }
             }
         } else if what == String.from("caps") {
             caps_(a, json, flags.contains(String.from("--check")), flags.contains(String.from("--accept")))
@@ -235,13 +236,13 @@ fn doctor_(json: bool) uses io, fs, net {
 }
 
 /// Builds the app and packs it; the file that came of it.
-fn packed(a: build.App, kind: String) -> Result[String, String] uses io, fs, net {
-    if a.about.id.len() == 0 { return Err(String.from("a package needs the app's id in alloy.toml: id = \"org.example.notes\"")) }
+fn packed(a: build.App, kind: String) -> Result[String, error.Failure] uses io, fs, net {
+    if a.about.id.len() == 0 { return error.fail("a package needs the app's id in alloy.toml: id = \"org.example.notes\"") }
     let name = package.package_name(a.name)?
     let mac = kind == String.from("app") || kind == String.from("dmg")
     let setup_ = kind == String.from("exe")
     let on = if mac { "a Mac" } else if setup_ { "Windows" } else { "Linux" }
-    if mac != (sys.OS == "macos") || setup_ != win.on() { return Err("alloy package {kind} needs {on}") }
+    if mac != (sys.OS == "macos") || setup_ != win.on() { return error.fail("alloy package {kind} needs {on}") }
     let built = build.build(a, build.Release)?
     let kept = fault.keep(a)?
     if mac { bundle.pack(a, kind, name) } else if setup_ { setup.pack(a, name) } else { package.pack(a, kind, name) }
@@ -257,7 +258,7 @@ fn stop_if_grown(a: build.App, json: bool) uses io, fs, net {
             let list = strings.join(more, "\n  ")
             fail(json, "these can reach more than {file} says. If that is right: alloy caps --accept\n  {list}")
         }
-        Err(why) => { fail(json, why) }
+        Err(why) => { fail(json, "{why}") }
     }
 }
 
@@ -288,6 +289,6 @@ fn caps_(a: build.App, json: bool, check: bool, accept: bool) uses io, fs, net {
             }
             if json { io.outln("{{\"ok\":true,\"uses\":[{out}]}}".bytes()) } else { io.out(out.bytes()) }
         }
-        Err(why) => { fail(json, why) }
+        Err(why) => { fail(json, "{why}") }
     }
 }

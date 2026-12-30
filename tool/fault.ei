@@ -3,6 +3,7 @@
 
 import core.sys
 import std.bytes
+import std.error
 import std.fs
 import std.proc
 import std.strings
@@ -41,13 +42,13 @@ fn kept(a: build.App) -> String { "{a.dir}/target/symbols" }
 fn gathered(a: build.App) -> String { "{a.out}/lines" }
 
 /// macOS: the lines are in the compiler's own files, where `atos` of macOS 26 does not look, so this gathers them. A build for development has none.
-pub fn gather(a: build.App, from: Option[String]) -> Result[bool, String] uses io, fs, net {
+pub fn gather(a: build.App, from: Option[String]) -> Result[bool, error.Failure] uses io, fs, net {
     if sys.OS != "macos" { return Ok(false) }
     let old = fs.remove_all(gathered(a).bytes())
     match from {
         Some(program) => {
             let o = proc.output(List["dsymutil".bytes(), "--flat".bytes(), "-o".bytes(), gathered(a).bytes(), program.bytes()])?
-            if o.code != 0 { return Err(utf8.lossy(o.err)) }
+            if o.code != 0 { return error.fail(utf8.lossy(o.err)) }
             Ok(true)
         }
         None => Ok(false)
@@ -55,7 +56,7 @@ pub fn gather(a: build.App, from: Option[String]) -> Result[bool, String] uses i
 }
 
 /// Keeps what turns the addresses of a crash into lines, before the program is packed without it.
-pub fn keep(a: build.App) -> Result[bool, String] uses io, fs, net {
+pub fn keep(a: build.App) -> Result[bool, error.Failure] uses io, fs, net {
     let which = fs.read_text("{a.out}/build.txt".bytes()).unwrap_or(String.from(""))
     if which.len() == 0 { return Ok(false) }
     let made = fs.mkdir_all(kept(a).bytes())?
@@ -113,16 +114,16 @@ fn of_atos(l: String) -> Option[Place] {
 }
 
 /// The places of some addresses, for each the inmost first; None for all when the build or the system's tool for it is not here, with the reason.
-pub fn places(a: build.App, which: String, at: List[u64]) -> Result[List[List[Place]], String] uses io, fs, net {
+pub fn places(a: build.App, which: String, at: List[u64]) -> Result[List[List[Place]], error.Failure] uses io, fs, net {
     let file = match program(a, which) {
         Some(p) => p
-        None => { return Err(String.from("The lines are not known here: this build is neither in target/ nor in target/symbols/. Look on the machine that packaged it.")) }
+        None => { return error.fail("The lines are not known here: this build is neither in target/ nor in target/symbols/. Look on the machine that packaged it.") }
     }
     let mac = sys.OS == "macos"
     let mut argv: List[List[u8]] = List.new()
     if mac { argv = List["atos".bytes(), "-i".bytes(), "-fullPath".bytes(), "-o".bytes(), file.bytes()] } else {
         let tool = if win.on() { "llvm-addr2line" } else if run.has("addr2line") { "addr2line" } else if run.has("llvm-addr2line") { "llvm-addr2line" } else { "eu-addr2line" }
-        if !run.has(tool) { return Err(String.from("The lines are not known: this needs addr2line, which is in the package binutils.")) }
+        if !run.has(tool) { return error.fail("The lines are not known: this needs addr2line, which is in the package binutils.") }
         argv = List[tool.bytes(), "-a".bytes(), "-f".bytes(), "-i".bytes(), "-e".bytes(), file.bytes()]
         if win.on() { argv.push("--relative-address".bytes()) }
     }

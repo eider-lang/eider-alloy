@@ -3,6 +3,7 @@
 
 import core.sys
 import std.bytes
+import std.error
 import std.fs
 import std.io
 import std.strings
@@ -119,10 +120,10 @@ pub fn nsis() -> Option[String] uses io, fs {
 }
 
 /// The user's command as a batch file, which has the quotes of any command right, and puts them around the file. Nothing without ALLOY_SIGN.
-fn signer(out: String) -> Result[String, String] uses io, fs {
+fn signer(out: String) -> Result[String, error.Failure] uses io, fs {
     let command = build.variable("ALLOY_SIGN")
     if command.len() == 0 { return Ok(command) }
-    if !strings.contains(command, "%1") { return Err(String.from("ALLOY_SIGN is the command that signs a file on Windows, with %1 for the file: signtool sign /a /fd SHA256 /tr <address> /td SHA256 %1")) }
+    if !strings.contains(command, "%1") { return error.fail("ALLOY_SIGN is the command that signs a file on Windows, with %1 for the file: signtool sign /a /fd SHA256 /tr <address> /td SHA256 %1") }
     let to = "{out}/sign.cmd"
     let line = strings.replace(strings.replace(strings.replace(command, "\"%1\"", "%1"), "%", "%%"), "%%1", "\"%~1\"")
     let wrote = fs.write_text(to.bytes(), "@echo off\r\n{line}\r\n")?
@@ -130,14 +131,14 @@ fn signer(out: String) -> Result[String, String] uses io, fs {
 }
 
 /// Signs a program with ALLOY_SIGN, if there is one. `out` is a directory for files on the way.
-pub fn sign(file: String, out: String) -> Result[bool, String] uses io, fs, net {
+pub fn sign(file: String, out: String) -> Result[bool, error.Failure] uses io, fs, net {
     let with = signer(out)?
     if with.len() == 0 { return Ok(false) }
     package.step(List["cmd".bytes(), "/d".bytes(), "/c".bytes(), "call".bytes(), with.bytes(), backward(file).bytes()])
 }
 
 /// The program as it is given away: without its symbols, and signed.
-pub fn finished(a: build.App) -> Result[String, String] uses io, fs, net {
+pub fn finished(a: build.App) -> Result[String, error.Failure] uses io, fs, net {
     let dir = "{a.out}/setup"
     let gone = fs.remove_all(dir.bytes())
     let made = fs.mkdir_all(dir.bytes())?
@@ -150,12 +151,12 @@ pub fn finished(a: build.App) -> Result[String, String] uses io, fs, net {
 }
 
 /// Packs the program that has been built; the installer that came of it.
-pub fn pack(a: build.App, name: String) -> Result[String, String] uses io, fs, net {
+pub fn pack(a: build.App, name: String) -> Result[String, error.Failure] uses io, fs, net {
     let make = match nsis() {
         Some(m) => m
-        None => { return Err(String.from("an installer needs NSIS: winget install NSIS.NSIS")) }
+        None => { return error.fail("an installer needs NSIS: winget install NSIS.NSIS") }
     }
-    if title(a.about.name).len() == 0 { return Err(String.from("an installer needs the app's name in alloy.toml: name = \"Notes\"")) }
+    if title(a.about.name).len() == 0 { return error.fail("an installer needs the app's name in alloy.toml: name = \"Notes\"") }
     for f in strings.fields(a.about.files) {
         if ends_of(f).len() == 0 { io.errln("note: {f} is left out: Windows knows files by how their names end, and Alloy has none for it".bytes()) }
     }

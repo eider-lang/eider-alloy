@@ -1,6 +1,7 @@
 //! `alloy caps`: which package of an app can reach files, the network, C and the like, as Eider's compiler knows it. With
 //! `--check` in a release build, a package that has come to reach more stops the release until a person has said yes.
 
+import std.error
 import std.fs
 import std.proc
 import std.strings
@@ -21,12 +22,12 @@ fn field(line: String, name: str) -> String {
     }
 }
 
-pub fn all_of(a: build.App) -> Result[List[Use], String] uses io, fs, net {
+pub fn all_of(a: build.App) -> Result[List[Use], error.Failure] uses io, fs, net {
     let main = "{a.dir}/main.ei"
     let fetched = proc.output(List["eider".bytes(), "eider-pkg".bytes(), "-C".bytes(), a.dir.bytes(), "fetch".bytes()])?
-    if fetched.code != 0 { return Err(utf8.lossy(fetched.err)) }
+    if fetched.code != 0 { return error.fail(utf8.lossy(fetched.err)) }
     let o = proc.output(List["eider".bytes(), "eiderc".bytes(), "caps".bytes(), main.bytes()])?
-    if o.code != 0 { return Err(utf8.lossy(o.err)) }
+    if o.code != 0 { return error.fail(utf8.lossy(o.err)) }
     let mut out: List[Use] = List.new()
     for line in strings.lines(utf8.lossy(o.out)) {
         if !strings.starts_with(line, "{{") { continue }

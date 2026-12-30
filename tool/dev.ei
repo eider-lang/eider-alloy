@@ -3,6 +3,7 @@
 
 import core.sys
 import std.child
+import std.error
 import std.fd
 import std.fs
 import std.io
@@ -46,9 +47,9 @@ fn sources(a: build.App, page: bool) -> String uses fs {
 }
 
 /// Where there is no display, one that nobody sees: `alloy page` can look at it. Its number, or "" when there is a display.
-fn display(a: build.App, inout made: List[child.Child]) -> Result[String, String] uses io, fs, net, clock {
+fn display(a: build.App, inout made: List[child.Child]) -> Result[String, error.Failure] uses io, fs, net, clock {
     if sys.OS != "linux" || build.variable("DISPLAY").len() > 0 || build.variable("WAYLAND_DISPLAY").len() > 0 { return Ok(String.from("")) }
-    if !run.has("Xvfb") { return Err(String.from("there is no display here, and no Xvfb, which makes one")) }
+    if !run.has("Xvfb") { return error.fail("there is no display here, and no Xvfb, which makes one") }
     let said = "{a.out}/display"
     let number = 20100 + time.mono_ms() % 20000 // not one that `alloy test` takes, nor another of these
     let mut words = run.words(List["Xvfb", "-displayfd", "1", "-screen", "0", "1280x800x24"])
@@ -63,14 +64,14 @@ fn display(a: build.App, inout made: List[child.Child]) -> Result[String, String
         }
         time.sleep_ms(100)
     }
-    Err(String.from("Xvfb did not start"))
+    error.fail("Xvfb did not start")
 }
 
-fn start(a: build.App, url: String, display: String) -> Result[child.Child, String] uses io, fs, net {
+fn start(a: build.App, url: String, display: String) -> Result[child.Child, error.Failure] uses io, fs, net {
     let gone = fs.remove_all("{a.out}/error.txt.stop".bytes())
     let mut o = child.options().with_cwd(a.dir.bytes()).with_env("ALLOY_DEV_URL".bytes(), url.bytes()).with_env("ALLOY_DEV_ERROR".bytes(), "{a.out}/error.txt".bytes())
     if display.len() > 0 { o = o.with_env("DISPLAY".bytes(), display.bytes()) }
-    child.start_with(List[a.program.bytes()], o)
+    Ok(child.start_with(List[a.program.bytes()], o)?)
 }
 
 /// Ends the app. Windows has no signal for it, and on macOS one ends it on the spot, so there the app looks for a file (alloy/shell.ei, and `listen` in
@@ -102,7 +103,7 @@ pub fn runs(a: build.App) -> bool uses io, fs, net {
     child.kill(strings.parse_i64(pid).unwrap_or(2147483647) as i32, 0).is_ok()
 }
 
-pub fn run_it(a: build.App, home: String) -> Result[i32, String] uses io, fs, net, clock {
+pub fn run_it(a: build.App, home: String) -> Result[i32, error.Failure] uses io, fs, net, clock {
     let old = fs.remove_all("{a.out}/error.txt.ask".bytes())
     let wrote = fs.write_text("{a.out}/error.txt.pid".bytes(), "{child.id()}")
     let out = follow(a, home)
@@ -110,14 +111,14 @@ pub fn run_it(a: build.App, home: String) -> Result[i32, String] uses io, fs, ne
     out
 }
 
-fn follow(a: build.App, home: String) -> Result[i32, String] uses io, fs, net, clock {
+fn follow(a: build.App, home: String) -> Result[i32, error.Failure] uses io, fs, net, clock {
     for s in List[signal.INT, signal.TERM] { let w = signal.watch(s)? }
     let served = fs.exists("{a.dir}/package.json".bytes())
     let mut url = String.from("")
     if served {
         url = build.variable("ALLOY_DEV_URL")
         if url.len() == 0 { url = a.about.dev_url }
-        if answers(url) { return Err("something else answers at {url}") }
+        if answers(url) { return error.fail("something else answers at {url}") }
     }
     let first = build.build(a, build.Dev)?
     let mut server: Option[child.Child] = None
@@ -130,7 +131,7 @@ fn follow(a: build.App, home: String) -> Result[i32, String] uses io, fs, net, c
             let ended = child.try_wait(s.pid)?.is_some()
             if ended || time.mono_ms() > until || signal.pending()?.len() > 0 {
                 let k = child.kill_group(s.pid, signal.TERM)
-                return Err("no dev server at {url}: is that where `{a.about.dev}` listens? alloy.toml can say `dev_url`")
+                return error.fail("no dev server at {url}: is that where `{a.about.dev}` listens? alloy.toml can say `dev_url`")
             }
             time.sleep_ms(100)
         }
@@ -148,7 +149,7 @@ fn follow(a: build.App, home: String) -> Result[i32, String] uses io, fs, net, c
     out
 }
 
-fn watch(a: build.App, url: String, page: bool, display: String) -> Result[i32, String] uses io, fs, net, clock {
+fn watch(a: build.App, url: String, page: bool, display: String) -> Result[i32, error.Failure] uses io, fs, net, clock {
     let none = fs.write_text("{a.out}/error.txt".bytes(), "")
     let mut seen = sources(a, page)
     let log = crash.log_of(a)
@@ -185,9 +186,9 @@ fn watch(a: build.App, url: String, page: bool, display: String) -> Result[i32, 
                 say("built again in {time.mono_ms() - from} ms")
             }
             Err(why) => {
-                io.errln(why.bytes())
+                io.errln("{why}".bytes())
                 say(String.from("the app goes on with the old code"))
-                show(a, app, why)
+                show(a, app, "{why}")
             }
         }
     }

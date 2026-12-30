@@ -7,6 +7,7 @@
 import core.sys
 import std.bytes
 import std.env
+import std.error
 import std.fs
 import std.strings
 import std.utf8
@@ -100,7 +101,7 @@ pub type About = { name: String, version: String, publisher: String, icon: Strin
 
 /// Writes what is linked with the app into `out`: `from` is Alloy's own directory, `names` are the functions of the other engines, and
 /// `about` is what the program knows about itself, for the assembler.
-pub fn prepare(out: String, from: String, names: List[String], about: String, app: About, more: String) -> Result[bool, String] uses fs {
+pub fn prepare(out: String, from: String, names: List[String], about: String, app: About, more: String) -> Result[bool, error.Failure] uses fs {
     let mut all = names.copy()
     for n in others() { if !all.contains(String.from(n)) { all.push(String.from(n)) } }
     let wrote = fs.write_text("{out}/engine.s".bytes(), stand_in(all))?
@@ -118,7 +119,7 @@ pub fn prepare(out: String, from: String, names: List[String], about: String, ap
                 let made = fs.write("{out}/app.ico".bytes(), b)?
                 rc.push_str("1 ICON \"app.ico\"\n")
             }
-            None => { return Err("{app.icon}: on Windows the icon has to be a PNG of at most 1024 pixels") }
+            None => { return error.fail("{app.icon}: on Windows the icon has to be a PNG of at most 1024 pixels") }
         }
     }
     let version = quoted(app.version)
@@ -133,7 +134,7 @@ pub fn prepare(out: String, from: String, names: List[String], about: String, ap
 }
 
 /// What is linked, after the compiler and before the flags of the user. `quiet`: without a console of its own.
-pub fn link(out: String, to: String, mark: str, quiet: bool) -> Result[List[List[u8]], String] uses fs {
+pub fn link(out: String, to: String, mark: str, quiet: bool) -> Result[List[List[u8]], error.Failure] uses fs {
     let mut argv = List["-o".bytes(), to.bytes(), "app.s".bytes(), "engine.s".bytes(), "app.res".bytes()]
     if mark.len() > 0 {
         // A file for each, because `alloy build` may link two.

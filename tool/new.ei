@@ -1,5 +1,6 @@
 //! `alloy new`: an app from templates/.
 
+import std.error
 import std.fs
 import std.strings
 import std.utf8
@@ -11,22 +12,22 @@ pub fn kinds(home: String) -> List[String] uses fs {
     out
 }
 
-fn copy(from: String, to: String) -> Result[bool, String] uses fs { fs.write("{to}".bytes(), fs.read(from.bytes())?) }
+fn copy(from: String, to: String) -> Result[bool, error.Failure] uses fs { Ok(fs.write("{to}".bytes(), fs.read(from.bytes())?)?) }
 
 /// `released`: the app gets this version of Alloy from GitHub, rather than the directory `home`.
-pub fn create(home: String, version: String, released: bool, kind: String, dir: String) -> Result[String, String] uses fs {
+pub fn create(home: String, version: String, released: bool, kind: String, dir: String) -> Result[String, error.Failure] uses fs {
     if !kinds(home).contains(kind) {
         let all = strings.join(kinds(home), ", ")
-        return Err("there is no template for {kind}, only for {all}")
+        return error.fail("there is no template for {kind}, only for {all}")
     }
     let app = utf8.lossy(fs.absolute(dir.bytes())?)
     let parts = strings.split(app, "/")
     let name = parts[parts.len() - 1]
     let mut good = name.len() > 0 && name.bytes()[0] >= 97 && name.bytes()[0] <= 122
     for c in name.bytes() { good = good && ((c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 45 || c == 95) }
-    if !good { return Err("the name must begin with a-z and have only a-z, 0-9, - and _: {name}") }
+    if !good { return error.fail("the name must begin with a-z and have only a-z, 0-9, - and _: {name}") }
     if fs.exists(app.bytes()) {
-        if fs.list(app.bytes())?.len() > 0 { return Err("{app} is not empty") }
+        if fs.list(app.bytes())?.len() > 0 { return error.fail("{app} is not empty") }
     }
     let base = "{home}/templates/base"
     let made = fs.mkdir_all(app.bytes())?

@@ -2,6 +2,7 @@
 //! js/page.js in the page, and writes the answer into another. Only a development build does.
 
 import std.bytes
+import std.error
 import std.fs
 import std.strings
 import std.time
@@ -17,7 +18,7 @@ pub fn verbs() -> List[(str, usize, usize)] { List[("look", 0, 0), ("click", 1, 
 pub fn filled(text: String, mark: str, with: String) -> String { strings.replace(text, "\n{mark}\n", "\n{with}\n") }
 
 /// The answer, and whether it is a good one.
-pub fn ask(a: build.App, home: String, window: String, words: List[String], json: bool) -> Result[(bool, String), String] uses io, fs, net, clock {
+pub fn ask(a: build.App, home: String, window: String, words: List[String], json: bool) -> Result[(bool, String), error.Failure] uses io, fs, net, clock {
     let verb = words[0]
     let mut fits = false
     let mut all: List[String] = List.new()
@@ -26,8 +27,8 @@ pub fn ask(a: build.App, home: String, window: String, words: List[String], json
         if verb == String.from(name) { fits = words.len() > least && words.len() <= most + 1 }
     }
     let list = strings.join(all, ", ")
-    if !all.contains(verb) { return Err("alloy page {verb}: there are only {list}") }
-    if !fits { return Err("alloy page {verb}: too few or too many words. Put quotes around a text that has spaces: alloy page click \"Save as\"") }
+    if !all.contains(verb) { return error.fail("alloy page {verb}: there are only {list}") }
+    if !fits { return error.fail("alloy page {verb}: too few or too many words. Put quotes around a text that has spaces: alloy page click \"Save as\"") }
     let mut kind = String.from("run")
     let mut what = String.from("")
     if verb == String.from("picture") {
@@ -57,7 +58,7 @@ pub fn ask(a: build.App, home: String, window: String, words: List[String], json
         }
         if waits && time.mono_ms() - from > 2000 {
             let gone = fs.remove_all("{at}.ask".bytes())
-            return Err("{a.name} is not running for development. Start it first, and leave it running: alloy dev")
+            return error.fail("{a.name} is not running for development. Start it first, and leave it running: alloy dev")
         }
         let told = fs.read_text(answered.bytes()).unwrap_or(String.from(""))
         if let Some((_, answer)) = strings.split_once(told, "\n") {
@@ -69,10 +70,10 @@ pub fn ask(a: build.App, home: String, window: String, words: List[String], json
                 let out = if good && kind == String.from("picture") { "{{\"ok\":true,\"file\":{say.text(what)}}}" } else { answer }
                 return Ok((good, out))
             }
-            if strings.starts_with(answer, bad) { return Err(strings.trim_suffix(strings.trim_prefix(answer, "{bad}\""), "\"}}")) } // the app says it, not the page
+            if strings.starts_with(answer, bad) { return error.fail(strings.trim_suffix(strings.trim_prefix(answer, "{bad}\""), "\"}}")) } // the app says it, not the page
             if kind == String.from("picture") { return Ok((true, "wrote {what}")) }
             return Ok((strings.starts_with(answer, "+"), utf8.lossy(bytes.slice(answer.bytes(), 1, answer.len()))))
         }
     }
-    Err(String.from("the page did not answer within 45 seconds: it is busy, or was loaded again meanwhile"))
+    error.fail("the page did not answer within 45 seconds: it is busy, or was loaded again meanwhile")
 }

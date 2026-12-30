@@ -3,6 +3,7 @@
 
 import core.sys
 import std.bytes
+import std.error
 import std.fs
 import std.strings
 import std.utf8
@@ -237,7 +238,7 @@ fn native(a: build.App, inout c: Crash) uses io, fs, net {
     if at.len() > 0 {
         match fault.places(a, which, at) {
             Ok(all) => { found = all }
-            Err(why) => { c.look.push(why) }
+            Err(why) => { c.look.push("{why}") }
         }
     }
     let mut trace: List[String] = List.new()
@@ -391,7 +392,7 @@ fn object(c: Crash) -> String {
 }
 
 /// The last report, or all with the newest first.
-pub fn last(a: build.App, log: String, all: bool, json: bool) -> Result[String, String] uses io, fs, net {
+pub fn last(a: build.App, log: String, all: bool, json: bool) -> Result[String, error.Failure] uses io, fs, net {
     let text = fs.read_text(log.bytes()).unwrap_or(none())
     let found = entries(text)
     if found.len() == 0 {

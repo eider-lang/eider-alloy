@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.12.0 (2026-12-30)
+
+- Needs Eider 0.12. In your app set `eider = "0.12"` and Alloy, `json` and `sqlite` to 0.12.0. Alloy's own functions are as they were, and fail with a `String` as before.
+- What changes is Eider's own library: its functions for files, the network and programs now fail with `ioerror.Error`. Where a `String` is needed, as in a command that returns `Result[T, String]`, `fs.read(path)?` becomes `match`, or `fs.read(path).map_err(|e| -> String { e.message })?`. The compiler names each place.
+- Tested on macOS 15 and 27.
+
 ## 0.11.10 (2026-12-30)
 
 - Windows that stay above those of all apps (`o.above`, `Window.above`), and windows that show the desktop where the page paints nothing, clear or blurred (`o.backdrop`). `windows.offers()` says what the desktop has: GTK 4 has nothing above all others, and only macOS and Windows 11 blur (docs/windows.md).

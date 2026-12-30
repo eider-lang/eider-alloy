@@ -2,6 +2,7 @@
 //! links and files that open the app. An .rpm needs rpmbuild; a .deb needs nothing of Debian.
 
 import std.bytes
+import std.error
 import std.fs
 import std.proc
 import std.strings
@@ -10,12 +11,12 @@ import alloy_tool.build
 import alloy_tool.manifest
 import alloy_tool.run
 
-pub fn step(argv: List[List[u8]]) -> Result[bool, String] uses io, fs, net {
+pub fn step(argv: List[List[u8]]) -> Result[bool, error.Failure] uses io, fs, net {
     let o = proc.output(argv)?
     if o.code == 0 { return Ok(true) }
     let mut said = utf8.lossy(o.out)
     said.append(utf8.lossy(o.err))
-    Err("{utf8.lossy(argv[0])}: {said}")
+    error.fail("{utf8.lossy(argv[0])}: {said}")
 }
 
 /// One line without anything that a control file, a spec or a desktop entry would read as more.
@@ -26,14 +27,14 @@ pub fn plain(text: String) -> String {
 }
 
 /// The name of the package: small letters, digits, + - and dots.
-pub fn package_name(name: String) -> Result[String, String] {
+pub fn package_name(name: String) -> Result[String, error.Failure] {
     let mut out: List[u8] = List.new()
     for c in name.bytes() {
         let small = if c >= 65 && c <= 90 { c + 32 } else if c == 95 { 45 } else { c }
-        if !((small >= 97 && small <= 122) || (small >= 48 && small <= 57) || small == 45 || small == 43 || small == 46) { return Err("{name} cannot be the name of a package") }
+        if !((small >= 97 && small <= 122) || (small >= 48 && small <= 57) || small == 45 || small == 43 || small == 46) { return error.fail("{name} cannot be the name of a package") }
         out.push(small)
     }
-    if out.len() < 2 || out[0] == 45 || out[0] == 43 || out[0] == 46 { return Err("{name} cannot be the name of a package") }
+    if out.len() < 2 || out[0] == 45 || out[0] == 43 || out[0] == 46 { return error.fail("{name} cannot be the name of a package") }
     Ok(utf8.lossy(out))
 }
 
@@ -75,17 +76,17 @@ pub fn entry(about: manifest.Manifest, command: String) -> String {
 }
 
 /// Where the icon goes: PNGs by their size, which stands at a fixed place in the file.
-fn icon_place(name: String, data: List[u8]) -> Result[String, String] {
+fn icon_place(name: String, data: List[u8]) -> Result[String, error.Failure] {
     if strings.ends_with(name, ".svg") { return Ok(String.from("scalable/apps/")) }
-    if data.len() < 24 || !bytes.starts_with(data, List[137 as u8, 80, 78, 71]) { return Err("{name} is neither a PNG nor an SVG") }
+    if data.len() < 24 || !bytes.starts_with(data, List[137 as u8, 80, 78, 71]) { return error.fail("{name} is neither a PNG nor an SVG") }
     let w = data[18] as i32 * 256 + data[19] as i32
     let h = data[22] as i32 * 256 + data[23] as i32
-    if w != h || w < 16 { return Err("{name} is {w}x{h}: an icon is square") }
+    if w != h || w < 16 { return error.fail("{name} is {w}x{h}: an icon is square") }
     Ok("{w}x{h}/apps/")
 }
 
 /// Everything that is installed, below `root`.
-fn stage(a: build.App, root: String) -> Result[bool, String] uses io, fs, net {
+fn stage(a: build.App, root: String) -> Result[bool, error.Failure] uses io, fs, net {
     let gone = fs.remove_all(root.bytes())
     for d in List["usr/bin", "usr/share/applications"] { let made = fs.mkdir_all("{root}/{d}".bytes())? }
     let to = "{root}/usr/bin/{a.name}"
@@ -126,16 +127,16 @@ fn member(inout out: List[u8], name: str, data: List[u8]) {
     if data.len() % 2 == 1 { out.push(10) }
 }
 
-fn packed(dir: String, to: String) -> Result[List[u8], String] uses io, fs, net {
+fn packed(dir: String, to: String) -> Result[List[u8], error.Failure] uses io, fs, net {
     let done = step(List["tar".bytes(), "--owner=0".bytes(), "--group=0".bytes(), "--sort=name".bytes(), "--mode=u=rwX,go=rX".bytes(), "-C".bytes(), dir.bytes(), "-czf".bytes(), to.bytes(), ".".bytes()])?
-    fs.read(to.bytes())
+    Ok(fs.read(to.bytes())?)
 }
 
 pub fn machine() -> String uses io, fs, net { strings.trim(run.said(run.words(List["uname", "-m"])).unwrap_or(String.from("x86_64"))) }
 
-fn deb(a: build.App, name: String) -> Result[String, String] uses io, fs, net {
+fn deb(a: build.App, name: String) -> Result[String, error.Failure] uses io, fs, net {
     let about = a.about
-    if about.publisher.len() == 0 { return Err(String.from("a .deb names who made it: publisher = \"Ada Lovelace <ada@example.org>\" in alloy.toml")) }
+    if about.publisher.len() == 0 { return error.fail("a .deb names who made it: publisher = \"Ada Lovelace <ada@example.org>\" in alloy.toml") }
     let root = "{a.out}/package"
     let ready = stage(a, root)?
     let m = machine()
@@ -162,10 +163,10 @@ fn deb(a: build.App, name: String) -> Result[String, String] uses io, fs, net {
 
 pub fn fs_dir(path: String) -> String { utf8.lossy(fs.dirname(path.bytes())) }
 
-fn rpm(a: build.App, name: String) -> Result[String, String] uses io, fs, net {
-    if !run.has("rpmbuild") { return Err(String.from("an .rpm needs rpmbuild: dnf install rpm-build")) }
+fn rpm(a: build.App, name: String) -> Result[String, error.Failure] uses io, fs, net {
+    if !run.has("rpmbuild") { return error.fail("an .rpm needs rpmbuild: dnf install rpm-build") }
     let about = a.about
-    if about.license.len() == 0 { return Err(String.from("an .rpm names its license: license = \"Apache-2.0\" in alloy.toml")) }
+    if about.license.len() == 0 { return error.fail("an .rpm names its license: license = \"Apache-2.0\" in alloy.toml") }
     let root = "{a.out}/package"
     let ready = stage(a, root)?
     let m = machine()
@@ -186,6 +187,6 @@ fn rpm(a: build.App, name: String) -> Result[String, String] uses io, fs, net {
 }
 
 /// Packs the program that has been built; the file that came of it.
-pub fn pack(a: build.App, kind: String, name: String) -> Result[String, String] uses io, fs, net {
+pub fn pack(a: build.App, kind: String, name: String) -> Result[String, error.Failure] uses io, fs, net {
     if kind == String.from("deb") { deb(a, name) } else { rpm(a, name) }
 }

@@ -4,6 +4,7 @@
 import core.sys
 import std.child
 import std.env
+import std.error
 import std.fs
 import std.io
 import std.strings
@@ -21,18 +22,18 @@ const SANDBOX: str = "WebKit's sandbox does not start in this container. For tes
 
 /// Runs a program on a display of its own. Its number comes from that of the process: left to choose, two that start or end at the same time can
 /// take each other's.
-const DISPLAY: str = "d=$ALLOY_TEST_HOME/display; for t in 1 2; do Xvfb :$((100 + ($$ + t * 7919) % 20000)) -displayfd 3 -screen 0 1280x800x24 3> \"$d\" 2> /dev/null & x=$!; for i in $(seq 40); do [ -s \"$d\" ] && break 2; kill -0 $x 2> /dev/null || break; sleep 0.25; done; kill $x 2> /dev/null; done; if [ ! -s \"$d\" ]; then echo 'Xvfb did not start' >&2; exit 4; fi; DISPLAY=:$(cat \"$d\") \"$@\"; code=$?; kill $x; wait $x 2> /dev/null; exit $code"
+const DISPLAY: str = "d=$ALLOY_TEST_HOME/display; for t in 1 2; do rm -f \"$d\"; Xvfb :$((100 + ($$ + t * 7919) % 20000)) -displayfd 3 -screen 0 1280x800x24 3> \"$d\" 2> \"$d.log\" & x=$!; for i in $(seq 40); do [ -s \"$d\" ] && break 2; kill -0 $x 2> /dev/null || break; sleep 0.25; done; kill $x 2> /dev/null; done; if [ ! -s \"$d\" ]; then echo 'Xvfb did not start' >&2; cat \"$d.log\" >&2; exit 4; fi; DISPLAY=:$(cat \"$d\") \"$@\"; code=$?; kill -0 $x 2> /dev/null || {{ echo \"Xvfb, the display :$(cat \"$d\") of this test, ended before the test did\" >&2; cat \"$d.log\" >&2; }}; kill $x 2> /dev/null; wait $x 2> /dev/null; exit $code"
 
 /// Whether all went well, and with `json` what came of each test.
-pub fn run_all(a: build.App, home: String, json: bool) -> Result[(bool, String), String] uses io, fs, net {
+pub fn run_all(a: build.App, home: String, json: bool) -> Result[(bool, String), error.Failure] uses io, fs, net {
     let mut files: List[String] = List.new()
     if fs.is_dir("{a.dir}/tests".bytes()) {
         for f in fs.sort(fs.list("{a.dir}/tests".bytes())?) { if strings.ends_with(utf8.lossy(f), ".test.js") { files.push(utf8.lossy(f)) } }
     }
-    if files.len() == 0 { return Err("{a.dir}/tests has no files that end in .test.js") }
+    if files.len() == 0 { return error.fail("{a.dir}/tests has no files that end in .test.js") }
     let mut argv: List[List[u8]] = List.new()
     if sys.OS == "linux" && build.variable("DISPLAY").len() == 0 && build.variable("WAYLAND_DISPLAY").len() == 0 {
-        if !run.has("Xvfb") { return Err(String.from("there is no display here, and no Xvfb, which makes one")) }
+        if !run.has("Xvfb") { return error.fail("there is no display here, and no Xvfb, which makes one") }
         for w in List["sh", "-c", DISPLAY, "sh"] { argv.push(w.bytes()) }
     }
     if sys.OS == "linux" && build.variable("DBUS_SESSION_BUS_ADDRESS").len() == 0 && run.has("dbus-run-session") {

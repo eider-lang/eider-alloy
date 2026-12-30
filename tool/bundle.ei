@@ -3,6 +3,7 @@
 //! enough for the Mac that built it.
 
 import std.bytes
+import std.error
 import std.fs
 import std.strings
 import alloy_tool.build
@@ -68,9 +69,9 @@ pub fn info(about: manifest.Manifest, program: String) -> String {
     out
 }
 
-fn icon(a: build.App, to: String) -> Result[bool, String] uses io, fs, net {
+fn icon(a: build.App, to: String) -> Result[bool, error.Failure] uses io, fs, net {
     let from = "{a.dir}/{a.about.icon}"
-    if !bytes.starts_with(fs.read(from.bytes())?, List[137 as u8, 80, 78, 71]) { return Err("the icon of a Mac app is a PNG, best with 1024 pixels: {a.about.icon} is none") }
+    if !bytes.starts_with(fs.read(from.bytes())?, List[137 as u8, 80, 78, 71]) { return error.fail("the icon of a Mac app is a PNG, best with 1024 pixels: {a.about.icon} is none") }
     let set = "{a.out}/icon.iconset"
     let gone = fs.remove_all(set.bytes())
     let made = fs.mkdir_all(set.bytes())?
@@ -83,14 +84,14 @@ fn icon(a: build.App, to: String) -> Result[bool, String] uses io, fs, net {
     package.step(List["iconutil".bytes(), "-c".bytes(), "icns".bytes(), "-o".bytes(), to.bytes(), set.bytes()])
 }
 
-fn sign(what: String) -> Result[bool, String] uses io, fs, net {
+fn sign(what: String) -> Result[bool, error.Failure] uses io, fs, net {
     let who = build.variable("ALLOY_SIGN")
     let (name, time) = if who.len() > 0 { (who, "--timestamp") } else { (String.from("-"), "--timestamp=none") }
     package.step(List["codesign".bytes(), "--force".bytes(), "--options".bytes(), "runtime".bytes(), time.bytes(), "--sign".bytes(), name.bytes(), what.bytes()])
 }
 
 /// Packs the program that has been built; the .app or .dmg that came of it.
-pub fn pack(a: build.App, kind: String, name: String) -> Result[String, String] uses io, fs, net {
+pub fn pack(a: build.App, kind: String, name: String) -> Result[String, error.Failure] uses io, fs, net {
     let title = strings.replace(strings.replace(package.plain(a.about.name), "/", "-"), ":", "-")
     let place = "{a.out}/{kind}"
     let gone = fs.remove_all(place.bytes())
