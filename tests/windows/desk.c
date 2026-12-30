@@ -57,12 +57,8 @@ static void shot(HDESK desk, const char *path) {
 /* ---- the user */
 
 struct find { const char *class, *title; DWORD process; HWND found; };
-static DWORD whose; /* the process that a window has to be of, or 0: others have dialogs too */
 static BOOL CALLBACK match(HWND w, LPARAM l) {
   struct find *f = (struct find *)l;
-  DWORD of = 0;
-  GetWindowThreadProcessId(w, &of);
-  if (whose && of != whose) return TRUE;
   char class[80], title[200];
   GetClassNameA(w, class, sizeof class);
   GetWindowTextA(w, title, sizeof title);
@@ -145,6 +141,26 @@ static void screen(const char *path) {
   fclose(out);
 }
 
+/* A dialog of this process that is there with its fields: others have dialogs too, and Windows makes one out of several windows of this class.
+   'f': one for files, 'm': a message, 'a': any. */
+struct ask { DWORD process; char kind; HWND found; };
+static BOOL CALLBACK asks(HWND w, LPARAM l) {
+  struct ask *a = (struct ask *)l;
+  char class[80];
+  DWORD of = 0;
+  GetClassNameA(w, class, sizeof class);
+  GetWindowThreadProcessId(w, &of);
+  if (strcmp(class, "#32770") || of != a->process || !shown(w) || !inside(w, "DirectUIHWND")) return TRUE;
+  if (a->kind != 'a' && (a->kind == 'f') != (inside(w, "Edit") != 0)) return TRUE;
+  a->found = w;
+  return FALSE;
+}
+static HWND dialog(HDESK desk, DWORD process, char kind) {
+  struct ask a = {process, kind, 0};
+  EnumDesktopWindows(desk, asks, (LPARAM)&a);
+  return a.found;
+}
+
 static HDESK desktop;
 static char last[80] = ""; /* what the user was asked for */
 static DWORD WINAPI user(void *to) {
@@ -204,25 +220,31 @@ static DWORD WINAPI user(void *to) {
     } else if (!strncmp(what, "close", 5)) {
       PostMessageA(window(desktop, "AlloyWindow", "Second"), WM_SYSCOMMAND, SC_CLOSE, 0);
     } else if (!strcmp(what, "pick") || !strncmp(what, "enter", 5) || !strncmp(what, "escape", 6)) {
-      GetWindowThreadProcessId(main, &whose);
-      HWND d = window(desktop, "#32770", 0);
-      whose = 0;
-      int file = !strcmp(what, "pick") || !strcmp(what, "enter"); /* its fields come one after the other, on a busy machine after seconds */
-      for (int i = 0; file && !inside(d, "Edit") && i < 100; i++) Sleep(50);
+      char kind = !strncmp(what, "escape", 6) ? 'a' : !strcmp(what, "enter2") ? 'm' : 'f';
+      DWORD process = 0;
+      GetWindowThreadProcessId(main, &process);
+      for (int i = 0; i < 200 && !dialog(desktop, process, kind); i++) Sleep(50);
       Sleep(1200);
-      for (int i = 0; IsWindow(d) && IsWindowVisible(d) && i < 5; i++) {
-        if (!strncmp(what, "escape", 6)) {
+      HWND d;
+      for (int i = 0; i < 5 && (d = dialog(desktop, process, kind)); i++) {
+        if (kind == 'a') {
           PostMessageA(d, WM_SYSCOMMAND, SC_CLOSE, 0);
-        } else if (!file) { /* a message: Enter is for the button that has the focus */
+        } else if (kind == 'm') { /* Enter is for the button that has the focus */
           GUITHREADINFO g = {0};
           g.cbSize = sizeof g;
           GetGUIThreadInfo(GetWindowThreadProcessId(d, 0), &g);
           PostMessageA(g.hwndFocus ? g.hwndFocus : d, WM_KEYDOWN, VK_RETURN, 0x1c0001);
         } else {
-          if (!strcmp(what, "pick")) SendMessageA(inside(d, "Edit"), WM_SETTEXT, 0, (LPARAM)"one.txt");
+          HWND name = GetDlgItem(d, 0x47c); /* cmb13, with the field for the name in it */
+          name = name ? inside(name, "Edit") : 0;
+          if (!strcmp(what, "pick")) SendMessageA(name ? name : inside(d, "Edit"), WM_SETTEXT, 0, (LPARAM)"one.txt");
           PostMessageA(d, WM_COMMAND, IDOK, (LPARAM)GetDlgItem(d, IDOK));
         }
-        for (int j = 0; IsWindow(d) && IsWindowVisible(d) && j < 30; j++) Sleep(50);
+        fprintf(stderr, "desk: %s, try %d, dialog %p\n", what, i + 1, (void *)d);
+        fflush(stderr);
+        int j = 0;
+        while (IsWindow(d) && shown(d) && j++ < 40) Sleep(50);
+        if (j <= 40) break;
       }
     } else if (!strcmp(what, "paste-elsewhere") || !strcmp(what, "copy-elsewhere")) {
       OpenClipboard(0);
