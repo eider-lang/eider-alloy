@@ -262,9 +262,9 @@ export fn on_yes(self: u64, selector: u64) -> i32 { 1 }
 // ---- the engine
 
 pub type Cocoa = { app: u64, queue: u64, object: u64, forgets: bool }
-
 pub fn load(program: String, forgets: bool) -> Cocoa uses ffi {
     let pool = objc.pool()
+    if host.variable("ALLOY_ENGINE_LOG").len() > 0 { host.complain(String.from("alloy: engine wkwebview: used")) }
     host.mark("alloy-program", unsafe { g_strndup(program.bytes()) })
     let queue = clib.queue()
     share("alloy-queue", queue)

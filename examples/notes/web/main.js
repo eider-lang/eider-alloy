@@ -5,8 +5,11 @@ const attempt = (what) => async (event) => {
   try { await what() } catch (error) { say(error.message) }
 }
 
+let latest = 0
 async function show() {
+  const id = ++latest
   const notes = await alloy.invoke('list', $('#search').value)
+  if (id !== latest) return // a later one has asked since, and answers may overtake each other
   $('ul').replaceChildren(...notes.map((note) => {
     const item = document.createElement('li')
     const remove = document.createElement('button')
@@ -33,6 +36,7 @@ $('#export').onclick = attempt(async () => {
 })
 
 await attempt(async () => {
-  $('#text').value = (await alloy.invoke('store.get', 'draft')) ?? ''
+  const draft = await alloy.invoke('store.get', 'draft')
+  $('#text').value ||= draft ?? '' // but not over what was typed meanwhile
   await show()
 })()
