@@ -6,12 +6,12 @@ Windows.** In the family of Tauri and Electron: the page runs in the system's we
 [Guide](docs/guide.md) · [Coming from Tauri or Electron](docs/compare.md) · [Security](docs/security.md) · [What works](docs/reference.md)
 
 > [!WARNING]
-> **Early: a prototype, on Linux.** On macOS a first version runs, for those who build Eider there themselves
-> ([what works](docs/macos.md)), and on Windows too ([what works](docs/on-windows.md)). Like Eider it is alpha, and releases can break your
+> **Early: a prototype.** Linux has the most; first versions run on macOS ([what works](docs/macos.md)) and Windows
+> ([what works](docs/on-windows.md)), and each change is tested on all three. Like Eider it is alpha, and releases can break your
 > code. The [open issues](https://github.com/eider-lang/eider-alloy/issues) are the roadmap. iOS and Android are not planned before 1.0.
 
 - **Small programs.** The page is packed into the program and shown by the system's WebKitGTK, so no browser is shipped. The example is
-  about 530 KB.
+  about 560 KB.
 - **Commands with types.** A page calls Eider functions. The build writes their types as TypeScript, so a page that disagrees with its
   backend does not compile.
 - **A closed page.** It runs only the app's own scripts, calls only registered commands and cannot leave the app, without any setting.

@@ -4,7 +4,7 @@ The state of Alloy on Linux, in full. A first version runs on macOS ([macos.md](
 
 ## What works
 
-- A window with a page that is packed into the program. Alloy is written in Eider, without C code of its own. The stripped example is about 530 KB and uses the system's WebKitGTK:
+- A window with a page that is packed into the program. Alloy is written in Eider, without C code of its own. The stripped example is about 560 KB and uses the system's WebKitGTK:
   6.0 on GTK 4, or 4.1 on GTK 3 where that is what is installed. The app picks when it starts.
 - Pages from React, Vue, Solid 2, Svelte, Preact, Lit, Angular or no framework at all, each tested in a real window, and hot reload
   from a Vite dev server: [web.md](web.md). Static exports of Next, Nuxt, SvelteKit, SolidStart and Astro too.
