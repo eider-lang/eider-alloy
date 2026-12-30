@@ -8,7 +8,7 @@
 - On macOS the parent of a `modal` window takes no clicks while that is open. Before, `modal` did nothing there.
 - On Windows a window without a frame (`o.frame = false`) shows its page. It was blank before.
 - On Windows `app.on_files` gets the files that the user drops from the Explorer. The page refused them before.
-- Made and tested with Eider 0.11.5. `alloy doctor` and the docs install Eider with mise.
+- Tested on macOS 27. Made and tested with Eider 0.11.5. `alloy doctor` and the docs install Eider with mise.
 
 ## 0.11.9 (2026-12-30)
 

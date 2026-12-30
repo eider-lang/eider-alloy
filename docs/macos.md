@@ -1,6 +1,6 @@
 # macOS
 
-A first version ([#28](https://github.com/eider-lang/eider-alloy/issues/28)), for macOS 11 and later on Apple silicon. Intel Macs are not supported. The smoke test runs on macOS 15
+A first version ([#28](https://github.com/eider-lang/eider-alloy/issues/28)), for macOS 11 and later on Apple silicon. Intel Macs are not supported. The smoke test runs on macOS 15 and 27
 and 26, with real keys and a real pointer. It needs Eider 0.11.5 or a later 0.11, with [mise](https://mise.jdx.dev):
 
 ```sh
