@@ -152,7 +152,8 @@ for e in $engine; do
   in_window "$e-native" "$T/dev" "$e" "$e" & window=$!
   for i in $(seq 100); do [ -s "$T/dev.pid" ] && break; sleep 0.1; done; sleep 0.3
   got=$(alloy page wait "The page." "--in=$T/app" && { alloy page call native 8 "--in=$T/app" & sleep 3; kill $! 2> /dev/null; } 2>&1)
-  for i in $(seq 50); do kill -0 $window 2> /dev/null || break; sleep 0.1; done
+  for i in $(seq 250); do kill -0 $window 2> /dev/null || break; sleep 0.1; done # the system may write down the whole memory first
+  if kill -0 $window 2> /dev/null; then echo "alloy dev goes on: $got"; kill "$(cat "$T/dev.pid")"; wait $window; fi
   if grep -q "main.ei:$(grep -n 'atoi(at)' "$T/app/main.ei" | cut -d: -f1)$" "$T/$e-native/err" && grep -q "an address that is 0" "$T/$e-native/err" && grep -q "^How to fix it" "$T/$e-native/err"; then echo "ok   $e: a crash in native code has its line, and what to do"; else cat "$T/$e-native/err"; find "$T/$e-native" -name reports.log -exec tail -20 {} \;; echo "FAIL $e: a crash in native code"; fail=1; fi
   # and the same in a program for users, which has no lines in it when it is packaged: its next start writes the report
   says "$e: the app, for users" 'built' 0 build "$T/app"
