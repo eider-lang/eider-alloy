@@ -6,6 +6,7 @@
 - A number and progress on the app's icon in the dock or the taskbar: `windows.badge(3)`, `windows.progress(Some(40))`.
 - `Window.drag` lets the user drag files out of the page into other programs (docs/desktop.md).
 - On macOS the parent of a `modal` window takes no clicks while that is open. Before, `modal` did nothing there.
+- On Windows a window without a frame (`o.frame = false`) shows its page. It was blank before.
 - Made and tested with Eider 0.11.5. `alloy doctor` and the docs install Eider with mise.
 
 ## 0.11.9 (2026-12-30)

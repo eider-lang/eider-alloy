@@ -361,6 +361,6 @@
     location.reload()
   }
   // So that a check that never ends is seen: what came before it is reported.
-  setTimeout(() => { check(`in time, after "${lines.at(-1)}"`, false); alloy.invoke('done', lines.join('\n')) }, 120000)
+  setTimeout(() => { check(`in time, after "${lines.at(-1)}"`, false); alloy.invoke('done', lines.join('\n')) }, navigator.platform.startsWith('Mac') ? 120000 : 70000) // before the script around it ends the app
   addEventListener('load', () => run().catch((e) => { check(`the checks end: ${e}`, false); alloy.invoke('done', lines.join('\n')) }))
 </script>
