@@ -142,9 +142,10 @@ static void screen(const char *path) {
 }
 
 static HDESK desktop;
+static char last[80] = ""; /* what the user was asked for */
 static DWORD WINAPI user(void *to) {
   const char *dir = to;
-  char last[80] = "", what[80], path[600], did[1000];
+  char what[80], path[600], did[1000];
   SetThreadDesktop(desktop);
   for (;; Sleep(50)) {
     snprintf(path, sizeof path, "%s/do", dir);
@@ -200,17 +201,22 @@ static DWORD WINAPI user(void *to) {
       PostMessageA(window(desktop, "AlloyWindow", "Second"), WM_SYSCOMMAND, SC_CLOSE, 0);
     } else if (!strcmp(what, "pick") || !strncmp(what, "enter", 5) || !strncmp(what, "escape", 6)) {
       HWND d = window(desktop, "#32770", 0);
+      int file = !strcmp(what, "pick") || !strcmp(what, "enter"); /* its fields come one after the other, on a busy machine after seconds */
+      for (int i = 0; file && !inside(d, "Edit") && i < 100; i++) Sleep(50);
       Sleep(1200);
-      if (!strncmp(what, "escape", 6)) {
-        PostMessageA(d, WM_SYSCOMMAND, SC_CLOSE, 0);
-      } else if (inside(d, "DirectUIHWND") && !inside(d, "Edit")) { /* a message: Enter is for the button that has the focus */
-        GUITHREADINFO g = {0};
-        g.cbSize = sizeof g;
-        GetGUIThreadInfo(GetWindowThreadProcessId(d, 0), &g);
-        PostMessageA(g.hwndFocus ? g.hwndFocus : d, WM_KEYDOWN, VK_RETURN, 0x1c0001);
-      } else {
-        if (!strcmp(what, "pick")) SendMessageA(inside(d, "Edit"), WM_SETTEXT, 0, (LPARAM)"one.txt");
-        PostMessageA(d, WM_COMMAND, IDOK, (LPARAM)GetDlgItem(d, IDOK));
+      for (int i = 0; IsWindow(d) && IsWindowVisible(d) && i < 5; i++) {
+        if (!strncmp(what, "escape", 6)) {
+          PostMessageA(d, WM_SYSCOMMAND, SC_CLOSE, 0);
+        } else if (!file) { /* a message: Enter is for the button that has the focus */
+          GUITHREADINFO g = {0};
+          g.cbSize = sizeof g;
+          GetGUIThreadInfo(GetWindowThreadProcessId(d, 0), &g);
+          PostMessageA(g.hwndFocus ? g.hwndFocus : d, WM_KEYDOWN, VK_RETURN, 0x1c0001);
+        } else {
+          if (!strcmp(what, "pick")) SendMessageA(inside(d, "Edit"), WM_SETTEXT, 0, (LPARAM)"one.txt");
+          PostMessageA(d, WM_COMMAND, IDOK, (LPARAM)GetDlgItem(d, IDOK));
+        }
+        for (int j = 0; IsWindow(d) && IsWindowVisible(d) && j < 30; j++) Sleep(50);
       }
     } else if (!strcmp(what, "paste-elsewhere") || !strcmp(what, "copy-elsewhere")) {
       OpenClipboard(0);
@@ -327,6 +333,12 @@ int main(int n, char **a) {
   }
   ULONGLONG end = GetTickCount64() + left;
   if (WaitForSingleObject(p.hProcess, left) == WAIT_OBJECT_0) GetExitCodeProcess(p.hProcess, &code);
+  else if (getenv("DESK_USER")) {
+    fprintf(stderr, "desk: stopped after \"%s\"\n", last);
+    char at[600];
+    snprintf(at, sizeof at, "%s/stopped.bmp", getenv("DESK_REAL") ? getenv("DESK_REAL") : "");
+    if (getenv("DESK_REAL")) screen(at);
+  }
   /* An app that starts itself again has ended, and goes on as another process. */
   for (JOBOBJECT_BASIC_ACCOUNTING_INFORMATION all; code == 0 && GetTickCount64() < end; Sleep(50))
     if (!QueryInformationJobObject(job, JobObjectBasicAccountingInformation, &all, sizeof all, 0) || !all.ActiveProcesses) break;
