@@ -66,7 +66,7 @@ user() {
       paste) sleep 0.3; keys 'keystroke "a" using command down'; sleep 0.2; keys 'keystroke "v" using command down'; sleep 0.5 ;;
       paste-elsewhere) did=$(LC_CTYPE=en_US.UTF-8 pbpaste) ;;
       copy-elsewhere) printf 'from elsewhere' | pbcopy ;;
-      first) echo done > "$T/did/first"; sleep 2; see first; keys 'key code 125'; sleep 0.3; keys 'key code 36' ;;
+      first) echo done > "$T/did/first"; sleep 2; see first; keys 'keystroke "h"'; sleep 0.3; keys 'key code 36' ;;
       start) "$app/Contents/MacOS/smoke" "$T/files/one.txt" 'alloy-smoke://x?a=1&b=2' --not-this; did=$? ;;
       link) open 'alloy-smoke://open/7' || /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -dump | grep -i -B3 -A12 'alloy.smoke' > "$here/target/seen/links.txt" ;;
       login) did=$(plutil -lint - < "$T/home/Library/LaunchAgents/org.example.alloy_smoke.plist" | sed 's/.*: //'; grep -c /usr/bin/open "$T"/home/Library/LaunchAgents/*.plist) ;;

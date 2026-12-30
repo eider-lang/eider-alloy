@@ -57,8 +57,12 @@ static void shot(HDESK desk, const char *path) {
 /* ---- the user */
 
 struct find { const char *class, *title; DWORD process; HWND found; };
+static DWORD whose; /* the process that a window has to be of, or 0: others have dialogs too */
 static BOOL CALLBACK match(HWND w, LPARAM l) {
   struct find *f = (struct find *)l;
+  DWORD of = 0;
+  GetWindowThreadProcessId(w, &of);
+  if (whose && of != whose) return TRUE;
   char class[80], title[200];
   GetClassNameA(w, class, sizeof class);
   GetWindowTextA(w, title, sizeof title);
@@ -200,7 +204,9 @@ static DWORD WINAPI user(void *to) {
     } else if (!strncmp(what, "close", 5)) {
       PostMessageA(window(desktop, "AlloyWindow", "Second"), WM_SYSCOMMAND, SC_CLOSE, 0);
     } else if (!strcmp(what, "pick") || !strncmp(what, "enter", 5) || !strncmp(what, "escape", 6)) {
+      GetWindowThreadProcessId(main, &whose);
       HWND d = window(desktop, "#32770", 0);
+      whose = 0;
       int file = !strcmp(what, "pick") || !strcmp(what, "enter"); /* its fields come one after the other, on a busy machine after seconds */
       for (int i = 0; file && !inside(d, "Edit") && i < 100; i++) Sleep(50);
       Sleep(1200);
