@@ -33,6 +33,7 @@ import alloy.host
 import alloy.menu
 import alloy.policy
 import alloy.report
+import alloy.scope
 import alloy.session
 import alloy.system
 import alloy.tray
@@ -112,6 +113,19 @@ impl Window {
 
     /// Asks for files or a folder (alloy.dialog), and waits for the answer: no path when the user cancelled.
     fn choose(self, what: dialog.Files) -> List[String] uses ffi { self.ask(dialog.Choose(what)).paths }
+
+    /// The same for files that the app then reads or writes: each is that file and nothing beside it (alloy.scope).
+    fn pick(self, what: dialog.Files) -> List[scope.File] uses ffi {
+        let mut out: List[scope.File] = List.new()
+        for path in self.choose(what) { out.push(scope.file(path)) }
+        out
+    }
+
+    /// Asks for a folder. The app reaches what is in it, and nothing outside.
+    fn pick_folder(self, title: str) -> Option[scope.Scope] uses ffi {
+        let paths = self.choose(dialog.folder(title))
+        if paths.len() == 0 { None } else { Some(scope.dir(paths[0])) }
+    }
 
     /// Shows a message, and waits. The number of the button from 0, or -1 when the dialog was closed.
     fn message(self, what: dialog.Message) -> i32 uses ffi { self.ask(dialog.Show(what)).button }
@@ -318,7 +332,22 @@ impl App {
     }
 
     /// The desktop's services (alloy.system), for the handlers to use. After `id` has been set.
-    fn system(self) -> system.System uses ffi { system.System(self.id, self.window.title, self.desk.program, host.about()[1]) }
+    fn system(self) -> system.System uses ffi { 
+        let link = self.link
+        let stand: Option[fn(Option[system.Notice], i64)] = if !host.marked("alloy_test") { None } else {
+            Some(|n: Option[system.Notice], number: i64| -> () {
+                link.tell(session.Notice(number, match n {
+                    Some(it) => {
+                        let mut words = List[it.title, it.body]
+                        for (id, label) in it.actions { words.push(id) }
+                        Some(words)
+                    }
+                    None => None
+                }))
+            })
+        }
+        system.System(self.id, self.window.title, self.desk.program, host.about()[1], stand)
+    }
 
     /// New versions of the app (alloy.updater), from a directory of a web server that `alloy release` writes: `url` ends with a slash. `keys` are the public
     /// keys that `alloy key` has printed; an update needs one of them. After `id` has been set.
@@ -408,7 +437,7 @@ fn drive[E: engine.Engine](app: App, ui: E) uses threads, ffi {
     })
     let state = app.system().dirs().state
     if let Some(r) = report.begin(state) { notes.send(session.Reported(r.kind, r.place, r.text)) }
-    let mut run = Run(app, List[session.new(app.api, String.from(""), 0, List.new(), notes, host.wake)], 0, 0, Map.new(), Map.new(), 0, 0, false, false, List.new(), host.variable("ALLOY_TRACE").len() > 0, host.marked("alloy_dev"), List.new())
+    let mut run = Run(app, List[session.new(app.api, String.from(""), 0, List.new(), notes, host.wake)], 0, 0, Map.new(), Map.new(), 0, 0, false, false, List.new(), List.new(), List.new(), host.variable("ALLOY_TRACE").len() > 0, host.marked("alloy_dev"), List.new())
     run.pages[0].open = false // no window: it has the tasks that belong to none
     run.settle_in(ui)
     run.open(ui, app.window)
@@ -474,7 +503,7 @@ fn drive[E: engine.Engine](app: App, ui: E) uses threads, ffi {
                 engine.Heard(said) => { run.heard(ui, said) }
                 engine.Broken(window) => { if let Some(i) = run.at(window) { run.broken(ui, i) } }
                 engine.News => { run.news(ui) }
-                engine.Pictured(token, done) => { run.told("{token}", if done { "{{\"ok\":true}}".bytes() } else { failed(String.from("the engine could not make the picture")) }) }
+                engine.Pictured(token, done) => { if host.marked("alloy_test") { run.reply(ui, "{token}", if done { "true".bytes() } else { "false".bytes() }) } else { run.told("{token}", if done { "{{\"ok\":true}}".bytes() } else { failed(String.from("the engine could not make the picture")) }) } }
                 engine.Quit => {
                     on = false
                     break
@@ -535,7 +564,7 @@ fn failed(why: String) -> List[u8] {
 }
 
 /// The app while it runs, on the main thread.
-type Run = { app: App, pages: List[session.Session], opened: u64, tokens: u64, asked: Map[u64, Chan[dialog.Answer]], clips: Map[u64, Chan[List[u8]]], trays: u64, broke: i64, themed: bool, testing: bool, answers: List[dialog.Answer], tracing: bool, dev: bool, held: List[(String, String, List[u8], List[u8])] }
+type Run = { app: App, pages: List[session.Session], opened: u64, tokens: u64, asked: Map[u64, Chan[dialog.Answer]], clips: Map[u64, Chan[List[u8]]], trays: u64, broke: i64, themed: bool, testing: bool, answers: List[dialog.Answer], clip: List[(String, List[u8])], noticed: List[(i64, List[String])], tracing: bool, dev: bool, held: List[(String, String, List[u8], List[u8])] }
 
 fn number(text: List[u8]) -> i32 {
     if text.len() > 0 && text[0] == 45 { return 0 - number(bytes.slice(text, 1, text.len())) }
@@ -578,6 +607,10 @@ impl Run {
         if host.marked("alloy_dev") { // js/console.js
             let dev = utf8.lossy(host.variable("ALLOY_DEV_ERROR"))
             bridge = host.file("{dev}.js")
+            bridge.extend("\n;(".bytes())
+        } else if host.marked("alloy_test") {
+            let given = utf8.lossy(host.variable("ALLOY_TEST"))
+            bridge = host.file("{given}.js")
             bridge.extend("\n;(".bytes())
         }
         bridge.extend(BRIDGE)
@@ -725,14 +758,57 @@ impl Run {
         let kept = host.put_file(utf8.lossy(bytes.slice(at.bytes(), 0, from)), "{utf8.lossy(bytes.slice(at.bytes(), from + 1, at.len()))}.told-{id}", all)
     }
 
+    /// Hands js/test.js the answer to its question of this number, as JSON.
+    fn reply[E: engine.Engine](self, ui: E, id: String, answer: List[u8]) uses ffi {
+        if let Some(i) = self.named(String.from("main")) {
+            let mut script = "window[Symbol.for('alloy.answered')]?.({id}, ".bytes()
+            script.extend(answer)
+            script.extend("); 0".bytes())
+            ui.evaluate(self.pages[i].window, script)
+        }
+    }
+
     /// What js/test.js has to say.
-    fn tested(inout self, what: List[u8], text: List[u8]) uses ffi {
+    fn tested[E: engine.Engine](inout self, ui: E, what: List[u8], text: List[u8]) uses threads, ffi {
         if what == "line".bytes() { host.print(text) }
         if what == "answer".bytes() {
             let lines = bytes.split(text, 10)
             let mut paths: List[String] = List.new()
             for i in 1..lines.len() { paths.push(utf8.lossy(lines[i])) }
             self.answers.push(dialog.Answer(number(lines[0]), paths))
+        }
+        // The rest is asked with a number, which the answer gets.
+        let parts = bytes.split(text, 10)
+        let id = utf8.lossy(parts[0])
+        let rest = bytes.slice(text, if parts.len() > 1 { parts[0].len() + 1 } else { text.len() }, text.len())
+        if what == "picture".bytes() {
+            if let Some(i) = self.named(String.from("main")) { ui.picture(self.pages[i].window, bytes.parse_u64(id.bytes()).unwrap_or(0), utf8.lossy(rest)) }
+        }
+        if what == "clipboard".bytes() {
+            let mut now = "null".bytes()
+            for (kind, data) in self.clip { if kind == String.from("text/plain") { now = command.encode(utf8.lossy(data)).unwrap_or(now) } }
+            self.reply(ui, id, now)
+        }
+        if what == "copied".bytes() {
+            self.clip = List[(String.from("text/plain"), rest)]
+            self.reply(ui, id, "null".bytes())
+        }
+        if what == "notices".bytes() {
+            let mut all = "[".bytes()
+            for i in 0..self.noticed.len() {
+                let (n, words) = self.noticed[i]
+                if i > 0 { all.push(44) }
+                all.extend("[{n},".bytes())
+                all.extend(command.encode(words).unwrap_or("[]".bytes()))
+                all.push(93)
+            }
+            all.push(93)
+            self.reply(ui, id, all)
+        }
+        if what == "notice".bytes() && parts.len() == 3 {
+            let (n, action) = (bytes.parse_u64(parts[1]).unwrap_or(0) as i64, utf8.lossy(parts[2]))
+            if let Some(take) = self.app.desk.noticed { self.work(|| -> () { take(n, action) }) }
+            self.reply(ui, id, "null".bytes())
         }
         if what == "done".bytes() {
             report.end(self.state())
@@ -762,7 +838,7 @@ impl Run {
             } else if what == "fault".bytes() && words.len() == 2 {
                 self.report(report.Report("page", self.pages[i].name, utf8.lossy(assets.decode(words[1]))))
             } else if what == "test".bytes() && words.len() == 3 && host.marked("alloy_test") {
-                self.tested(words[1], assets.decode(words[2]))
+                self.tested(ui, words[1], assets.decode(words[2]))
             } else if what == "told".bytes() && words.len() == 3 && host.marked("alloy_dev") {
                 self.told(utf8.lossy(words[1]), assets.decode(words[2]))
             } else if what == "minimize".bytes() {
@@ -1019,7 +1095,18 @@ impl Run {
                 self.asked.insert(self.tokens, to)
                 ui.ask(parent, self.tokens, what)
             }
+            session.Notice(number, text) => {
+                let mut left: List[(i64, List[String])] = List.new()
+                for (n, words) in self.noticed { if n != number { left.push((n, words)) } }
+                if let Some(words) = text { left.push((number, words)) }
+                self.noticed = left
+            }
             session.ReadClip(kind, to) => {
+                if host.marked("alloy_test") { // the user's own stays as it is
+                    for (k, data) in self.clip { if k == kind { to.send(data) } }
+                    to.close()
+                    return
+                }
                 self.tokens = self.tokens + 1
                 self.clips.insert(self.tokens, to)
                 ui.read_clip(self.tokens, kind)
@@ -1038,7 +1125,7 @@ impl Run {
             session.Reported(kind, place, text) => { self.report(report.Report(kind, place, text)) }
             session.News => { self.news(ui) }
             session.Page(id, window, kind, what) => { self.asked_by_dev(ui, id, window, kind, what) }
-            session.WriteClip(parts) => { ui.write_clip(parts) }
+            session.WriteClip(parts) => { if host.marked("alloy_test") { self.clip = parts } else { ui.write_clip(parts) } }
             session.Done(key) => { self.pass(ui, key, n) }
             session.Answered(key, _, _) => { self.pass(ui, key, n) }
             session.Posted(key, _, _) => { self.pass(ui, key, n) }
@@ -1137,7 +1224,7 @@ export fn start() -> i32 uses ffi {
     let words = host.words()
     if words.len() == 1 && words[0] == String.from(REPORTS) { // `alloy dev` and `alloy crash` ask at once
         let about = host.about()
-        let state = system.System(about[0], about[2], program, about[1]).dirs().state
+        let state = system.System(about[0], about[2], program, about[1], None).dirs().state
         if let Some(r) = report.left(state) { report.keep(state, about[1], r) }
         host.leave_with(0)
     }

@@ -6,7 +6,7 @@ Windows.** In the family of Tauri and Electron: the page runs in the system's we
 [Guide](docs/guide.md) · [Coming from Tauri or Electron](docs/compare.md) · [Security](docs/security.md) · [What works](docs/reference.md)
 
 > [!WARNING]
-> **Early: a prototype.** Linux has the most; first versions run on macOS ([what works](docs/macos.md)) and Windows
+> **Early: a prototype.** Linux has the most; first versions run on macOS with Apple silicon ([what works](docs/macos.md)) and Windows
 > ([what works](docs/on-windows.md)), and each change is tested on all three. Like Eider it is alpha, and releases can break your
 > code. The [open issues](https://github.com/eider-lang/eider-alloy/issues) are the roadmap. iOS and Android are not planned before 1.0.
 

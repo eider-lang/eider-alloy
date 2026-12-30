@@ -95,6 +95,12 @@ real one. It exits with 1 when a test fails. The same file runs on Linux, macOS 
 | `click(at)`, `type(at, text)`, `press(key, at)`, `find(at)` | `at` is what a control is called, its label or its text, or a CSS selector. They wait up to five seconds until it is there |
 | `see(text)`, `gone(text)`, `wait(condition)` | wait until the page shows a text, does not, or the condition holds |
 | `answer(path)`, `answer([paths])`, `answer(number)` | what the next dialog answers: files, or a button. A dialog without an answer is closed |
+| `picture(name)` | writes what the window shows into `target/<app>.build/pictures/`, and gives the path of the PNG |
+| `console()` | what the page has told its console in this test: `[{ level, text }]` |
+| `clipboard()`, `clipboard(text)` | the text on the clipboard, or puts one there |
+| `notices()` | the notices that the app shows: `[{ number, title, body, actions }]` |
+| `notice(title)`, `notice(title, button)` | clicks one, or one of its buttons by its id |
+| `clock('2030-12-24T18:00')` | from now on it is that time for `Date` in the page, until the test ends. Timers, and the time in the core, go on as always |
 | `equal(got, wanted)` | compares two values as JSON |
 
 `alloy.invoke` is there too, for tests of the core alone. Clicks and keys are events of the page, not of a real mouse and keyboard, so the browser's own keys, menus and window borders
@@ -102,7 +108,9 @@ are not tested. A page that is loaded again ends its tests. A program from `allo
 
 In a container, WebKit's own sandbox may not start. `WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1` turns it off; use it for tests only.
 
-A test that fails says where: `tests/app.test.js:5`. With `--json` it also has what the page showed.
+In a test the app has a clipboard of its own, and the desktop shows none of its notices: the test does not touch what you are doing.
+
+A test that fails says where: `tests/app.test.js:5`, what the page told its console, and where a picture of the window is. With `--json` it also has the text of the page.
 
 ## Crashes
 

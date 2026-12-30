@@ -51,11 +51,10 @@ Set `app.id` first, and never change it: it names those directories. A scope rea
 
 ```eider
 app.command_with("export", |none: types.Empty, call: command.Call| -> Result[Option[String], String] {
-    let paths = windows.named(call.window).choose(dialog.save("Export the notes", "notes.txt"))
-    if paths.len() == 0 { return Ok(None) }          // the user closed the dialog
-    let (dir, name) = scope.of_file(paths[0])
-    dir.write(name, text.bytes())?
-    Ok(Some(paths[0]))
+    let files = windows.named(call.window).pick(dialog.save("Export the notes", "notes.txt"))
+    if files.len() == 0 { return Ok(None) }          // the user closed the dialog
+    files[0].write(text.bytes())?                    // that file, and nothing beside it
+    Ok(Some(files[0].path))
 })
 ```
 

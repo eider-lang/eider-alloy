@@ -26,7 +26,7 @@ extern "c" fn g_filename_to_uri(path: u64, host: u64, error: u64) -> u64
 
 /// `id` is the app's name for the system, like "org.example.notes"; `name` the one for people, `program` its file, and `version`
 /// that of the app's eider.toml.
-pub type System = { id: String, name: String, program: String, version: String }
+pub type System = { id: String, name: String, program: String, version: String, stand: Option[fn(Option[Notice], i64)] }
 
 /// `actions` are buttons: an id, and what is on it. A click on the notice itself has the id "default" (`App.on_notice`).
 pub type Notice = { title: String, body: String, icon: String, actions: List[(String, String)] }
@@ -86,6 +86,11 @@ fn hex(n: i64) -> String { utf8.lossy(bytes.hex(List[(n % 256) as u8])) }
 impl System {
     /// Shows a notice of the desktop. The number it has got, for `withdraw` and `on_notice`.
     fn notify(self, n: Notice) -> Result[i64, String] uses ffi {
+        if let Some(take) = self.stand { // `alloy test`: nobody is there to see it
+            let number = host.now()
+            take(Some(n), number)
+            return Ok(number)
+        }
         comptime if sys.OS == "macos" {
             let number = host.now() // a notice can outlive the app, so counting from 1 would not do
             appkit.notify(number, n.title, n.body, n.actions)?
@@ -105,6 +110,10 @@ impl System {
     }
 
     fn withdraw(self, number: i64) -> Result[(), String] uses ffi {
+        if let Some(take) = self.stand {
+            take(None, number)
+            return Ok(())
+        }
         comptime if sys.OS == "macos" { return appkit.withdraw(number) }
         comptime if sys.OS == "windows" {
             shell.withdraw(number)

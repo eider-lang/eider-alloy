@@ -12,15 +12,22 @@
 
 import core.sys
 import std.bytes
+import std.serialization
+import std.sync
 import std.utf8
 import alloy.assets
 import alloy.clib
 import alloy.host
+import alloy.types
 import alloy.winscope
 
 extern "c" fn syscall(number: i64, dir: i64, name: u64, how: u64, size: usize) -> i64
 extern "c" fn open(path: u64, flags: i32, mode: i32) -> i32
 extern "c" fn openat(dir: i32, name: u64, flags: i32, mode: i32) -> i32
+extern "c" fn faccessat(dir: i32, name: u64, how: i32, flags: i32) -> i32
+extern "c" fn fchmod(file: i32, mode: u32) -> i32
+extern "c" fn fcopyfile(from: i32, to: i32, state: u64, what: u32) -> i32 // macOS
+extern "c" fn statx(dir: i32, name: u64, flags: i32, what: u32, out: u64) -> i32
 extern "c" fn close(file: i32) -> i32
 extern "c" fn read(file: i32, inout into: List[u8]) -> i64
 extern "c" fn fdopendir(file: i32) -> u64
@@ -74,17 +81,57 @@ fn listed(dir: i32) -> Result[List[String], String] uses ffi {
         close_it(dir)
         return Err(String.from("cannot list it"))
     }
-    // On Intel, `readdir` by this name gives the older record, with a short number of the file before the name.
-    let name_at: u64 = if sys.ARCH == "x86_64" { 8 } else { 21 }
     let mut out: List[String] = List.new()
     while true {
         let one = unsafe { readdir(all) }
         if one == 0 { break }
-        let name = utf8.lossy(clib.text(one + name_at))
+        let name = utf8.lossy(clib.text(one + 21))
         if name != String.from(".") && name != String.from("..") { out.push(name) }
     }
     let done = unsafe { closedir(all) }
     Ok(out)
+}
+
+/// Gives the new `file` the rights of `old`, which it is to replace, or those that the user's new files have. False when `old` may not be written:
+/// to put another in its place would go around that.
+fn like(dir: i32, old: u64, file: i32) -> bool uses ffi {
+    comptime if sys.OS == "linux" {
+        let there = unsafe { faccessat(dir, old, 0, 0) } // whether it is there, then whether it may be written
+        let may = unsafe { faccessat(dir, old, 2, 0) }
+        if there == 0 && may != 0 { return false }
+        let mut mode: u32 = 0
+        let about = unsafe { g_malloc0(256) }
+        let known = unsafe { statx(dir, old, 256, 2, about) }
+        if known == 0 { // of a link, not of what it leads to
+            let b = clib.copied(about + 28, 2)
+            let all = b[0] as u32 + b[1] as u32 * 256
+            if all / 4096 == 8 { mode = all % 512 } // a file
+        }
+        unsafe { g_free(about) }
+        if mode == 0 {
+            mode = 384
+            for line in bytes.split(host.file(String.from("/proc/self/status")), 10) {
+                if bytes.starts_with(line, "Umask:".bytes()) {
+                    let mut mask: u32 = 0
+                    for c in line { if c >= 48 && c <= 55 { mask = mask * 8 + c as u32 - 48 } }
+                    mode = 438 & ~mask
+                }
+            }
+        }
+        let done = unsafe { fchmod(file, mode) }
+    }
+    comptime if sys.OS == "macos" {
+        let there = unsafe { faccessat(dir, old, 0, 0) }
+        let may = unsafe { faccessat(dir, old, 2, 0) }
+        if there == 0 && may != 0 { return false }
+        let mut done = unsafe { fchmod(file, 420) }
+        let from = unsafe { openat(dir, old, 553648132, 0) }
+        if from >= 0 {
+            done = unsafe { fcopyfile(from, file, 0, 7) } // its rights and what else the system knows about it
+            close_it(from)
+        }
+    }
+    true
 }
 
 impl Scope {
@@ -168,7 +215,10 @@ impl Scope {
     }
 
     /// Writes a file, whose directory is there. It has what it had or all of `data`, never a part.
-    fn write(self, name: String, data: List[u8]) -> Result[(), String] uses ffi {
+    fn write(self, name: String, data: List[u8]) -> Result[(), String] uses ffi { self.put(name, data, false) }
+
+    /// `shared`: a document of the user's, with the rights that it had, and not for this user alone.
+    fn put(self, name: String, data: List[u8], shared: bool) -> Result[(), String] uses ffi {
         comptime if sys.OS == "windows" { return if winscope.write(self.root, name, data) { Ok(()) } else { Err("cannot write {name}") } }
         let failed: Result[(), String] = Err("cannot write {name}")
         let (dir, last) = self.parent(name)?
@@ -177,7 +227,7 @@ impl Scope {
         let new = unsafe { g_strndup(fresh) }
         let old = unsafe { g_strndup(last) }
         let file = new_file(dir, new)
-        let mut ok = file >= 0
+        let mut ok = file >= 0 && (!shared || like(dir, old, file))
         let mut from: usize = 0
         while ok && from < data.len() {
             let to = if data.len() - from > 1048576 { from + 1048576 } else { data.len() }
@@ -251,8 +301,88 @@ impl Scope {
             return if file == 0 { None } else { Some(assets.Held(file as i32, name)) } // a handle has 32 bits that count
         }
         match self.open(name, 0) {
-            Ok(file) => Some(assets.Held(file, name))
+            Ok(f) => Some(assets.Held(f, name))
             Err(why) => None
         }
     }
+}
+
+/// One file that the user has chosen: `Window.pick` gives it, or `file` makes it of a path from `on_files` and `on_opened`. It is that
+/// file and nothing beside it.
+pub type File = {
+    name: String, // as the user sees it
+    path: String, // to show, or to keep for the next start: then `file(path)` again
+    dir: Scope,
+    real: String,
+}
+
+/// The file at `path`, which the user has chosen and not a page. When that is a link, it is the file that it leads to now; Windows opens no link.
+pub fn file(path: String) -> File uses ffi {
+    let mut to = path.copy()
+    comptime if sys.OS != "windows" {
+        let at = unsafe { g_strndup(path.bytes()) }
+        let found = unsafe { realpath(at, 0) }
+        if found != 0 {
+            to = utf8.lossy(clib.text(found))
+            unsafe { g_free(found) }
+        }
+        unsafe { g_free(at) }
+    }
+    let (shown_in, name) = of_file(path)
+    let (dir, real) = of_file(to)
+    File(name, path, dir, real)
+}
+
+impl File {
+    fn read(self) -> Result[List[u8], String] uses ffi { said(self.dir.read(self.real), "cannot read {self.name}") }
+
+    /// It has what it had or all of `data`, never a part. It keeps its rights, and is not written when they forbid it.
+    fn write(self, data: List[u8]) -> Result[(), String] uses ffi { said(self.dir.put(self.real, data, true), "cannot write {self.name}") }
+
+    /// The file as an answer of `App.provide`, or None.
+    fn give(self) -> Option[assets.Answer] uses ffi { self.dir.give(self.real) }
+}
+
+fn said[T](r: Result[T, String], why: String) -> Result[T, String] {
+    match r {
+        Ok(v) => Ok(v)
+        Err(e) => Err(why)
+    }
+}
+
+/// What a page gets of a file that the user has chosen: its name to show, and an id to ask for it with.
+@[derive(Serialize, Deserialize, Typed), types.ts(name = "Chosen")]
+pub type Chosen = { id: String, name: String }
+
+/// The files that the page may ask for because the user has chosen them. An id cannot be guessed, and is good until `forget` or the app's end.
+pub type Choices = { all: sync.Lock[Map[String, File]] }
+
+pub fn choices() -> Choices {
+    let none: Map[String, File] = Map.new()
+    Choices(sync.lock(none))
+}
+
+impl Choices {
+    fn add(self, file: File) -> Chosen uses ffi {
+        let id = utf8.lossy(bytes.hex(clib.random(16)))
+        self.all.modify(|inout all: Map[String, File]| -> () { all.insert(id, file) })
+        Chosen(id, file.name)
+    }
+
+    fn get(self, id: String) -> Result[File, String] {
+        match self.all.get().get(id) {
+            Some(f) => Ok(f)
+            None => Err(String.from("this file was not chosen"))
+        }
+    }
+
+    /// For `App.provide`: `app.provide("/chosen/", |id: String| -> Option[assets.Answer] { chosen.give(id) })`.
+    fn give(self, id: String) -> Option[assets.Answer] uses ffi {
+        match self.get(id) {
+            Ok(f) => f.give()
+            Err(why) => None
+        }
+    }
+
+    fn forget(self, id: String) { self.all.modify(|inout all: Map[String, File]| -> () { all.remove(id) }) }
 }

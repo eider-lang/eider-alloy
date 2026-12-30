@@ -44,12 +44,16 @@ import alloy.dialog
 
 let mut ask = dialog.open("Open a note")
 ask.filters = List[(String.from("Notes"), List[String.from("*.txt"), String.from("*.md")])]
-let paths = window.choose(ask)          // empty when the user cancelled
+ask.many = true
+let files = window.pick(ask)            // List[scope.File], empty when the user cancelled
+let text = files[0].read()?             // and .write(bytes), .name, .path
+let folder = window.pick_folder("Open a folder")   // Option[scope.Scope]: what is in it, and nothing outside
 
 let answer = window.message(dialog.question("Throw it away?", "It is not saved.", List[String.from("Discard"), String.from("Keep")]))
 ```
 
-`dialog.save(title, name)` and `dialog.folder(title)` go to `choose` too. `answer` counts the buttons from 0, and is -1 when the
+`dialog.save(title, name)` goes to `pick` too. The app needs no `uses fs` for any of these: what the user chose is what it may use
+([security.md](security.md#files-that-the-user-chooses)). `window.choose(ask)` gives only the paths, also for `dialog.folder(title)`. `answer` counts the buttons from 0, and is -1 when the
 dialog was closed; Enter is the last button. They are modal to their window. Call them in handlers: before `run` there is no window.
 
 ## The clipboard
@@ -68,5 +72,5 @@ clipboard.write(List[(String.from("text/plain"), plain), (String.from("text/html
 app.on_files(|paths: List[String], w: alloy.Window| -> () { .. })
 ```
 
-With it, files that the user drops on a window come to the app with their paths, and the page does not see that drop. Without it the
+`scope.file(path)` makes each a file to read and write. With it, files that the user drops on a window come to the app with their paths, and the page does not see that drop. Without it the
 page gets the drop as in a browser: contents, no paths.

@@ -55,7 +55,7 @@ extern "c" fn _NSGetArgv() -> u64
 extern "c" fn clock_gettime_nsec_np(clock: i32) -> u64
 extern "c" fn gmtime(seconds: u64) -> u64
 extern "c" fn proc_pidpath(process: i32, inout path: List[u8]) -> i32 // macOS
-extern "c" fn realpath(path: u64, into: u64) -> u64
+pub extern "c" fn realpath(path: u64, into: u64) -> u64
 extern "c" fn strftime(inout into: List[u8], format: str, time: u64) -> usize
 extern "c" fn time(into: u64) -> i64
 pub extern "c" fn dlopen(name: str, flags: i32) -> u64

@@ -11,7 +11,7 @@ Most of what follows keeps the first from doing the work of the second.
 | **The same, when it does run** | Call the app's commands | It can call what its window was granted, and no more: `app.grant`, below. Arguments are checked against their types | `scripts/smoke.sh`, `tests/session.ei` |
 | **A frame** in the page, from anywhere | Call the app's commands | The bridge is in the top page only, and each message carries a secret that a frame does not know | `scripts/smoke.sh` |
 | **A page from elsewhere** | Take the place of the app's page | The window stays on the app's own address; new windows are refused | `scripts/smoke.sh` |
-| **A name of a file** from the page | Reach files that the app did not mean | `alloy.scope`, below | `tests/scope.ei` |
+| **A name of a file** from the page | Reach files that the app did not mean | `alloy.scope`, below | `tests/scope.ei`, `tests/dev/desk.test.js` |
 | **An npm package** in the page | All of the above | The same limits: it is code of the page | |
 | **An Eider package** in the backend | Read files, use the network | Eider's compiler refuses what a package was not granted, and `alloy build` stops when a package can do more than `alloy.caps` says ([tools.md](tools.md#what-an-app-can-reach)) | `scripts/tools.sh` |
 | **Another program** of the same user | Read secrets | `system.keep` puts them into the desktop's keyring. On most Linux desktops any program of the user can ask an open keyring | `scripts/system.sh` |
@@ -43,6 +43,28 @@ app.provide("/pictures/", |name: String| -> Option[assets.Answer] { pictures.giv
 
 `read`, `write`, `list`, `remove`, `make_dir` and `give`. The kernel does the check while it opens the file, so `..`, whole paths and links that lead out are
 refused, also when somebody swaps a link in at the right moment. It needs Linux 5.6.
+
+### Files that the user chooses
+
+A dialog is the user's consent for one file. `Window.pick` gives a `scope.File`, which reads and writes that file and nothing beside it, and
+`Window.pick_folder` a scope. When the page is to come back to a file, give it an id instead of the path:
+
+```eider
+let chosen = scope.choices()
+app.command_with("open", |_: types.Empty, call: command.Call| -> Result[List[scope.Chosen], String] {
+    let mut out: List[scope.Chosen] = List.new()
+    for f in windows.named(call.window).pick(dialog.open("Open")) { out.push(chosen.add(f)) }
+    Ok(out)                                                          // [{ id, name }] in the page
+})
+app.command("read", |id: String| -> Result[String, String] { Ok(utf8.lossy(chosen.get(id)?.read()?)) })
+app.provide("/chosen/", |id: String| -> Option[assets.Answer] { chosen.give(id) })  // <video src="/chosen/ID">
+```
+
+An id is random, so the page can only name what the user has chosen. It is good until `chosen.forget(id)` or the end of the app; to open a file again after the
+next start, keep its `path` in the app's own data and use `scope.file(path)`. A chosen link is the file that it leads to at that moment (Windows opens no
+link). `write` replaces the file as a whole, leaves it its rights, and refuses one that the user may not write.
+
+### Without `uses fs`
 
 An app that never says `uses fs` cannot open files in any other way: then a handler that forgets the check does not compile. `alloy caps`
 shows whether that is so.

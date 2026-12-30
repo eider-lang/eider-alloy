@@ -1,11 +1,20 @@
 // scripts/tools.sh changes WORD while `alloy dev` runs this.
 import alloy
+import alloy.assets
+import alloy.dialog
+import alloy.scope
+import alloy.system
 import alloy.types
 import std.env
 import std.fs
+import std.serialization
 import std.time
+import std.utf8
 
 const WEB: List[u8] = comptime embed_dir("web")
+@[derive(Serialize, Deserialize, Typed)]
+type Text = { id: String, text: String }
+
 const WORD: str = "one"
 
 extern "c" fn atoi(text: u64) -> i32
@@ -42,6 +51,52 @@ export fn app_main() uses io, fs, clock, threads, ffi {
     })
     app.command("doomed", |_: types.Empty| -> Result[bool, String] { Ok(env.get("ALLOY_TEST_DOOMED".bytes()).is_some()) })
     app.command("native", |i: i32| -> Result[i32, String] { Ok(number_at(i as u64)) })
+    // for tests/desk.test.js
+    let windows = app.windows()
+    let chosen = scope.choices()
+    app.command("pick", |_: types.Empty| -> Result[List[scope.Chosen], String] {
+        let mut ask = dialog.open("Open")
+        ask.many = true
+        let mut out: List[scope.Chosen] = List.new()
+        for f in windows.named(String.from("main")).pick(ask) { out.push(chosen.add(f)) }
+        Ok(out)
+    })
+    app.command("read", |id: String| -> Result[String, String] { Ok(utf8.lossy(chosen.get(id)?.read()?)) })
+    app.command("write", |t: Text| -> Result[types.Empty, String] {
+        chosen.get(t.id)?.write(t.text.bytes())?
+        Ok(types.Nothing)
+    })
+    app.command("forget", |id: String| -> Result[types.Empty, String] {
+        chosen.forget(id)
+        Ok(types.Nothing)
+    })
+    app.provide("/chosen/", |id: String| -> Option[assets.Answer] { chosen.give(id) })
+    app.command("folder", |name: String| -> Result[Option[String], String] {
+        match windows.named(String.from("main")).pick_folder("Open a folder") {
+            Some(dir) => Ok(Some(utf8.lossy(dir.read(name)?)))
+            None => Ok(None)
+        }
+    })
+    let clipboard = app.clipboard()
+    app.command("copy", |text: String| -> Result[types.Empty, String] {
+        clipboard.set_text(text)
+        Ok(types.Nothing)
+    })
+    app.command("paste", |_: types.Empty| -> Result[Option[String], String] { Ok(clipboard.text()) })
+    let clicked: alloy.Event[String] = app.event("clicked")
+    app.on_notice(|number: i64, action: String| -> () { let told = clicked.emit("{number} {action}") })
+    app.id = String.from("org.example.alloy-dev")
+    let desk = app.system()
+    app.command("remind", |of: String| -> Result[i64, String] {
+        let mut n = system.notice("Reminder", "")
+        n.body = of
+        n.actions = List[(String.from("later"), String.from("Later"))]
+        desk.notify(n)
+    })
+    app.command("enough", |number: i64| -> Result[types.Empty, String] {
+        desk.withdraw(number)?
+        Ok(types.Nothing)
+    })
     app.run()
     print("ok the app\nended")
 }

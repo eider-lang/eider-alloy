@@ -71,7 +71,7 @@ says "a test that fails" 'FAIL bad.test.js: sees nothing: waited 5 seconds for "
 mkdir "$T/no"; printf '#!/bin/sh\nexit 1\n' > "$T/no/Xvfb"; chmod +x "$T/no/Xvfb"
 [ "$(uname)" != Linux ] || got=$(unset DISPLAY WAYLAND_DISPLAY; PATH=$T/no:$PATH; alloy test "$T/tested" 2>&1); code=$?
 if [ "$(uname)" != Linux ]; then echo "skip a display that does not start: this system has one"; elif [ $code = 1 ] && printf '%s\n' "$got" | grep -q "Xvfb did not start"; then echo "ok   a display that does not start"; else echo "FAIL a display that does not start (exit $code): $got"; fail=1; fi
-says "the same as JSON, with the line and the page" '^{"ok":false,"tests":\[.*{"file":"tests/bad.test.js","test":"sees nothing","ok":false,"error":"waited .* the page has .*Greet.*","line":1,"page":"' 1 test "$T/tested" --json
+says "the same as JSON, with the line and the page" '^{"ok":false,"tests":\[.*{"file":"tests/bad.test.js","test":"sees nothing","ok":false,"error":"waited .* the page has .*Greet.*","line":1,"page":".*"picture":".*/pictures/bad-sees-nothing.png"' 1 test "$T/tested" --json
 says "an app without tests" "no files that end in .test.js" 1 test "$here/examples/hello"
 # ALLOY_TRACE names the calls
 { echo stores; sed -e '/^DRIVE$/{' -e "r $here/js/drive.js" -e d -e '}' "$here/js/test.js"; echo "test('stores', async (app) => { await alloy.invoke('store.set', { key: 'k', value: 'v' }) })"; } > "$T/script.js"
@@ -95,6 +95,15 @@ case $got in *"made "*"/installed"*1*version*) echo "ok   an installed alloy" ;;
 mkdir "$T/app" && cp -r "$here/tests/dev/." "$T/app/" && sed "s|ALLOY|$here|" "$here/tests/dev/eider.toml" > "$T/app/eider.toml"
 export ALLOY_TEST_LOG=$T/log
 : > "$T/log"
+# chosen files, and what stands in for the desktop in tests: the last of them is to fail
+mkdir -p "$T/app/tests" "$T/app/target/chosen" && cp "$here/tests/dev/desk.test.js" "$T/app/tests/"
+printf 'of a' > "$T/app/target/chosen/a.txt"; printf 'of b' > "$T/app/target/chosen/b.txt"; echo no > "$T/app/target/outside.txt"
+got=$(alloy test "$T/app" 2>&1); code=$?
+printf '%s\n' "$got" | grep "^ok"
+if [ $code = 1 ] && [ "$(printf '%s\n' "$got" | grep -c '^ok')" = 8 ] && printf '%s\n' "$got" | grep -q 'console: error: something odd'; then echo "ok   alloy test: files, clipboard, notices, time and console"; else echo "FAIL alloy test: files, clipboard, notices, time and console (exit $code): $got"; fail=1; fi
+for p in desk-the-page desk-fails-to-see-what-it-tells; do
+  [ "$(head -c 4 "$T/app/target/app.build/pictures/$p.png" | tail -c 3)" = PNG ] && echo "ok   alloy test: $p.png" || { echo "FAIL alloy test: no $p.png"; fail=1; }
+done
 printf '#!/bin/sh\necho $$ > "$0.pid"\nexec "%s" dev "%s"\n' "$here/target/alloy" "$T/app" > "$T/dev"; chmod +x "$T/dev"
 heard() { # what the page has to say, within 20 seconds
   for i in $(seq 200); do [ "$(tail -1 "$T/log")" = "$1" ] && { echo "ok   $2"; return; }; kill -0 $window 2>/dev/null || break; sleep 0.1; done

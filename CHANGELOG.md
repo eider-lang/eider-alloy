@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.11.9 (2026-12-30)
+
+- `Window.pick` gives the files that the user chooses as `scope.File`, which can be read and written, and nothing beside them; `Window.pick_folder` gives a folder the same way. `scope.choices` lets the page come back to a chosen file by an id, without paths (docs/security.md).
+- Such a file keeps its rights when it is written, and is not written when they forbid it. `Scope.write` makes files for the user alone, as before.
+- `alloy test` can take pictures, read the page's console, the clipboard and the app's notices, click a notice, and set the time of the page (docs/tools.md). A test that fails says what the console had, and leaves a picture of the window.
+- In `alloy test` the app has a clipboard of its own, and its notices do not appear on the desktop.
+- On macOS, Alloy is for Apple silicon only. Intel Macs are no longer supported.
+
 ## 0.11.8 (2026-12-30)
 
 - The helpers for React, Vue, Solid, Svelte, Preact and Lit take the name of a command, `useCommand('greet')`, and know its types from your Eider code: the editor completes the name, and a wrong argument stops the build.

@@ -156,15 +156,13 @@ fn prepare(a: App) -> Result[bool, String] uses io, fs, net {
 /// macOS: what `prepare` and `link` are there. Its linker takes no name on trust, so the program has the names of the Linux engine in it; to call one
 /// would end it, and nothing does (alloy.host). Three of GLib's that all modules use are C's own there, in other words.
 fn prepare_mac(a: App, names: List[String], build: String, more: String) -> Result[bool, String] uses fs {
-    let arm = sys.ARCH == "aarch64"
-    let go = if arm { "b" } else { "jmp" }
-    let one = if arm { "mov x1, #1" } else { "movl $1, %esi" }
-    let mut text = ".text\n.p2align 2\n.globl _g_free\n_g_free: {go} _free\n.globl _g_strndup\n_g_strndup: {go} _strndup\n.globl _g_malloc0\n_g_malloc0:\n{one}\n{go} _calloc\n"
+    if sys.ARCH != "aarch64" { return Err(String.from("on macOS, Alloy is for Apple silicon only")) }
+    let mut text = String.from(".text\n.p2align 2\n.globl _g_free\n_g_free: b _free\n.globl _g_strndup\n_g_strndup: b _strndup\n.globl _g_malloc0\n_g_malloc0:\nmov x1, #1\nb _calloc\n")
     for n in names { if n != String.from("g_free") && n != String.from("g_strndup") && n != String.from("g_malloc0") { text.append(".globl _{n}\n_{n}:\n") } }
-    text.push_str(if arm { "brk #1\n" } else { "ud2\n" })
+    text.push_str("brk #1\n")
     let wrote = fs.write_text("{a.out}/engine.s".bytes(), text)?
     let about = quoted("{a.about.id}\n{a.about.version}\n{a.about.name}\n{build}")
-    fs.write_text("{a.out}/app.s".bytes(), ".text\n.p2align 2\n.globl _alloy_app_main\n_alloy_app_main: {go} _eider_app_main\n.section __TEXT,__const\n.globl _alloy_about\n_alloy_about:\n.asciz {about}\n{more}")?
+    fs.write_text("{a.out}/app.s".bytes(), ".text\n.p2align 2\n.globl _alloy_app_main\n_alloy_app_main: b _eider_app_main\n.section __TEXT,__const\n.globl _alloy_about\n_alloy_about:\n.asciz {about}\n{more}")?
     Ok(true)
 }
 

@@ -45,7 +45,10 @@ pub fn run_all(a: build.App, home: String, json: bool) -> Result[(bool, String),
     let mut good = true
     let mut found: List[String] = List.new()
     let mut around = page.filled(fs.read_text("{home}/js/test.js".bytes())?, "DRIVE", fs.read_text("{home}/js/drive.js".bytes())?)
-    around = strings.replace(strings.replace(around, "'FORMAT'", if json { "'json'" } else { "'text'" }), "'LINES'", "{strings.lines(around).len()}")
+    around = strings.replace(strings.replace(strings.replace(around, "'FORMAT'", if json { "'json'" } else { "'text'" }), "'PICTURES'", say.text("{a.out}/pictures")), "'LINES'", "{strings.lines(around).len()}")
+    let old = fs.remove_all("{a.out}/pictures".bytes())
+    let pictures = fs.mkdir_all("{a.out}/pictures".bytes())?
+    let console = fs.write_text("{a.out}/test.js.js".bytes(), fs.read_text("{home}/js/console.js".bytes())?)?
     for f in files {
         let place = "{a.out}/test.home"
         let gone = fs.remove_all(place.bytes())

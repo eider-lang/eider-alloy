@@ -1,6 +1,8 @@
 // The well-known tricks with names, against real files.
 // links GLib
 import alloy.scope
+import core.sys
+import std.fd
 import std.fs
 import std.proc
 import std.utf8
@@ -49,6 +51,28 @@ fn main() uses io, fs, net, ffi {
         for n in fs.sort(names) { line.append(" {utf8.lossy(n)}") }
         print("in {name}:{line}")
     }
+    // A file that the user has chosen, by the path that a dialog gives.
+    let a = fs.write("{top}/doc".bytes(), "old".bytes())
+    let l6 = fs.symlink("doc".bytes(), "{top}/short".bytes())
+    let doc = scope.file(if sys.OS == "windows" { "{top}/doc" } else { "{top}/short" })
+    let was = if sys.OS == "windows" { "doc" } else { "short" }
+    let mut fine = doc.name == String.from(was)
+    print("chosen: {fine} {utf8.lossy(doc.read().unwrap())}")
+    let other = scope.file("{top}/none/new")
+    let how = said(other.write("x".bytes()))
+    print("into no folder: {how}")
+    if sys.OS != "windows" {
+        let m = fs.chmod("{top}/doc".bytes(), 416)
+        fine = said(doc.write("new".bytes())) == "done" && fs.stat("{top}/doc".bytes()).unwrap().mode % 512 == 416 && fd.stat_path("{top}/short".bytes(), false).unwrap().kind != fs.stat("{top}/doc".bytes()).unwrap().kind
+        let n = scope.file("{top}/fresh")
+        fine = fine && said(n.write("x".bytes())) == "done" && fs.stat("{top}/fresh".bytes()).unwrap().mode % 512 > 384
+        let locked = fs.chmod("{top}/doc".bytes(), 256)
+        fine = fine && said(doc.write("no".bytes())) == "refused"
+        let gone = fs.remove_all("{top}/doc".bytes())
+        let l7 = fs.symlink("../../etc/passwd".bytes(), "{top}/doc".bytes()) // somebody puts a link there after the choice
+        fine = fine && doc.read().is_err()
+    } else { let w = said(doc.write("new".bytes())) }
+    print("it keeps its rights: {fine}")
     let gone = fs.remove_all(top.bytes())
 }
 

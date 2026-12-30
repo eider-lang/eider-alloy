@@ -41,3 +41,6 @@ in sub: b.txt new.txt
 in ..:
 in up:
 in a.txt:
+chosen: true old
+into no folder: refused
+it keeps its rights: true
