@@ -249,7 +249,7 @@ pub fn whole(word: String) -> String uses ffi {
 
 /// Windows: where the program keeps the number of this name, in memory that the build has given it (tool/build.ei).
 fn kept(name: str) -> u64 uses ffi {
-    let all = List["alloy-again", "alloy-program", "alloy-quit", "alloy-queue", "alloy-desk", "alloy-origin", "alloy-once", "alloy-id", "alloy-icon", "alloy-clip", "alloy-forgets", "alloy-notice", "alloy-environment", "alloy-screen", "alloy-dark", "alloy-taskbar", "alloy-news", "alloy-wake"]
+    let all = List["alloy-again", "alloy-program", "alloy-quit", "alloy-queue", "alloy-desk", "alloy-origin", "alloy-once", "alloy-id", "alloy-icon", "alloy-clip", "alloy-forgets", "alloy-notice", "alloy-environment", "alloy-screen", "alloy-dark", "alloy-taskbar", "alloy-news", "alloy-wake", "alloy-button", "alloy-badge", "alloy-progress", "alloy-signed", "alloy-list"]
     for i in 0..all.len() { if all[i] == name { return clib.address("alloy_state") + i as u64 * 8 } }
     panic("alloy: no place for {name}")
 }
