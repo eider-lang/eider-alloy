@@ -50,7 +50,10 @@ fn display(a: build.App, inout made: List[child.Child]) -> Result[String, String
     if sys.OS != "linux" || build.variable("DISPLAY").len() > 0 || build.variable("WAYLAND_DISPLAY").len() > 0 { return Ok(String.from("")) }
     if !run.has("Xvfb") { return Err(String.from("there is no display here, and no Xvfb, which makes one")) }
     let said = "{a.out}/display"
-    let x = child.start_with(run.words(List["Xvfb", "-displayfd", "1", "-screen", "0", "1280x800x24"]), child.options().with_stdout(child.File(said.bytes())).with_stderr(child.Null).with_group())?
+    let number = 20100 + time.mono_ms() % 20000 // not one that `alloy test` takes, nor another of these
+    let mut words = run.words(List["Xvfb", "-displayfd", "1", "-screen", "0", "1280x800x24"])
+    words.push(":{number}".bytes())
+    let x = child.start_with(words, child.options().with_stdout(child.File(said.bytes())).with_stderr(child.Null).with_group())?
     made.push(x)
     for i in 0..100 {
         let number = strings.trim(fs.read_text(said.bytes()).unwrap_or(String.from("")))

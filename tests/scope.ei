@@ -67,7 +67,8 @@ fn main() uses io, fs, net, ffi {
         let n = scope.file("{top}/fresh")
         fine = fine && said(n.write("x".bytes())) == "done" && fs.stat("{top}/fresh".bytes()).unwrap().mode % 512 > 384
         let locked = fs.chmod("{top}/doc".bytes(), 256)
-        fine = fine && said(doc.write("no".bytes())) == "refused"
+        let me = proc.output(List["id".bytes(), "-u".bytes()]).unwrap()
+        fine = fine && (utf8.lossy(bytes_of(me.out)) == String.from("0") || said(doc.write("no".bytes())) == "refused") // root may
         let gone = fs.remove_all("{top}/doc".bytes())
         let l7 = fs.symlink("../../etc/passwd".bytes(), "{top}/doc".bytes()) // somebody puts a link there after the choice
         fine = fine && doc.read().is_err()

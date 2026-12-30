@@ -6,6 +6,7 @@
 - Such a file keeps its rights when it is written, and is not written when they forbid it. `Scope.write` makes files for the user alone, as before.
 - `alloy test` can take pictures, read the page's console, the clipboard and the app's notices, click a notice, and set the time of the page (docs/tools.md). A test that fails says what the console had, and leaves a picture of the window.
 - In `alloy test` the app has a clipboard of its own, and its notices do not appear on the desktop.
+- Linux without a display: several `alloy test` or `alloy dev` at the same time no longer take each other's.
 - On macOS, Alloy is for Apple silicon only. Intel Macs are no longer supported.
 
 ## 0.11.8 (2026-12-30)

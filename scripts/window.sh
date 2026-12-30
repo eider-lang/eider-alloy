@@ -107,7 +107,7 @@ in_window() {
   d=$T/$1
   mkdir -m 700 "$d" "$d/home"
   u=
-  Xvfb -displayfd 3 -screen 0 1024x768x24 3> "$d/display" 2> "$d/xvfb.log" &
+  Xvfb :$(sh -c 'echo $((40100 + $$ % 19000))') -displayfd 3 -screen 0 1024x768x24 3> "$d/display" 2> "$d/xvfb.log" &
   x=$!
   for i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$d/display" ] && break; sleep 0.5; done
   if [ -s "$d/display" ]; then

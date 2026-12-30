@@ -19,8 +19,9 @@ const FAILED: i32 = 3
 
 const SANDBOX: str = "WebKit's sandbox does not start in this container. For tests, and only there: export WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1"
 
-/// Runs a program on a display of its own, whose number Xvfb chooses.
-const DISPLAY: str = "d=$ALLOY_TEST_HOME/display; for t in 1 2; do Xvfb -displayfd 3 -screen 0 1280x800x24 3> \"$d\" 2> /dev/null & x=$!; for i in $(seq 40); do [ -s \"$d\" ] && break 2; kill -0 $x 2> /dev/null || break; sleep 0.25; done; kill $x 2> /dev/null; done; if [ ! -s \"$d\" ]; then echo 'Xvfb did not start' >&2; exit 4; fi; DISPLAY=:$(cat \"$d\") \"$@\"; code=$?; kill $x; exit $code"
+/// Runs a program on a display of its own. Its number comes from that of the process: left to choose, two that start or end at the same time can
+/// take each other's.
+const DISPLAY: str = "d=$ALLOY_TEST_HOME/display; for t in 1 2; do Xvfb :$((100 + ($$ + t * 7919) % 20000)) -displayfd 3 -screen 0 1280x800x24 3> \"$d\" 2> /dev/null & x=$!; for i in $(seq 40); do [ -s \"$d\" ] && break 2; kill -0 $x 2> /dev/null || break; sleep 0.25; done; kill $x 2> /dev/null; done; if [ ! -s \"$d\" ]; then echo 'Xvfb did not start' >&2; exit 4; fi; DISPLAY=:$(cat \"$d\") \"$@\"; code=$?; kill $x; wait $x 2> /dev/null; exit $code"
 
 /// Whether all went well, and with `json` what came of each test.
 pub fn run_all(a: build.App, home: String, json: bool) -> Result[(bool, String), String] uses io, fs, net {
