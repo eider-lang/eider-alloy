@@ -154,7 +154,7 @@ export fn app_main() uses io, fs, threads, ffi {
         let place = sys.to_string(desktop.unwrap())
         let told = fs.write("{place}/do".bytes(), what.bytes())
         let path = "{place}/{what}"
-        for i in 0..300 {
+        for i in 0..600 { // a slow Mac types a path in 15 seconds
             if let Ok(b) = fs.read(path.bytes()) {
                 if b.len() > 0 { return Ok(sys.to_string(b)) }
             }
