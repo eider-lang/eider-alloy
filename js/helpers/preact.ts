@@ -41,7 +41,8 @@ export function useStream<S extends StreamName>(stream: S): StreamState<StreamVa
 /** Calls `listener` with each event of this name, as long as the component is there. */
 export function useEvent<E extends EventName>(event: E, listener: (value: EventValue<E>) => void): void {
   const current = useCurrent(listener)
-  useEffect(() => alloy.on(event, (value) => current.current(value)), [event])
+  // Before it is painted: a click on it may already cause the first event.
+  useLayoutEffect(() => alloy.on(event, (value) => current.current(value)), [event])
 }
 
 /** The value of the latest event of this name; `initial` until there is one. */
