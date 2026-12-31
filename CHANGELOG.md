@@ -4,6 +4,7 @@
 
 - Needs Eider 0.12. In your app set `eider = "0.12"` Alloy and `sqlite` to 0.12.0, and `json` to 0.12.1, which is faster. Alloy's own functions are as they were, and fail with a `String` as before.
 - What changes is Eider's own library: its functions for files, the network and programs now fail with `ioerror.Error`. Where a `String` is needed, as in a command that returns `Result[T, String]`, `fs.read(path)?` becomes `match`, or `fs.read(path).map_err(|e| -> String { e.message })?`. The compiler names each place.
+- `alloy dev` builds once when a file is saved. It could look while the file was half written, and then built it twice or said that it was wrong; the second start also took the answer from an `alloy page` that ran just then.
 - `alloy test` on Linux without a display: it removes the display number of the test before, and says so when a display ends before its test.
 - Tested on macOS 15 and 27.
 

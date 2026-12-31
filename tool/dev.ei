@@ -174,8 +174,15 @@ fn watch(a: build.App, url: String, page: bool, display: String) -> Result[i32, 
             stop(a, app)
             return Ok(130)
         }
-        let now = sources(a, page)
+        let mut now = sources(a, page)
         if now == seen { continue }
+        // A file is often emptied and then written: what is seen in between would be built, and the rest of it taken for another change.
+        while true {
+            time.sleep_ms(100)
+            let later = sources(a, page)
+            if later == now { break }
+            now = later
+        }
         seen = now
         let from = time.mono_ms()
         match build.build(a, build.Dev) {

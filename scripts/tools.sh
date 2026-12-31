@@ -109,7 +109,7 @@ heard() { # what the page has to say, within 20 seconds
   for i in $(seq 200); do [ "$(tail -1 "$T/log")" = "$1" ] && { echo "ok   $2"; return; }; kill -0 $window 2>/dev/null || break; sleep 0.1; done
   echo "FAIL $2: $(tail -1 "$T/log")"; fail=1
 }
-word() { sed "s/^const WORD.*/const WORD: $1/" "$T/app/main.ei" > "$T/main.ei" && cat "$T/main.ei" > "$T/app/main.ei"; }
+word() { sed "s/^const WORD.*/const WORD: $1/" "$T/app/main.ei" > "$T/main.ei" && : > "$T/app/main.ei" && sleep 0.05 && cat "$T/main.ei" > "$T/app/main.ei"; } # as editors save: emptied, then written
 for e in $engine; do
   : > "$T/log"; word 'str = "one"'
   in_window "$e" "$T/dev" "$e" "$e" & window=$!
@@ -152,6 +152,7 @@ for e in $engine; do
   kill "$(cat "$T/dev.pid")"
   wait $window; code=$?
   grep "built again" "$T/$e/err"
+  [ "$(grep -c "built again" "$T/$e/err")" = 2 ] && echo "ok   $e: once for each change" || { echo "FAIL $e: not once for each change"; fail=1; }
   grep -q "^How to fix it" "$T/$e/err" && echo "ok   $e: alloy dev says how to fix a crash" || { echo "FAIL $e: no advice"; fail=1; }
   ! grep -q " app$" "$T/reports.log" && echo "ok   $e: and closed in order each time" || { echo "FAIL $e: it did not close in order"; fail=1; }
   # a crash in native code: in C's atoi, which the app has given 8 for an address
