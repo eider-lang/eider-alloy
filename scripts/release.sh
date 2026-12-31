@@ -5,7 +5,7 @@
 #   sh scripts/release.sh --dry    check, and print what would be published
 #
 # Refuses when something is not committed or not pushed, the version is out already, CHANGELOG.md has no section for it,
-# or CI has not passed on this very commit. Before it: set VERSION, `scripts/version.sh sync`, rename "Unreleased", push.
+# or the checks on Linux, Windows and macOS have not all passed on this very commit. Before it: set VERSION, `scripts/version.sh sync`, rename "Unreleased", push.
 here=$(cd "$(dirname "$0")/.." && pwd -P)
 cd "$here" || exit 1
 die() { echo "release.sh: $*" >&2; exit 1; }
@@ -17,9 +17,9 @@ head=$(git rev-parse HEAD)
 ! git rev-parse -q --verify "refs/tags/v$v" > /dev/null || die "v$v exists"
 notes=$(awk -v v="$v" '/^## /{ on = ($2 == v); next } on' CHANGELOG.md | sed '/./,$!d')
 [ -n "$notes" ] || die "CHANGELOG.md has no section \"## $v\""
-for w in CI Windows; do
+for w in CI Windows macOS; do
   ci=$(gh run list --workflow $w --commit "$head" --limit 1 --json conclusion --jq '.[0].conclusion')
-  [ "$ci" = success ] || die "$w on $head: ${ci:-not finished}"
+  [ "$ci" = success ] || die "$w on $head: ${ci:-not finished, or not started, as not every push starts it: gh workflow run $w}"
 done
 echo "eider-alloy $v at $head"
 [ "$1" != --dry ] || { echo "$notes"; exit 0; }
