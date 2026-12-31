@@ -244,7 +244,12 @@
       held.style = 'position: fixed; inset: 0; background: silver'
       held.addEventListener('dragstart', (event) => { event.preventDefault(); alloy.invoke('carry', `${from}/two.dat`) })
       if (!(await act('carry')).startsWith('nobody')) {
-        const carried = await alloy.invoke('heard')
+        let carried = await alloy.invoke('heard')
+        for (let again = 2; mac && again < 4 && carried === null; again++) { // #53: macOS 27 sometimes offers a drag to no window
+          lines.push(`     a drag found no window (#53), try ${again}`)
+          await act(`carry${again}`)
+          carried = await alloy.invoke('heard')
+        }
         check(`a file dragged out of a page, and dropped: ${carried}`, carried === `file ${from}/two.dat`)
       }
       held.remove()

@@ -57,7 +57,7 @@ user() {
     case $what in
       signs) sleep 1; see signs ;;
       through) did=$(middle) ;;
-      carry) carry 2>> "$T/user.log" ;;
+      carry*) carry 2>> "$T/user.log" ;;
       place) mkdir "$T/files"; echo one > "$T/files/one.txt"; echo two > "$T/files/two.dat"; did=$(cd "$T/files" && pwd -P) ;;
       open) sleep 0.5; keys 'keystroke "o" using command down' ;;
       pick) sleep 2; see pick; keys 'keystroke "g" using {command down, shift down}'; sleep 1; keys "keystroke \"$T_REAL/files/one.txt\""; sleep 1; keys 'key code 36'; sleep 1; keys 'key code 36' ;;
