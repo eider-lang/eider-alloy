@@ -2,7 +2,7 @@
 name = "alloy"
 version = "0.12.0"
 eider = "0.12"
-description = "Desktop apps for Linux, macOS and Windows with a web UI in the system's webview and a native Eider core (early: Linux prototype)"
+description = "Desktop apps for Linux, macOS and Windows with a web UI in the system's webview and a native Eider core"
 
 # the format of what crosses between Eider and the page
 [deps.json]
