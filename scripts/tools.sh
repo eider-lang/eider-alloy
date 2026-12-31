@@ -123,6 +123,7 @@ for e in $engine; do
   says "$e: it clicks" 'pressed 1' 0 page click Again "--in=$T/app"
   says "$e: and says what else there is" 'the page has .*"Again"' 1 page click Agian "--in=$T/app"
   says "$e: it calls a command" '^{"ok":true,"value":"two 0.3.7"}$' 0 page call word null --json "--in=$T/app"
+  says "$e: and Eider's cryptography" '"value":"32 186 173"' 0 page call digest '"abc"' --json "--in=$T/app"
   says "$e: it runs JavaScript" '^42$' 0 page eval '6 * 7' "--in=$T/app"
   says "$e: or says that it is none" 'this is no JavaScript' 1 page eval '6 *' "--in=$T/app"
   got=$(alloy page eval 'void setTimeout(() => missing.at)' "--in=$T/app"; sleep 0.3)

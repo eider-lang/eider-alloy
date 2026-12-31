@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.12.1 (2026-12-31)
+
+- An app whose Eider code uses TLS builds, as with `pool.system()` of eider-http for an `https` address. Before, `alloy build` ended with undefined `ec_crypto_` functions. It links what the compiler says the app needs, so the same goes for C libraries that a package names under `[ffi] libs` (#54).
+- That needs Eider 0.12.6 (`eider upgrade`); other apps build with any 0.12.
+- `scripts/release.sh` publishes only what passed on macOS too.
+
 ## 0.12.0 (2026-12-31)
 
 - Needs Eider 0.12. In your app set `eider = "0.12"`, Alloy and `sqlite` to 0.12.0, and `json` to 0.12.1, which is faster. Alloy's own functions are as they were, and fail with a `String` as before.

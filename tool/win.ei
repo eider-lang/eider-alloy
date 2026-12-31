@@ -133,8 +133,8 @@ pub fn prepare(out: String, from: String, names: List[String], about: String, ap
     Ok(true)
 }
 
-/// What is linked, after the compiler and before the flags of the user. `quiet`: without a console of its own.
-pub fn link(out: String, to: String, mark: str, quiet: bool) -> Result[List[List[u8]], error.Failure] uses fs {
+/// What is linked, after the compiler and before the flags of the user, with what the app `needs` beside itself. `quiet`: without a console of its own.
+pub fn link(out: String, to: String, mark: str, quiet: bool, needs: List[List[u8]]) -> Result[List[List[u8]], error.Failure] uses fs {
     let mut argv = List["-o".bytes(), to.bytes(), "app.s".bytes(), "engine.s".bytes(), "app.res".bytes()]
     if mark.len() > 0 {
         // A file for each, because `alloy build` may link two.
@@ -142,6 +142,7 @@ pub fn link(out: String, to: String, mark: str, quiet: bool) -> Result[List[List
         argv.push("{mark}.s".bytes())
     }
     argv.push("libapp.a".bytes())
+    argv.extend(needs)
     if quiet { argv.push("-mwindows".bytes()) }
     for l in List["user32", "gdi32", "shell32", "shlwapi", "ole32", "oleaut32", "advapi32", "dwmapi", "shcore", "wtsapi32", "winhttp", "bcrypt", "ntdll"] { argv.push("-l{l}".bytes()) }
     Ok(argv)

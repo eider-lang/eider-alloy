@@ -5,6 +5,7 @@ import alloy.dialog
 import alloy.scope
 import alloy.system
 import alloy.types
+import core.crypto
 import std.env
 import std.fs
 import std.serialization
@@ -35,6 +36,11 @@ export fn app_main() uses io, fs, clock, threads, ffi {
     app.command("slow", |i: i32| -> Result[i32, String] {
         time.sleep_ms(2000)
         Ok(i)
+    })
+    // Eider's own cryptography, as TLS uses it: a library that the program has to be linked with
+    app.command("digest", |text: String| -> Result[String, String] {
+        let all = crypto.hash(crypto.SHA256, text.bytes()).map_err(|e| -> String { "{e}" })?
+        Ok("{all.len()} {all[0]} {all[31]}")
     })
     // for `alloy crash`
     app.command("item", |i: i32| -> Result[i32, String] {

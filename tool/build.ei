@@ -86,6 +86,26 @@ fn compile(a: App, what: What) -> Result[bool, error.Failure] uses io, fs, net {
     step(argv, a.dir, "{a.out}/build.log")
 }
 
+/// What the compiled app needs beside itself, in the compiler's words: Eider's own cryptography for TLS, and the C libraries of its packages.
+fn needs(a: App) -> List[List[u8]] uses fs {
+    let mut out: List[List[u8]] = List.new()
+    for line in strings.lines(fs.read_text("{a.out}/build.log".bytes()).unwrap_or(String.from(""))) {
+        if let Some(word) = strings.strip_prefix(strings.trim(line), "link with ") { out.push(word.bytes()) }
+    }
+    out
+}
+
+/// Links, and says what is wrong when the Eider is one that does not say what the app needs.
+fn joined(a: App, argv: List[List[u8]]) -> Result[bool, error.Failure] uses io, fs, net {
+    match step(argv, a.out, "{a.out}/link.log") {
+        Ok(done) => Ok(done)
+        Err(e) => {
+            if needs(a).len() == 0 && strings.contains("{e}", "ec_crypto_") { return error.fail("An app that uses TLS or cryptography from Eider needs Eider 0.12.6 or newer to build: eider upgrade") }
+            Err(e)
+        }
+    }
+}
+
 fn changed(path: String) -> i64 uses fs {
     match fs.stat(path.bytes()) {
         Ok(s) => s.mtime_ns
@@ -177,13 +197,13 @@ fn prepare_win(a: App, from: String, names: List[String], build: String, more: S
 
 fn link_win(a: App, to: String, mark: str) -> Result[bool, error.Failure] uses io, fs, net {
     let mut argv = List[cc().bytes()]
-    argv.extend(win.link(a.out, to, mark, mark.len() == 0)?)
+    argv.extend(win.link(a.out, to, mark, mark.len() == 0, needs(a))?)
     for flag in strings.fields(variable("CFLAGS")) { argv.push(flag.bytes()) }
     // A program that runs, as in `alloy dev`, cannot be written, but it can have another name.
     let old = "{a.out}/before-{mark}.exe"
     let gone = fs.remove_all(old.bytes())
     let moved = fs.exists(to.bytes()) && fs.rename(to.bytes(), old.bytes()).is_ok()
-    let done = step(argv, a.out, "{a.out}/link.log")
+    let done = joined(a, argv)
     if done.is_err() && moved { let back = fs.rename(old.bytes(), to.bytes()) }
     done
 }
@@ -196,7 +216,8 @@ fn link_mac(a: App, to: String, mark: str) -> Result[bool, error.Failure] uses i
         argv.push("-framework".bytes())
         argv.push(f.bytes())
     }
-    step(argv, a.out, "{a.out}/link.log")
+    argv.extend(needs(a))
+    joined(a, argv)
 }
 
 /// `mark` is a name that the program finds in itself (webkitgtk.marked).
@@ -208,9 +229,10 @@ fn link(a: App, to: String, mark: str) -> Result[bool, error.Failure] uses io, f
     argv.push("-Wl,--defsym=main=eider_alloy__start,--defsym=alloy_app_main=eider_app_main,-z,lazy,--export-dynamic-symbol=alloy_about,--export-dynamic-symbol=alloy_crash,--export-dynamic-symbol=alloy_on_signal".bytes())
     for m in List["webkitgtk", "gtk", "bus"] { argv.push("-Wl,--export-dynamic-symbol=eider_{m}__*".bytes()) }
     if mark.len() > 0 { argv.push("-Wl,--defsym={mark}=eider_app_main,--export-dynamic-symbol={mark}".bytes()) }
+    argv.extend(needs(a))
     argv.push("-lm".bytes())
     argv.push("-lpthread".bytes())
-    step(argv, a.out, "{a.out}/link.log")
+    joined(a, argv)
 }
 
 /// The app's commands as TypeScript: a program with this mark prints them instead of opening its window. For it, `app_main` runs up

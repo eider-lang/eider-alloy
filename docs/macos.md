@@ -10,7 +10,7 @@ mise use -g github:eider-lang/eider-lang
 mise offers a release about a day after it is made; `--minimum-release-age 0s` gets it at once. Or without mise:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/eider-lang/eider-lang/v0.12.0/install.sh | sh -s -- --toolchain-version 0.12
+curl -fsSL https://raw.githubusercontent.com/eider-lang/eider-lang/v0.12.6/install.sh | sh -s -- --toolchain-version 0.12
 ```
 
 **Build apps again that Eider 0.11.0 or 0.11.1 has built for macOS.** With those a program can end without a word, rarely, when one of its threads ends
