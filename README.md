@@ -14,6 +14,7 @@ Windows.** In the family of Tauri and Electron: the page runs in the system's we
   about 560 KB.
 - **Commands with types.** A page calls Eider functions. The build writes their types as TypeScript, so a page that disagrees with its
   backend does not compile.
+- **Or commands in TypeScript**, with Node's modules, in a process that reaches only the app's own directories unless you say more. On Linux and macOS: [typescript.md](docs/typescript.md).
 - **A closed page.** It runs only the app's own scripts, calls only registered commands and cannot leave the app, without any setting.
 - **Your framework, or none.** React, Vue, Solid 2, Svelte, Preact, Lit and Angular are each tested in a real window, with hot reload.
 - **It keeps running.** Handlers run beside each other and never on the UI thread. One that crashes rejects its call, and the app goes on.
@@ -34,7 +35,7 @@ The first command builds `alloy` on your machine and puts it into `~/.local/bin`
 An app of your own, from a template (`html`, `react`, `vue`, `solid`, `svelte`, `preact` or `lit`):
 
 ```sh
-alloy new html hello
+alloy new html hello       # with --typescript its commands are in TypeScript
 cd hello && alloy dev      # opens the app and follows your changes
 alloy build                # target/hello, a single program
 ```
@@ -74,6 +75,7 @@ await alloy.invoke('greet', 42)    // does not compile: the types come from the 
 | [guide.md](docs/guide.md) | from nothing to an app that updates itself |
 | [compare.md](docs/compare.md) | coming from Tauri or Electron, and when to choose something else |
 | [commands.md](docs/commands.md) | commands, streams, events, cancelling, binary data |
+| [typescript.md](docs/typescript.md) | commands in TypeScript: what they may reach, and what they cost |
 | [web.md](docs/web.md) | web frameworks, hot reload, static exports of Next, Nuxt, SvelteKit, SolidStart and Astro |
 | [windows.md](docs/windows.md), [desktop.md](docs/desktop.md), [system.md](docs/system.md) | windows; menus, dialogs, the clipboard and files; notices, the tray, settings and secrets |
 | [security.md](docs/security.md) | what Alloy protects from what, and what it does not stop |
@@ -86,7 +88,7 @@ await alloy.invoke('greet', 42)    // does not compile: the types come from the 
 - **The backend is not confined while the app runs.** `alloy build` stops when a package has come to reach files, the network or C; limits at
   run time are planned. [What Alloy does not stop](docs/security.md#what-alloy-does-not-stop) has the rest.
 - **The page looks as the system's engine shows it.** A pinned engine that renders the same everywhere is planned, not built.
-- **The core is Eider.** Backends in TypeScript, on [eider-bao](https://github.com/eider-lang/eider-bao), are planned, not built.
+- **The core is Eider.** Commands can be in TypeScript, but not windows and menus, and not on Windows yet. That adds about 30 MB to a package.
 - [When not to choose Alloy](docs/compare.md#when-not-to-choose-alloy) is the honest list for a decision.
 
 ## Development

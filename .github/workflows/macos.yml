@@ -2,7 +2,7 @@ name: macOS
 on:
   push:
     branches: [main, macos-window]
-    paths: ['*.ei', eider.toml, 'tool/**', 'tests/smoke/**', 'tests/macos/**', scripts/alloy.sh, scripts/window.sh, scripts/updates.sh, 'tests/updates/**', scripts/tools.sh, 'tests/dev/**', 'examples/notes/**', 'js/**', .github/workflows/macos.yml]
+    paths: ['*.ei', eider.toml, 'tool/**', 'tests/smoke/**', 'tests/macos/**', scripts/alloy.sh, scripts/window.sh, scripts/updates.sh, 'tests/updates/**', scripts/tools.sh, 'tests/dev/**', 'examples/notes/**', 'js/**', 'templates/**', 'tests/templates/backend/**', scripts/templates.sh, .github/workflows/macos.yml]
   workflow_dispatch:
 permissions:
   contents: read
@@ -34,6 +34,9 @@ jobs:
       - name: alloy test, dev, page and crash
         if: always()
         run: sh scripts/tools.sh dev
+      - name: Commands in TypeScript
+        if: always()
+        run: sh scripts/templates.sh typescript
       - name: Updates, on one of them
         if: always() && matrix.os == 'xcode-27'
         run: sh scripts/updates.sh

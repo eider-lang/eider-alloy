@@ -4,11 +4,13 @@
 #
 #   sh scripts/templates.sh               all of them
 #   sh scripts/templates.sh react vue     only these
+#   sh scripts/templates.sh typescript    React's with its commands in TypeScript (tests/templates/backend)
 #
 # Needs Node and npm, and what scripts/window.sh needs. ALLOY_JOBS: how many at a time (default 4).
 here=$(cd "$(dirname "$0")/.." && pwd -P)
-all=${*:-html react vue solid svelte preact lit}
 . "$here/scripts/window.sh"
+typescript=typescript; [ -z "$exe" ] || typescript= # not on Windows yet
+all=${*:-html react vue solid svelte preact lit $typescript}
 have=
 for e in $engines; do has_engine "$e" && have="$have $e"; done
 engines=$have
@@ -30,7 +32,25 @@ live() { # beside the template's own page, a component that uses the helpers for
   part=$(cd "$here/tests/templates/live" && ls "$1".ts*)
   sed "s#</body>#<script type=\"module\" src=\"/src/$part\"></script></body>#" "$T/new-$1/index.html" > "$T/$1.html" && cat "$T/$1.html" > "$T/new-$1/index.html"
 }
-build() { { sh "$here/scripts/alloy.sh" new "$1" "$T/new-$1" && live "$1" && sh "$here/scripts/alloy.sh" test "$T/new-$1"; } > "$T/$1.log" 2>&1 && echo "ok   $1" || { cat "$T/$1.log"; echo "FAIL $1"; return 1; }; }
+typescript() {
+  app=$T/new-typescript out=${ALLOY_OUT:-$T/new-typescript/target}
+  sh "$here/scripts/alloy.sh" new react "$app" --typescript &&
+  sed 's/^    app.run()$/    app.grant("main", List["greet", "when", "nothing", "echo", "older", "refused", "wait", "stopped", "keep", "outside", "program", "pid", "end", "crash", "toString"])\n    app.run()/' "$app/main.ei" > "$T/ts.ei" && cat "$T/ts.ei" > "$app/main.ei" &&
+  cp "$here/tests/templates/backend/main.ts" "$app/backend/" && cp "$here/tests/templates/backend/types.ts" "$app/src/" && cp "$here/tests/templates/backend/backend.test.js" "$app/tests/" &&
+  sh "$here/scripts/alloy.sh" test "$app" || return 1
+  # `backend.test.js` ran last of the two, and its last report is that of a command which has thrown.
+  log=$(find "$out/new-typescript.build/test.home" -name reports.log)
+  line=$(grep -n 'crash: ' "$app/backend/main.ts" | cut -d: -f1)
+  sh "$here/scripts/alloy.sh" crash "$app" --all --log="$log" > "$T/crash.txt" && cat "$T/crash.txt"
+  grep -q "^  backend/main.ts:$line\$" "$T/crash.txt" && grep -q "backend_allow = \"read:<path>\"" "$T/crash.txt" && grep -q "^It came from the command \"crash\" of the backend" "$T/crash.txt" || { echo "alloy crash does not say where"; return 1; }
+  [ "$(uname)" = Darwin ] || return 0
+  # With the signature that it has in an app, bao may make machine code: a function that runs often needs it.
+  sh "$here/scripts/alloy.sh" package app "$app" || return 1
+  echo 'let n = 0; const f = (x) => (x * 31 + 7) % 1000003; for (let i = 0; i < 3e7; i++) n = f(n + i); console.log("counted", n > 0)' > "$T/hot.js"
+  codesign -d --entitlements - "$out/new-typescript.app/Contents/MacOS/bao"
+  codesign --verify --deep --strict "$out/new-typescript.app" && [ "$("$out/new-typescript.app/Contents/MacOS/bao" "$T/hot.js")" = "counted true" ]
+}
+build() { [ "$1" != typescript ] || { typescript > "$T/$1.log" 2>&1 && echo "ok   typescript" || { cat "$T/$1.log"; echo "FAIL typescript"; return 1; }; return; }; { sh "$here/scripts/alloy.sh" new "$1" "$T/new-$1" && live "$1" && sh "$here/scripts/alloy.sh" test "$T/new-$1"; } > "$T/$1.log" 2>&1 && echo "ok   $1" || { cat "$T/$1.log"; echo "FAIL $1"; return 1; }; }
 mismatch() { # a page that disagrees with its backend must not build: app, what to change in main.ei, how tsc says it
   app=$T/new-react
   cp "$app/main.ei" "$T/keep.ei"

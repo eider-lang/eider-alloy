@@ -1,0 +1,458 @@
+//! alloy.backend: commands in TypeScript (`backend` in alloy.toml). They run in a process of their own, by `bao`, which lies beside the app and
+//! holds them to what alloy.toml grants.
+//!
+//! The script is in the program (tool/build.ei, `alloy_backend`), and bao gets it on its standard input. Calls and answers are lines of
+//! JSON on a socket, as Node has it between processes (NODE_CHANNEL_FD); js/backend.ts is at the other end:
+//!
+//! ```text
+//! {"id": 1, "name": "search", "input": "<json>", "window": "main"}      {"cancel": 1}
+//! {"kind": "ok", "id": 1, "text": "<json>", "stack": ""}                ok, error, argument, unknown, cancelled, crash; ready and died without an id
+//! ```
+//!
+//! What a page sends goes as a text within the JSON, so that it can never be more than an argument.
+//!
+//! When the process ends, its calls fail, and it is started again: three times within a minute, and then no more.
+
+import core.sys
+import json
+import std.atomic
+import std.bytes
+import std.serialization
+import std.strings
+import std.utf8
+import alloy.clib
+import alloy.command
+import alloy.host
+import alloy.scope
+import alloy.system
+
+// Linux and macOS
+extern "c" fn socketpair(domain: i32, kind: i32, protocol: i32, out: u64) -> i32
+extern "c" fn send(to: i32, text: List[u8], flags: i32) -> i64
+extern "c" fn setsockopt(of: i32, level: i32, name: i32, value: u64, size: u32) -> i32 // macOS
+extern "c" fn shutdown(socket: i32, how: i32) -> i32
+extern "c" fn posix_spawn(pid: u64, path: u64, actions: u64, how: u64, argv: u64, env: u64) -> i32
+extern "c" fn posix_spawn_file_actions_init(actions: u64) -> i32
+extern "c" fn posix_spawn_file_actions_destroy(actions: u64) -> i32
+extern "c" fn posix_spawn_file_actions_adddup2(actions: u64, from: i32, to: i32) -> i32
+extern "c" fn posix_spawnattr_init(how: u64) -> i32
+extern "c" fn posix_spawnattr_destroy(how: u64) -> i32
+extern "c" fn posix_spawnattr_setflags(how: u64, flags: i16) -> i32
+extern "c" fn kill(pid: i32, number: i32) -> i32
+extern "c" fn waitpid(pid: i32, out: u64, how: i32) -> i32
+extern "c" fn _NSGetEnviron() -> u64 // macOS
+
+/// Starts within MINUTE after which it stays down.
+const STARTS: usize = 4
+const MINUTE: i64 = 60000000
+/// How long it has to end with the app, in steps of 10 ms.
+const PATIENCE: i32 = 50
+
+@[derive(Serialize, Deserialize)]
+type Said = { kind: String, id: u64, text: String, stack: String }
+
+type Answer = Result[List[u8], List[u8]]
+
+/// A call that waits for its answer from the process `number`. `held` is its line when it came before that one was ready.
+type Waits = { number: u64, name: String, to: Chan[Answer], held: Option[List[u8]] }
+
+/// The process that runs: `number` counts them. `socket` is -1 when there is none, and with `why` there will be none any more.
+type Now = { number: u64, socket: i32, ready: bool, why: String, calls: Map[u64, Waits] }
+
+/// `report` takes what goes wrong (alloy.report): the kind, the place and the text. `ready` gets the names of its commands at each start.
+pub type Backend = { bao: String, grants: List[String], system: system.System, report: fn(str, String, String), ready: fn(List[String]), now: Mutex[Now], pen: Mutex[bool], next: atomic.Atomic, over: atomic.Atomic }
+
+/// Whether this app has one.
+pub fn there() -> bool uses ffi { clib.address("alloy_backend") != 0 }
+
+/// What it is run from: the script of `alloy dev`, which changes while the app runs, or that in the program.
+fn current() -> List[u8] uses ffi {
+    if host.marked("alloy_dev") {
+        let at = utf8.lossy(host.variable("ALLOY_DEV_BACKEND"))
+        if at.len() > 0 { return host.file(at) }
+    }
+    clib.text(clib.address("alloy_backend"))
+}
+
+/// `bao` is its file, and `grants` are what alloy.toml allows it beside the app's own directories.
+pub fn new(bao: String, grants: List[String], system: system.System, report: fn(str, String, String), ready: fn(List[String])) -> Backend {
+    Backend(bao, grants, system, report, ready, Mutex.new(Now(0, 0 - 1, false, String.from(""), Map.new())), Mutex.new(false), atomic.new(1), atomic.new(0))
+}
+
+/// The options of bao for what the backend may reach. Pure.
+pub fn rights(grants: List[String], own: List[String], home: String) -> List[String] {
+    let mut out = List[String.from("--permission")]
+    for d in own {
+        out.push("--allow-fs-read={d}")
+        out.push("--allow-fs-write={d}")
+    }
+    for g in grants {
+        let (kind, rest) = strings.split_once(g, ":").unwrap_or((g, String.from("")))
+        let place = match strings.strip_prefix(rest, "~/") {
+            Some(more) => "{home}/{more}"
+            None => rest
+        }
+        let is = |what: str| -> bool { kind == String.from(what) }
+        if is("net") { out.push(if rest.len() == 0 { String.from("--allow-net") } else { "--allow-net={rest}" }) }
+        if is("read") || is("write") { out.push("--allow-fs-read={place}") }
+        if is("write") { out.push("--allow-fs-write={place}") }
+        if is("run") { out.push(String.from("--allow-child-process")) }
+        if is("workers") { out.push(String.from("--allow-worker")) }
+    }
+    out
+}
+
+fn words(all: List[String]) -> u64 uses ffi {
+    let mut out: List[u64] = List.new()
+    for w in all { out.push(unsafe { g_strndup(w.bytes()) }) }
+    out.push(0)
+    clib.numbers(out)
+}
+
+fn freed(all: u64, count: usize) uses ffi {
+    for i in 0..count { unsafe { g_free(clib.pointer(all, i as u64)) } }
+    unsafe { g_free(all) }
+}
+
+/// This program's environment, with `more` in place of what has the same names.
+fn surroundings(more: List[(str, String)]) -> List[String] uses ffi {
+    let mut out: List[String] = List.new()
+    let at = comptime if sys.OS == "macos" { unsafe { _NSGetEnviron() } } else { clib.address("environ") }
+    let mut all: u64 = if at == 0 { 0 } else { clib.pointer(at, 0) }
+    let mut i: u64 = 0
+    while all != 0 && clib.pointer(all, i) != 0 {
+        let line = utf8.lossy(clib.text(clib.pointer(all, i)))
+        let mut ours = false
+        for (name, value) in more { ours = ours || strings.starts_with(line, "{name}=") }
+        if !ours { out.push(line) }
+        i = i + 1
+    }
+    for (name, value) in more { out.push("{name}={value}") }
+    out
+}
+
+/// Two ends of a socket. No program that is started gets them, unless it is given one.
+fn pair() -> Option[(i32, i32)] uses ffi {
+    let out = unsafe { g_malloc0(8) }
+    let failed = unsafe { socketpair(1, if sys.OS == "linux" { 524289 } else { 1 }, 0, out) } // SOCK_STREAM and SOCK_CLOEXEC; macOS: `start`
+    let both = (clib.int(out), clib.int(out + 4))
+    unsafe { g_free(out) }
+    if failed != 0 { return None }
+    comptime if sys.OS == "macos" {
+        let yes = clib.numbers(List[1])
+        for s in List[both.0, both.1] { let quiet = unsafe { setsockopt(s, 65535, 4130, yes, 4) } } // SO_NOSIGPIPE
+        unsafe { g_free(yes) }
+    }
+    Some(both)
+}
+
+/// Writes all of it; false when nobody is at the other end.
+fn sent(to: i32, text: List[u8]) -> bool uses ffi {
+    let mut from: usize = 0
+    while from < text.len() {
+        let end = if text.len() - from > 65536 { from + 65536 } else { text.len() }
+        let n = unsafe { send(to, bytes.slice(text, from, end), if sys.OS == "linux" { 16384 } else { 0 }) } // MSG_NOSIGNAL
+        if n <= 0 { return false }
+        from = from + n as usize
+    }
+    true
+}
+
+/// Starts a program with `input` and `channel` as its descriptors 0 and `number`. Its process, or 0.
+fn start(program: String, args: List[String], env: List[String], input: i32, channel: i32, number: i32) -> i32 uses ffi {
+    let mut all = List[program]
+    all.extend(args)
+    let (argv, envp) = (words(all), words(env))
+    let actions = unsafe { g_malloc0(512) }
+    let how = unsafe { g_malloc0(512) }
+    let out = unsafe { g_malloc0(8) }
+    let a = unsafe { posix_spawn_file_actions_init(actions) }
+    let b = unsafe { posix_spawnattr_init(how) }
+    comptime if sys.OS == "macos" { let c = unsafe { posix_spawnattr_setflags(how, 16384) } } // POSIX_SPAWN_CLOEXEC_DEFAULT: only what is named here, and the two below
+    for (from, to) in List[(input, 0 as i32), (channel, number)] { let d = unsafe { posix_spawn_file_actions_adddup2(actions, from, to) } }
+    for n in List[1 as i32, 2] { let d = unsafe { posix_spawn_file_actions_adddup2(actions, n, n) } }
+    let failed = unsafe { posix_spawn(out, clib.pointer(argv, 0), actions, how, argv, envp) }
+    let pid = clib.int(out)
+    let e = unsafe { posix_spawn_file_actions_destroy(actions) }
+    let f = unsafe { posix_spawnattr_destroy(how) }
+    freed(argv, all.len())
+    freed(envp, env.len())
+    for m in List[actions, how, out] { unsafe { g_free(m) } }
+    if failed == 0 { pid } else { 0 }
+}
+
+fn closed(file: i32) uses ffi { if file >= 0 { scope.close_it(file) } }
+
+/// How a process has ended, in words; None while it runs.
+fn ended(pid: i32, wait: bool) -> Option[String] uses ffi {
+    let out = unsafe { g_malloc0(8) }
+    let got = unsafe { waitpid(pid, out, if wait { 0 } else { 1 }) }
+    let code = clib.int(out)
+    unsafe { g_free(out) }
+    if got == 0 { return None }
+    Some(if code % 128 != 0 { "signal {code % 128} ended it" } else { "it ended with {code / 256}" })
+}
+
+/// The same, after its socket has closed: it has some time to end by itself.
+fn buried(pid: i32) -> String uses threads, ffi {
+    let pause: Chan[bool] = Chan.new()
+    for i in 0..PATIENCE {
+        if let Some(how) = ended(pid, false) { return how }
+        let nothing = pause.recv_timeout(10)
+    }
+    let sure = unsafe { kill(pid, 9) }
+    ended(pid, true).unwrap_or(String.from(""))
+}
+
+/// All but the call `id`. No more than a few hundred wait at once (alloy.session, RUNNING).
+fn others(calls: Map[u64, Waits], id: u64) -> Map[u64, Waits] {
+    let mut out: Map[u64, Waits] = Map.new()
+    for (k, w) in calls { if k != id { out.insert(k, w) } }
+    out
+}
+
+impl Backend {
+    /// Runs it until `stop`, in a task of its own.
+    fn run(self) uses threads, ffi {
+        let mut starts: List[i64] = List.new()
+        let mut last: List[u8] = List.new()
+        while self.over.load(atomic.SeqCst) == 0 {
+            let now = host.now()
+            let mut recent: List[i64] = List.new()
+            for s in starts { if now - s < MINUTE { recent.push(s) } }
+            starts = recent
+            if starts.len() == STARTS {
+                self.down("the backend ended {STARTS} times within a minute, and is not started again")
+                if !self.another(last) { return }
+                starts = List.new()
+            }
+            starts.push(now)
+            let code = current()
+            last = code.copy()
+            match self.begin(code) {
+                Some((socket, pid)) => {
+                    let (told, again) = self.listen(socket, pid, code)
+                    let ready = self.now.get().ready
+                    let how = buried(pid)
+                    self.fail(String.from("alloy: the backend ended before it answered"), false)
+                    if again { starts = List.new() } else if self.over.load(atomic.SeqCst) == 0 && !told { self.tell(String.from(""), "the backend has ended: {how}") }
+                    if !ready && !again && self.over.load(atomic.SeqCst) == 0 && host.marked("alloy_dev") { // it would end again
+                        let why = String.from("the backend ends while it starts: see alloy crash")
+                        self.now.update(|n: Now| -> Now { Now(n.number, n.socket, false, why, n.calls) })
+                        self.fail("alloy: {why}", true)
+                        let more = self.another(code)
+                        starts = List.new()
+                    }
+                }
+                None => {
+                    self.down("the backend cannot be started: {self.bao} does not run")
+                    return
+                }
+            }
+        }
+    }
+
+    /// Whether there is a new script, in `alloy dev`, which this waits for.
+    fn another(self, last: List[u8]) -> bool uses threads, ffi {
+        if !host.marked("alloy_dev") { return false }
+        let pause: Chan[bool] = Chan.new()
+        while self.over.load(atomic.SeqCst) == 0 {
+            let nothing = pause.recv_timeout(200)
+            if current() != last { return true }
+        }
+        false
+    }
+
+    /// Ends it. Who still waits gets a failure.
+    fn stop(self) uses ffi {
+        self.over.store(1, atomic.SeqCst)
+        let socket = self.now.get().socket
+        if socket >= 0 { let end = unsafe { shutdown(socket, 2) } }
+    }
+
+    fn tell(self, place: String, text: String) uses ffi {
+        let report = self.report
+        report("backend", place, text)
+    }
+
+    /// No backend from here on.
+    fn down(self, why: String) uses ffi {
+        self.now.update(|n: Now| -> Now { Now(n.number, 0 - 1, false, why, n.calls) })
+        self.fail("alloy: {why}", true)
+        self.tell(String.from(""), why)
+    }
+
+    /// The calls of a process that has ended, or all, get no answer.
+    fn fail(self, why: String, all: bool) uses ffi {
+        let n = self.now.get()
+        for (id, w) in n.calls { if all || w.number <= n.number { self.give(id, Err(command.failure("crash", why.bytes()))) } }
+    }
+
+    /// Answers a call, once.
+    fn give(self, id: u64, answer: Answer) uses ffi {
+        if let Some(w) = self.now.get().calls.get(id) {
+            self.forget(id)
+            w.to.send(answer)
+        }
+    }
+
+    fn forget(self, id: u64) uses ffi {
+        self.now.update(|n: Now| -> Now {
+            Now(n.number, n.socket, n.ready, n.why, others(n.calls, id))
+        })
+    }
+
+    /// One line to the process `number`, if that still runs. Lines do not mix, and the socket is not closed meanwhile.
+    fn write(self, number: u64, line: List[u8]) uses ffi {
+        self.pen.update(|b: bool| -> bool {
+            let n = self.now.get()
+            if n.number == number && n.socket >= 0 { let all = sent(n.socket, line) } // if not, it has ended, and `run` sees that too
+            b
+        })
+    }
+
+    /// Calls `name` and waits. When it is down for good, or nobody waits any more, this returns at once.
+    fn ask(self, name: List[u8], input: List[u8], call: command.Call) -> Answer uses ffi {
+        let id = self.next.add(1, atomic.SeqCst) as u64
+        let mut line = "{{\"id\":{id},\"name\":".bytes()
+        line.extend(json.quote(name))
+        line.extend(",\"window\":".bytes())
+        line.extend(json.quote(call.window.bytes()))
+        line.extend(",\"input\":".bytes())
+        line.extend(json.quote(input))
+        line.extend("}}\n".bytes())
+        let to: Chan[Answer] = Chan.new()
+        self.now.update(|n: Now| -> Now {
+            let mut calls = others(n.calls, id)
+            calls.insert(id, Waits(if n.socket < 0 { n.number + 1 } else { n.number }, utf8.lossy(name), to, if n.ready && n.socket >= 0 { None } else { Some(line) }))
+            Now(n.number, n.socket, n.ready, n.why, calls)
+        })
+        let n = self.now.get()
+        if n.why.len() > 0 || self.over.load(atomic.SeqCst) != 0 {
+            self.forget(id)
+            let why = if n.why.len() > 0 { n.why } else { String.from("the app is ending") }
+            return Err(command.failure("crash", "alloy: {why}".bytes()))
+        }
+        if let Some(w) = n.calls.get(id) { if w.held.is_none() { self.write(w.number, line) } }
+        while true {
+            if let Some(answer) = to.recv_timeout(100) { return answer }
+            if call.cancelled() {
+                if let Some(w) = self.now.get().calls.get(id) { self.write(w.number, "{{\"cancel\":{id}}}\n".bytes()) }
+                self.forget(id)
+                break
+            }
+        }
+        Err(command.failure("crash", "cancelled".bytes()))
+    }
+
+    fn begin(self, code: List[u8]) -> Option[(i32, i32)] uses threads, ffi {
+        if code.len() == 0 { return None }
+        let d = self.system.dirs()
+        let own = List[d.data, d.config, d.cache, d.state]
+        for dir in own { let made = host.folder(dir) }
+        let mut args = rights(self.grants, own, utf8.lossy(host.variable("HOME")))
+        args.push(String.from("-"))
+        let (ours, theirs) = match pair() {
+            Some(p) => p
+            None => { return None }
+        }
+        let (into, from) = match pair() {
+            Some(p) => p
+            None => {
+                closed(ours)
+                closed(theirs)
+                return None
+            }
+        }
+        let number: i32 = if theirs == 3 { 4 } else { 3 }
+        let env = surroundings(List[("NODE_CHANNEL_FD", "{number}"), ("NODE_CHANNEL_SERIALIZATION_MODE", String.from("json")), ("ALLOY_DATA", d.data), ("ALLOY_CONFIG", d.config), ("ALLOY_CACHE", d.cache), ("ALLOY_STATE", d.state)])
+        let pid = start(self.bao, args, env, from, theirs, number)
+        closed(theirs)
+        closed(from)
+        if pid == 0 {
+            closed(ours)
+            closed(into)
+            return None
+        }
+        self.now.update(|n: Now| -> Now { Now(n.number + 1, ours, false, String.from(""), n.calls) })
+        let given = sent(into, code)
+        closed(into)
+        Some((ours, pid))
+    }
+
+    /// Takes what it says until it ends. Whether it has said why, and whether it ended because `alloy dev` has a new one.
+    fn listen(self, socket: i32, pid: i32, code: List[u8]) -> (bool, bool) uses threads, ffi {
+        let changed = atomic.new(0)
+        let quiet: Chan[bool] = Chan.new()
+        let looks = if !host.marked("alloy_dev") { None } else {
+            Some(spawn(|| -> () {
+                while quiet.recv_timeout(200).is_none() && changed.load(atomic.SeqCst) == 0 {
+                    let now = current()
+                    if now.len() > 0 && now != code {
+                        changed.store(1, atomic.SeqCst)
+                        let end = unsafe { shutdown(socket, 2) }
+                    }
+                }
+            }))
+        }
+        // `stop` may have come before there was a socket.
+        if self.over.load(atomic.SeqCst) != 0 { let end = unsafe { shutdown(socket, 2) } }
+        let mut told = false
+        let mut rest: List[u8] = List.new()
+        let mut some: List[u8] = List.new()
+        for i in 0..65536 { some.push(0) }
+        while true {
+            let n = scope.take(socket, inout some)
+            if n <= 0 { break }
+            let mut look = rest.len()
+            rest.extend(bytes.slice(some, 0, n as usize))
+            let mut begin: usize = 0
+            while let Some(end) = bytes.find_byte(rest, 10, look) {
+                told = self.said(bytes.slice(rest, begin, end)) || told
+                begin = end + 1
+                look = begin
+            }
+            if begin > 0 { rest = bytes.slice(rest, begin, rest.len()) }
+        }
+        quiet.send(true)
+        if let Some(t) = looks { t.join() }
+        self.now.update(|n: Now| -> Now { Now(n.number, 0 - 1, n.ready, n.why, n.calls) })
+        self.pen.update(|b: bool| -> bool {
+            closed(socket)
+            b
+        })
+        (told, changed.load(atomic.SeqCst) != 0)
+    }
+
+    /// One line of it. True when it says why it ends.
+    fn said(self, text: List[u8]) -> bool uses ffi {
+        let most = command.LIMIT * 2
+        let r: Result[Said, serialization.Error] = json.from_bytes_with(text, json.Limits(most, 64, most, 10000000, false))
+        let s = match r {
+            Ok(s) => s
+            Err(e) => { return false } // of Node's own, or of a script that writes there by itself
+        }
+        if s.kind == String.from("ready") {
+            self.now.update(|n: Now| -> Now { Now(n.number, n.socket, true, n.why, n.calls) })
+            let n = self.now.get()
+            for (id, w) in n.calls { if w.number == n.number { if let Some(line) = w.held { self.write(n.number, line) } } }
+            let ready = self.ready
+            ready(strings.lines(s.text))
+            return false
+        }
+        if s.kind == String.from("died") {
+            self.tell(String.from(""), "{s.text}\n{s.stack}")
+            return true
+        }
+        let w = match self.now.get().calls.get(s.id) {
+            Some(w) => w
+            None => { return false }
+        }
+        let is = |what: str| -> bool { s.kind == String.from(what) }
+        self.give(s.id, if is("ok") { Ok(s.text.bytes()) } else { Err(if is("error") { command.refusal(s.text.bytes()) } else if is("argument") || is("unknown") { command.failure(if is("argument") { "argument" } else { "unknown" }, s.text.bytes()) } else if is("cancelled") { command.failure("crash", "cancelled".bytes()) } else {
+            self.tell(w.name, "{s.text}\n{s.stack}")
+            command.failure("crash", s.text.bytes())
+        }) })
+        false
+    }
+}

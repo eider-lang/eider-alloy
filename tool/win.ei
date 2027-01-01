@@ -51,7 +51,7 @@ fn declared(text: String, ours: bool) -> List[String] {
 }
 
 /// What of C and of the other systems is not on Windows, and is in modules that all have.
-fn others() -> List[str] { List["_NSGetArgc", "_NSGetArgv", "bcopy", "clock_gettime_nsec_np", "dlclose", "dlerror", "dlopen", "dlsym", "execv", "fchmod", "fdopendir", "fsync", "getentropy", "gethostuuid", "link", "mkdirat", "mkstempsat_np", "openat", "proc_pidpath", "readlink", "realpath", "renameat", "syscall", "unlinkat"] }
+fn others() -> List[str] { List["_NSGetArgc", "_NSGetArgv", "bcopy", "clock_gettime_nsec_np", "dlclose", "dlerror", "dlopen", "dlsym", "execv", "fchmod", "fdopendir", "fsync", "getentropy", "gethostuuid", "kill", "link", "mkdirat", "mkstempsat_np", "openat", "posix_spawn", "posix_spawn_file_actions_adddup2", "posix_spawn_file_actions_destroy", "posix_spawn_file_actions_init", "posix_spawnattr_destroy", "posix_spawnattr_init", "posix_spawnattr_setflags", "proc_pidpath", "readlink", "realpath", "renameat", "send", "setsockopt", "shutdown", "socketpair", "syscall", "unlinkat", "waitpid"] }
 
 fn number(b: List[u8], at: usize) -> i64 { ((b[at] as i64 * 256 + b[at + 1] as i64) * 256 + b[at + 2] as i64) * 256 + b[at + 3] as i64 }
 

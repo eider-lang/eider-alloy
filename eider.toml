@@ -1,6 +1,6 @@
 [package]
 name = "alloy"
-version = "0.12.2"
+version = "0.12.3"
 eider = "0.12"
 description = "Desktop apps for Linux, macOS and Windows with a web UI in the system's webview and a native Eider core"
 
@@ -200,6 +200,7 @@ symbols = [
     "_Block_release",
     "_NSGetArgc",
     "_NSGetArgv",
+    "_NSGetEnviron",
     "_close",
     "_commit",
     "_dyld_get_image_vmaddr_slide",
@@ -513,6 +514,7 @@ symbols = [
     "jsc_context_new",
     "jsc_value_new_string",
     "jsc_value_to_string",
+    "kill",
     "link",
     "lstrlenW",
     "memcpy",
@@ -531,6 +533,13 @@ symbols = [
     "objc_setAssociatedObject",
     "open",
     "openat",
+    "posix_spawn",
+    "posix_spawn_file_actions_adddup2",
+    "posix_spawn_file_actions_destroy",
+    "posix_spawn_file_actions_init",
+    "posix_spawnattr_destroy",
+    "posix_spawnattr_init",
+    "posix_spawnattr_setflags",
     "proc_pidpath",
     "pwrite",
     "raise",
@@ -541,8 +550,12 @@ symbols = [
     "rename",
     "renameat",
     "sel_registerName",
+    "send",
+    "setsockopt",
+    "shutdown",
     "sigaction",
     "signal",
+    "socketpair",
     "soup_message_get_status",
     "soup_message_headers_append",
     "soup_message_headers_get_one",
@@ -557,6 +570,7 @@ symbols = [
     "time",
     "unlink",
     "unlinkat",
+    "waitpid",
     "webkit_navigation_action_get_request",
     "webkit_navigation_policy_decision_get_navigation_action",
     "webkit_network_session_new_ephemeral",

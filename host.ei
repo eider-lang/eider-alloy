@@ -69,11 +69,12 @@ pub extern "c" fn g_quark_from_string(text: str) -> u32
 /// do what a release must not.
 pub fn marked(name: str) -> bool uses ffi { clib.address(name) != 0 }
 
-/// What the build has put into the program (tool/build.ei): the lines `id`, version, name of the app and which build it is. Empty without it.
+/// What the build has put into the program (tool/build.ei): the lines `id`, version, name of the app, which build it is, and what
+/// its backend may reach (alloy.backend). Empty without it.
 pub fn about() -> List[String] uses ffi {
     let mut out: List[String] = List.new()
     for l in bytes.split(clib.text(clib.address("alloy_about")), 10) { out.push(utf8.lossy(l)) }
-    while out.len() < 4 { out.push(String.from("")) }
+    while out.len() < 5 { out.push(String.from("")) }
     out
 }
 

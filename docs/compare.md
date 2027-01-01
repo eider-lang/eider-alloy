@@ -7,14 +7,14 @@
 - **The page must look the same everywhere.** Electron brings its own Chromium. Alloy, like Tauri, shows the page in the system's engine.
 - **You need a plugin that exists.** Both others have years of them. Alloy has one, an example.
 - **You want something settled.** Alloy is young, has few users, and changes between releases; the changelog says what breaks.
-- **Your team knows JavaScript or Rust and does not want another language.** The core is Eider.
+- **Your team knows JavaScript or Rust and does not want another language.** Commands can be in [TypeScript](typescript.md) on Linux and macOS, but windows, menus and the rest of the desktop are in Eider.
 - **It has to be accessible, and proven so.** The page is as accessible as WebKitGTK makes it; nobody has tested Alloy with a screen reader.
 
 ## What corresponds to what
 
 | | Electron | Tauri 2 | Alloy |
 |---|---|---|---|
-| The core | JavaScript in Node | Rust | Eider |
+| The core | JavaScript in Node | Rust | Eider; commands also in [TypeScript](typescript.md), confined to the app's own directories |
 | Page to core | `ipcRenderer.invoke`, `ipcMain.handle` | `invoke`, `#[tauri::command]` | `alloy.invoke`, `app.command` |
 | What the page may call | what the preload script exposes | capabilities and permissions | the registered commands; `app.grant` for other windows |
 | Types for the page | by hand | by hand, or a package | written by the build |

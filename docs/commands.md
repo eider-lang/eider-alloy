@@ -1,6 +1,7 @@
 # Commands, streams and events
 
 What a page can ask of the app, and what the app can tell the page. Every type is an Eider type; the build writes the TypeScript.
+Commands can also be written in TypeScript: [typescript.md](typescript.md).
 
 ## Commands
 

@@ -12,6 +12,7 @@ import std.signal
 import std.strings
 import std.time
 import std.utf8
+import alloy_tool.bao
 import alloy_tool.build
 import alloy_tool.crash
 import alloy_tool.fault
@@ -36,14 +37,29 @@ fn answers(url: String) -> bool uses net, io {
 }
 
 /// All sources and when they changed, as one text.
-fn sources(a: build.App, page: bool) -> String uses fs {
+fn sources(a: build.App, page: bool) -> String uses io, fs, net {
     let mut out = String.from("")
+    let scripts = utf8.lossy(fs.dirname(a.about.backend.bytes()))
     for f in fs.walk(a.dir.bytes(), List["node_modules".bytes(), "target".bytes(), "dist".bytes(), ".git".bytes(), "src".bytes()]).unwrap_or(List.new()) {
         let name = utf8.lossy(f)
         if !page && !strings.ends_with(name, ".ei") && !strings.ends_with(name, ".toml") { continue }
+        if a.about.backend.len() > 0 && strings.starts_with(name, "{scripts}/") && !strings.ends_with(name, ".ei") { continue } // `scripts`
         if let Ok(s) = fs.stat(fs.join(a.dir.bytes(), f)) { if s.kind != 2 { out.append("{name} {s.size} {s.mtime_ns}\n") } }
     }
     for (name, from) in build.others(a).unwrap_or(List.new()) { if let Ok(s) = fs.stat(from.bytes()) { out.append("{from} {s.size} {s.mtime_ns}\n") } }
+    out
+}
+
+/// The same for what the backend may be made of: it can import from anywhere in the app.
+fn scripts(a: build.App) -> String uses fs {
+    let mut out = String.from("")
+    if a.about.backend.len() == 0 { return out }
+    for f in fs.walk(a.dir.bytes(), List["node_modules".bytes(), "target".bytes(), "dist".bytes(), ".git".bytes()]).unwrap_or(List.new()) {
+        let name = utf8.lossy(f)
+        let mut is = false
+        for end in List[".ts", ".tsx", ".mts", ".js", ".mjs", ".cjs", ".json"] { is = is || strings.ends_with(name, end) }
+        if is { if let Ok(s) = fs.stat(fs.join(a.dir.bytes(), f)) { out.append("{name} {s.size} {s.mtime_ns}\n") } }
+    }
     out
 }
 
@@ -70,7 +86,7 @@ fn display(a: build.App, inout made: List[child.Child]) -> Result[String, error.
 
 fn start(a: build.App, url: String, display: String) -> Result[child.Child, error.Failure] uses io, fs, net {
     let gone = fs.remove_all("{a.out}/error.txt.stop".bytes())
-    let mut o = child.options().with_cwd(a.dir.bytes()).with_env("ALLOY_DEV_URL".bytes(), url.bytes()).with_env("ALLOY_DEV_ERROR".bytes(), "{a.out}/error.txt".bytes())
+    let mut o = child.options().with_cwd(a.dir.bytes()).with_env("ALLOY_DEV_URL".bytes(), url.bytes()).with_env("ALLOY_DEV_ERROR".bytes(), "{a.out}/error.txt".bytes()).with_env("ALLOY_DEV_BACKEND".bytes(), bao.script(a).bytes())
     if display.len() > 0 { o = o.with_env("DISPLAY".bytes(), display.bytes()) }
     Ok(child.start_with(List[a.program.bytes()], o)?)
 }
@@ -153,6 +169,8 @@ fn follow(a: build.App, home: String) -> Result[i32, error.Failure] uses io, fs,
 fn watch(a: build.App, url: String, page: bool, display: String) -> Result[i32, error.Failure] uses io, fs, net, clock {
     let none = fs.write_text("{a.out}/error.txt".bytes(), "")
     let mut seen = sources(a, page)
+    let mut acts = scripts(a)
+    let mut wrong = false
     let log = crash.log_of(a)
     let mut told = fs.read(log.bytes()).unwrap_or(List.new()).len()
     let mut app = start(a, url, display)?
@@ -174,6 +192,25 @@ fn watch(a: build.App, url: String, page: bool, display: String) -> Result[i32, 
         if signal.pending()?.len() > 0 {
             stop(a, app)
             return Ok(130)
+        }
+        // The app sees by itself that its backend is another one, and starts that (alloy/backend.ei).
+        let others = scripts(a)
+        if others != acts {
+            acts = others
+            let before = fs.read(bao.script(a).bytes()).unwrap_or(List.new())
+            match bao.bundle(a) {
+                Ok(done) => {
+                    if wrong { show(a, app, String.from("")) }
+                    wrong = false
+                    if fs.read(bao.script(a).bytes()).unwrap_or(List.new()) != before { say(String.from("the backend starts again")) }
+                }
+                Err(why) => {
+                    wrong = true
+                    io.errln("{why}".bytes())
+                    say(String.from("the backend goes on with the old code"))
+                    show(a, app, "{why}")
+                }
+            }
         }
         let mut now = sources(a, page)
         if now == seen { continue }

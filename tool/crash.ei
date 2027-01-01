@@ -92,6 +92,29 @@ fn faults() -> List[(str, str, List[str])] {
     ]
 }
 
+/// What bao says when the backend may not do something (alloy.toml, `backend_allow`), and the grant for it.
+fn refusals() -> List[(str, str, str)] {
+    List[
+        ("--allow-fs-read", "read files outside of the app's own directories", "read:<path>"),
+        ("--allow-fs-write", "write files outside of the app's own directories", "write:<path>"),
+        ("--allow-net", "use the network", "net:<host>"),
+        ("--allow-child-process", "start other programs", "run"),
+        ("--allow-worker", "start workers", "workers"),
+    ]
+}
+
+/// The first place of a stack that is the app's own code: `greet@backend/main.ts:12:5`.
+fn in_backend(a: build.App, lines: List[String]) -> Option[(String, usize)] uses fs {
+    for l in lines {
+        let words = strings.split(l, "@")
+        if let Some((file, line, _)) = say.place(words[words.len() - 1]) {
+            if has(file, "node_modules") || strings.ends_with(file, "/alloy.ts") || strings.starts_with(file, "/") || !fs.exists("{a.dir}/{file}".bytes()) { continue }
+            return Some((file, bytes.parse_u64(line.bytes()).unwrap_or(0) as usize))
+        }
+    }
+    None
+}
+
 /// The app's own files that end in one of these.
 fn sources(a: build.App, ends: List[str]) -> List[String] uses fs {
     let mut out: List[String] = List.new()
@@ -346,6 +369,38 @@ fn explain(a: build.App, e: Entry) -> Crash uses io, fs, net {
             }
         }
         if c.file.len() == 0 { c.look.push(String.from("Under `alloy dev` the places are those of the source, not of the page as it was built.")) }
+    } else if e.kind == String.from("backend") {
+        c.called = if e.place.len() > 0 { "the command \"{e.place}\" of the backend, from the page" } else { String.from("the backend, outside of any command") }
+        c.what = if e.place.len() > 0 { "the command threw \"{first}\"" } else if strings.starts_with(first, "the backend ") { first } else { "the backend ended: {first}" }
+        for (option, means, grant) in refusals() {
+            if has(first, "has been restricted") && has(first, option) {
+                c.known = true
+                c.what = "the backend may not {means}"
+                c.fix = List["If it should, say so in alloy.toml: `backend_allow = \"{grant}\"`, with no more than it needs.", String.from("What the app keeps for itself belongs into its own directories: `dirs.data` and the others of `./alloy`. There it needs no grant.")]
+                break
+            }
+        }
+        if !c.known {
+            for (part, means, how) in faults() {
+                if has(first, part) && part != "AlloyError" {
+                    c.known = true
+                    let here = strings.replace(means, "the page", "the backend")
+                    c.what = "{here}: {first}"
+                    c.fix = owned(how)
+                    break
+                }
+            }
+        }
+        if let Some((file, line)) = in_backend(a, e.lines) {
+            c.file = file
+            c.line = line
+        }
+        if !c.known {
+            if e.place.len() > 0 { c.look.push(String.from("For what a user can cause, `throw refuse('..')`: the page gets that as an error, and no report is made.")) } else if c.file.len() > 0 { c.look.push(String.from("Nothing waited for it: `await` the promise, or catch the error where it happens. What nobody catches ends the backend.")) }
+        }
+        for l in e.lines {
+            if l != first && strings.trim(l).len() > 0 && !has(l, "[native code]") && !has(l, "@bao:") && !has(l, "@node:bao") && !has(l, "/alloy.ts:") && c.look.len() < 8 { c.look.push(l) }
+        }
     } else if e.kind == String.from("engine") {
         c.what = "the system's web engine crashed while it showed the window \"{e.place}\". Alloy loaded the page again"
         c.look.push(String.from("It may have run out of memory: watch the page's memory while you use it."))
@@ -362,7 +417,7 @@ fn explain(a: build.App, e: Entry) -> Crash uses io, fs, net {
     c
 }
 
-fn repeat(c: Crash) -> String { if c.entry.kind == String.from("handler") { "alloy dev, and then: alloy page call {c.entry.place} '<the argument as JSON>'" } else { none() } }
+fn repeat(c: Crash) -> String { if c.entry.place.len() > 0 && (c.entry.kind == String.from("handler") || c.entry.kind == String.from("backend")) { "alloy dev, and then: alloy page call {c.entry.place} '<the argument as JSON>'" } else { none() } }
 
 fn person(a: build.App, c: Crash) -> String {
     let what = strings.trim_suffix(c.what, ".")

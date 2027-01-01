@@ -13,6 +13,7 @@ The state of Alloy on Linux, in full. A first version runs on macOS ([macos.md](
 - Typed commands: arguments, answers and errors are Eider types, checked when a call arrives, and the build writes them as
   TypeScript, so that a page that disagrees with its backend does not compile. Also streams, events, cancelling with an
   `AbortSignal`, and binary data without JSON: [commands.md](commands.md).
+- Commands in TypeScript, in a process that reaches only the app's own directories unless you say more; on Linux and macOS: [typescript.md](typescript.md).
 - Several windows, with a title bar of your own if you like, and a word in whether one may close: [windows.md](windows.md).
 - Menus, dialogs, the clipboard and dropped files: [desktop.md](desktop.md).
 - Notices, the tray, links, one running app, settings, secrets, the theme and more: [system.md](system.md).
@@ -33,4 +34,4 @@ Planned, not built; the reasons and sources are in [research.md](research.md).
 - **The backend has limits too.** `alloy build` stops when a package has come to reach files, the network or C.
   Still to come: limits while the app runs. Tauri and Electron leave the backend unrestricted.
 - **A pinned engine as an option** that renders the same everywhere, behind the interface that the system's engines use already.
-- **TypeScript backends** on [eider-bao](https://github.com/eider-lang/eider-bao), for apps that come from Electron.
+- **More for backends in TypeScript**, for apps that come from Electron: streams, events, windows and dialogs, and Windows.

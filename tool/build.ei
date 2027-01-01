@@ -12,6 +12,7 @@ import std.fd
 import std.fs
 import std.strings
 import std.utf8
+import alloy_tool.bao
 import alloy_tool.fault
 import alloy_tool.manifest
 import alloy_tool.run
@@ -34,9 +35,10 @@ pub fn find(dir: String) -> Result[App, error.Failure] uses io, fs {
     Ok(App(at, name, out, win.program("{target}/{name}"), about))
 }
 
-/// The programs that go beside the app (`programs` of alloy.toml): the name of each, and its file.
-pub fn others(a: App) -> Result[List[(String, String)], error.Failure] uses fs {
+/// The programs that go beside the app (`programs` of alloy.toml, and bao for a backend): the name of each, and its file.
+pub fn others(a: App) -> Result[List[(String, String)], error.Failure] uses io, fs, net {
     let mut out: List[(String, String)] = List.new()
+    if a.about.backend.len() > 0 { out.push((String.from("bao"), bao.file()?)) }
     for word in strings.fields(a.about.programs) {
         let absolute = strings.starts_with(word, "/") || (word.len() > 1 && word.bytes()[1] == 58)
         let mut from = if absolute { word } else { "{a.dir}/{word}" }
@@ -57,9 +59,10 @@ pub fn others(a: App) -> Result[List[(String, String)], error.Failure] uses fs {
 }
 
 /// Copies them into `dir`, where the program that was built finds them.
-fn beside(a: App, dir: String) -> Result[bool, error.Failure] uses fs {
+fn beside(a: App, dir: String) -> Result[bool, error.Failure] uses io, fs, net {
     for (name, from) in others(a)? {
         let to = "{dir}/{name}"
+        if same(from, to) { continue }
         let data = fs.read(from.bytes())?
         if fs.exists(to.bytes()) && fs.read(to.bytes())? == data { continue }
         // One that runs cannot be written, but it can have another name.
@@ -72,8 +75,16 @@ fn beside(a: App, dir: String) -> Result[bool, error.Failure] uses fs {
     Ok(true)
 }
 
+/// Whether a copy is as large as what it is of, and younger: then it is not read, for bao has 80 MB.
+fn same(from: String, to: String) -> bool uses fs {
+    match (fs.stat(from.bytes()), fs.stat(to.bytes())) {
+        (Ok(a), Ok(b)) => a.size == b.size && a.mtime_ns < b.mtime_ns
+        _ => false
+    }
+}
+
 /// Runs a step, and gives what it said when it fails.
-fn step(argv: List[List[u8]], dir: String, log: String) -> Result[bool, error.Failure] uses io, fs, net {
+pub fn step(argv: List[List[u8]], dir: String, log: String) -> Result[bool, error.Failure] uses io, fs, net {
     match run.quiet(argv, dir, log, List.new()) {
         Ok(code) => {
             if code == 0 { return Ok(true) }
@@ -183,6 +194,19 @@ fn windows(name: String) -> bool {
     b.len() > 0 && b[0] >= 65 && b[0] <= 90 && !apple(name)
 }
 
+/// What the program knows of itself (alloy/host.ei, `about`), for the assembler.
+fn known(a: App, build: String) -> String {
+    let may = strings.join(strings.fields(a.about.backend_allow), " ")
+    quoted("{a.about.id}\n{a.about.version}\n{a.about.name}\n{build}\n{may}")
+}
+
+/// The script of the backend (bao.ei), in the program. It stands where `about` does.
+fn scripted(a: App) -> String {
+    if a.about.backend.len() == 0 { return String.from("") }
+    let name = if sys.OS == "macos" { "_alloy_backend" } else { "alloy_backend" }
+    ".globl {name}\n{name}:\n.incbin \"backend.js\"\n.byte 0\n"
+}
+
 /// The engine's functions are found while the program runs. The linker has to be told that they will be there: a library with their
 /// names and nothing in them stands for them, and for what only Windows has: a build for development keeps the code that is for another
 /// system. The program then names libdl.so.2 for it, which every glibc has; `-z lazy` has each looked up at its first call. app.s is what the program knows about itself.
@@ -190,7 +214,7 @@ fn prepare(a: App) -> Result[bool, error.Failure] uses io, fs, net {
     let from = library(a)?
     let build = fault.stamp(fs.read("{a.out}/libapp.a".bytes())?)
     let noted = fs.write_text("{a.out}/build.txt".bytes(), build)?
-    let more = fault.code(from)
+    let more = "{scripted(a)}{fault.code(from)}"
     let mut names: List[String] = List.new()
     let table = fs.read_text("{from}/eider.toml".bytes())?
     for line in strings.lines(table) {
@@ -207,7 +231,7 @@ fn prepare(a: App) -> Result[bool, error.Failure] uses io, fs, net {
     let mut text = String.from("")
     for name in names { text.append(".globl {name}\n.type {name},%function\n{name}:\n") }
     let wrote = fs.write_text("{a.out}/engine.s".bytes(), text)?
-    let about = quoted("{a.about.id}\n{a.about.version}\n{a.about.name}\n{build}")
+    let about = known(a, build)
     let wrote2 = fs.write_text("{a.out}/app.s".bytes(), ".section .rodata\n.globl alloy_about\nalloy_about:\n.asciz {about}\n{more}.section .note.GNU-stack,\"\",%progbits\n")?
     step(List[cc().bytes(), "-shared".bytes(), "-nostdlib".bytes(), "-Wl,-soname,libdl.so.2".bytes(), "-x".bytes(), "assembler".bytes(), "engine.s".bytes(), "-o".bytes(), "engine.so".bytes()], a.out, "{a.out}/link.log")
 }
@@ -220,13 +244,13 @@ fn prepare_mac(a: App, names: List[String], build: String, more: String) -> Resu
     for n in names { if n != String.from("g_free") && n != String.from("g_strndup") && n != String.from("g_malloc0") { text.append(".globl _{n}\n_{n}:\n") } }
     text.push_str("brk #1\n")
     let wrote = fs.write_text("{a.out}/engine.s".bytes(), text)?
-    let about = quoted("{a.about.id}\n{a.about.version}\n{a.about.name}\n{build}")
+    let about = known(a, build)
     fs.write_text("{a.out}/app.s".bytes(), ".text\n.p2align 2\n.globl _alloy_app_main\n_alloy_app_main: b _eider_app_main\n.section __TEXT,__const\n.globl _alloy_about\n_alloy_about:\n.asciz {about}\n{more}")?
     Ok(true)
 }
 
 fn prepare_win(a: App, from: String, names: List[String], build: String, more: String) -> Result[bool, error.Failure] uses io, fs, net {
-    let about = quoted("{a.about.id}\n{a.about.version}\n{a.about.name}\n{build}")
+    let about = known(a, build)
     let icon = if a.about.icon.len() > 0 { "{a.dir}/{a.about.icon}" } else { String.from("") }
     let made = win.prepare(a.out, from, names, about, win.About(a.about.name, a.about.version, a.about.publisher, icon), more)?
     let tool = variable("WINDRES")
@@ -267,6 +291,7 @@ fn link(a: App, to: String, mark: str) -> Result[bool, error.Failure] uses io, f
     argv.push("-Wl,--defsym=main=eider_alloy__start,--defsym=alloy_app_main=eider_app_main,-z,lazy,--export-dynamic-symbol=alloy_about,--export-dynamic-symbol=alloy_crash,--export-dynamic-symbol=alloy_on_signal".bytes())
     for m in List["webkitgtk", "gtk", "bus"] { argv.push("-Wl,--export-dynamic-symbol=eider_{m}__*".bytes()) }
     if mark.len() > 0 { argv.push("-Wl,--defsym={mark}=eider_app_main,--export-dynamic-symbol={mark}".bytes()) }
+    if a.about.backend.len() > 0 { argv.push("-Wl,--export-dynamic-symbol=alloy_backend".bytes()) }
     argv.extend(needs(a))
     // Eider asks for the functions of mathematics weakly, and some systems leave out a library that only such ones need: they would give NaN.
     argv.push("-Wl,--no-as-needed".bytes())
@@ -285,7 +310,7 @@ fn types(a: App) -> Result[String, error.Failure] uses io, fs, net {
     let text = fs.read_text(log.bytes())?
     if code != 0 { return error.fail("{text}\n{a.name} failed before app.run(), so its types are not known") }
     match strings.find(text, "// Written by Alloy") { // what the app itself prints comes first
-        Some(at) => Ok(utf8.lossy(bytes.slice(text.bytes(), at, text.len())))
+        Some(at) => Ok("{utf8.lossy(bytes.slice(text.bytes(), at, text.len()))}{bao.types(a)}")
         None => error.fail("{text}\n{a.name} ended before app.run(), so its types are not known")
     }
 }
@@ -314,6 +339,7 @@ pub fn build(a: App, what: What) -> Result[String, error.Failure] uses io, fs, n
         let fetched = step(List["eider".bytes(), "eider-pkg".bytes(), "fetch".bytes()], a.dir, "{a.out}/fetch.log")?
         let now = fd.touch("{a.dir}/eider.lock".bytes())
     }
+    let scripted = bao.bundle(a)?
     let compiled = compile(a, what)?
     let ready = prepare(a)?
     let to = "{a.dir}/src/alloy"

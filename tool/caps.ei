@@ -33,6 +33,11 @@ pub fn all_of(a: build.App) -> Result[List[Use], error.Failure] uses io, fs, net
         if !strings.starts_with(line, "{{") { continue }
         out.push(Use(field(line, "package"), field(line, "cap"), field(line, "fn"), field(line, "file"), field(line, "line")))
     }
+    // What a backend in TypeScript may reach is what alloy.toml says, for bao holds it to that.
+    let lines = strings.lines(fs.read_text("{a.dir}/alloy.toml".bytes()).unwrap_or(String.from("")))
+    for i in 0..lines.len() {
+        if strings.starts_with(strings.trim(lines[i]), "backend_allow") { for g in strings.fields(a.about.backend_allow) { out.push(Use(String.from("backend"), g, String.from("backend_allow"), "{a.dir}/alloy.toml", "{i + 1}")) } }
+    }
     Ok(out)
 }
 

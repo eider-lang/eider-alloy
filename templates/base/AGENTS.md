@@ -1,11 +1,10 @@
 # NAME
 
-A desktop app made with [Alloy](https://github.com/eider-lang/eider-alloy): the page in `PAGEDIR/` runs in the system's web engine, and `main.ei` is
-its core, in [Eider](https://github.com/eider-lang/eider-lang). The page calls the core's commands: `await alloy.invoke('greet', 'Ada')`.
+A desktop app made with [Alloy](https://github.com/eider-lang/eider-alloy): the page in `PAGEDIR/` runs in the system's web engine, and CORE: `await alloy.invoke('greet', 'Ada')`.
 
 | | |
 |---|---|
-| `main.ei` | the app: its commands and windows |
+FILES
 | `PAGEDIR/` | the page |
 | `tests/*.test.js` | tests that use the app as a person does |
 | `alloy.toml` | the app's id, name and icon. Never change the id of an app that people use |
@@ -44,7 +43,7 @@ Look at the app after a change of the page. Do not say that something works befo
 
 ## Rules
 
-- A command returns `Result[T, String]`. Return `Err(String.from("..."))` for what a user can cause, and never `.unwrap()` it: the page gets the text as an error.
+RULES
 - Eider has no implicit conversions, and a function says what it can reach: one that writes files needs `uses fs`. The compiler's `fix:` and `help:` lines are right.
 - `alloy.caps`, if it is there, is what the app's packages may reach. Ask before you run `alloy caps --accept`.
 HELPERS- Add a test to `tests/` for each thing that a user can do. A test that fails has a picture of the window; look at it. A test can also answer dialogs, read the clipboard and notices, and set the time: [Tests](https://github.com/eider-lang/eider-alloy/blob/main/docs/tools.md#tests).

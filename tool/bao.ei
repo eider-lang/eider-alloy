@@ -1,0 +1,128 @@
+//! The backend in TypeScript (`backend` in alloy.toml): bao, which runs it, and the one script that it becomes.
+//!
+//! `bao` goes beside the app, like `programs`, and the script into the program (build.ei), where alloy/backend.ei takes it from.
+
+import core.sys
+import std.error
+import std.fs
+import std.io
+import std.strings
+import std.utf8
+import alloy_tool.build
+import alloy_tool.run
+
+const VERSION: str = "0.0.13"
+
+/// The release for this machine, and its SHA-256.
+fn release() -> Option[(str, str)] {
+    let arm = sys.ARCH == "aarch64"
+    if sys.OS == "linux" { return Some(if arm { ("bao-linux-aarch64", "11c9685bbfee50c7719e7ea216fe8805171dec6ee6f639bed1cccf8c478409d1") } else { ("bao-linux-x86_64", "7450622ebdad1c3c72eb1371f31ccfd628e1c2c490bbf51074bd57690f0bb64d") }) }
+    if sys.OS == "macos" && arm { return Some(("bao-macos-aarch64", "25fe8424e346984625c45d13ef385f0a50e0a54b5a171a9b9efff27b746e0e7f")) }
+    None
+}
+
+/// Where bao is, with its licences beside it. The first time it is downloaded; ALLOY_BAO names another one.
+pub fn file() -> Result[String, error.Failure] uses io, fs, net {
+    let own = build.variable("ALLOY_BAO")
+    if own.len() > 0 { return if fs.exists(own.bytes()) { Ok(own) } else { error.fail("ALLOY_BAO: there is no {own}") } }
+    let (name, hash) = match release() {
+        Some(r) => r
+        None => { return error.fail("a backend in TypeScript needs Linux, or a Mac with Apple silicon: bao, which runs it, is not there for this system yet") }
+    }
+    let home = build.variable("HOME")
+    let xdg = build.variable("XDG_CACHE_HOME")
+    let cache = if sys.OS == "macos" { "{home}/Library/Caches/alloy" } else if strings.starts_with(xdg, "/") { "{xdg}/alloy" } else { "{home}/.cache/alloy" }
+    let dir = "{cache}/bao-{VERSION}"
+    let bao = "{dir}/{name}/bao"
+    if fs.exists(bao.bytes()) { return Ok(bao) }
+    io.errln("alloy: getting bao {VERSION}, which runs the backend: 30 MB, once".bytes())
+    let made = fs.mkdir_all(cache.bytes())?
+    // In a directory of its own until it is whole: two builds may come here at the same time.
+    let new = utf8.lossy(fs.temp_dir("{cache}/new-".bytes())?)
+    let got = fetched(name, hash, new)
+    if got.is_ok() && !fs.exists(dir.bytes()) { let moved = fs.rename(new.bytes(), dir.bytes()) }
+    let gone = fs.remove_all(new.bytes())
+    let fine = got?
+    if fs.exists(bao.bytes()) { Ok(bao) } else { error.fail("bao {VERSION} could not be put into {dir}") }
+}
+
+fn fetched(name: str, hash: str, dir: String) -> Result[bool, error.Failure] uses io, fs, net {
+    let url = "https://github.com/eider-lang/eider-bao/releases/download/v{VERSION}/{name}.tar.gz"
+    let (to, log) = ("{dir}/bao.tar.gz", "{dir}/log")
+    let done = build.step(List["curl".bytes(), "-fsSL".bytes(), "--proto".bytes(), "=https".bytes(), "--retry".bytes(), "2".bytes(), "-o".bytes(), to.bytes(), url.bytes()], dir, log)?
+    let sum = run.said(if sys.OS == "macos" { List["shasum".bytes(), "-a".bytes(), "256".bytes(), to.bytes()] } else { List["sha256sum".bytes(), to.bytes()] }).unwrap_or(String.from(""))
+    if !strings.starts_with(sum, hash) { return error.fail("{url} is not the file that Alloy knows: its SHA-256 is another") }
+    let open = build.step(List["tar".bytes(), "-xzf".bytes(), to.bytes(), "-C".bytes(), dir.bytes()], dir, log)?
+    for f in List[to, log] { let gone = fs.remove(f.bytes()) }
+    Ok(true)
+}
+
+/// The texts that go with a copy of bao: their names below its directory.
+pub fn licences(bao: String) -> List[String] uses fs {
+    let dir = utf8.lossy(fs.dirname(bao.bytes()))
+    let mut out: List[String] = List.new()
+    for f in List["LICENSE", "NOTICE.md"] { if fs.exists("{dir}/{f}".bytes()) { out.push(String.from(f)) } }
+    for f in fs.walk("{dir}/licences".bytes(), List.new()).unwrap_or(List.new()) {
+        let name = utf8.lossy(f)
+        if !fs.is_dir("{dir}/licences/{name}".bytes()) { out.push("licences/{name}") }
+    }
+    out
+}
+
+/// Copies them below `to`.
+pub fn put_licences(bao: String, to: String) -> Result[bool, error.Failure] uses fs {
+    let dir = utf8.lossy(fs.dirname(bao.bytes()))
+    for f in licences(bao) {
+        let at = "{to}/{f}"
+        let made = fs.mkdir_all(fs.dirname(at.bytes()))?
+        let wrote = fs.write(at.bytes(), fs.read("{dir}/{f}".bytes())?)?
+    }
+    Ok(true)
+}
+
+/// The script that the app runs, in its development build and its release.
+pub fn script(a: build.App) -> String { "{a.out}/backend.js" }
+
+/// Makes it: the backend with all that it imports, and the end of Alloy's conversation with it (js/backend.ts). That one is also written
+/// beside the backend, as `alloy.ts`, for it to import.
+pub fn bundle(a: build.App) -> Result[bool, error.Failure] uses io, fs, net {
+    if a.about.backend.len() == 0 { return Ok(false) }
+    let main = "{a.dir}/{a.about.backend}"
+    if !fs.exists(main.bytes()) { return error.fail("alloy.toml: `backend`: there is no {main}") }
+    let js = "{build.library(a)?}/js"
+    if !fs.exists("{js}/backend.ts".bytes()) { return error.fail("a backend in TypeScript needs Alloy 0.12.3 or newer: see `version` in eider.toml") }
+    let bao = file()?
+    let text = fs.read_text("{js}/backend.ts".bytes())?
+    let own = "{utf8.lossy(fs.dirname(main.bytes()))}/alloy.ts"
+    if fs.read_text(own.bytes()).unwrap_or(String.from("")) != text { let wrote = fs.write_text(own.bytes(), text)? }
+    let start = "{a.out}/backend.start.ts"
+    let wrote = fs.write_text(start.bytes(), "import {{ serve }} from {spelled(own)}\nimport app from {spelled(main)}\nserve(app)\n")?
+    let raw = "{a.out}/backend.raw.js"
+    let log = "{a.out}/backend.log"
+    let made = build.step(List[bao.bytes(), "build".bytes(), start.bytes(), "--target".bytes(), "bao".bytes(), "--outfile".bytes(), raw.bytes(), "--sourcemap=external".bytes()], a.dir, log)?
+    build.step(List[bao.bytes(), "{js}/bundle.ts".bytes(), raw.bytes(), script(a).bytes()], a.dir, log)
+}
+
+/// The path of a module, for JavaScript.
+fn spelled(path: String) -> String {
+    let p = strings.replace(strings.replace(path, "\\", "\\\\"), "'", "\\'")
+    "'{p}'"
+}
+
+/// What the page knows of the backend's commands: what TypeScript finds in its source.
+pub fn types(a: build.App) -> String {
+    if a.about.backend.len() == 0 { return String.from("") }
+    let mut from = a.about.backend.copy()
+    for end in List[".tsx", ".ts", ".mts", ".mjs", ".js"] {
+        if let Some(name) = strings.strip_suffix(from, end) {
+            from = name
+            break
+        }
+    }
+    let mut out = String.from("\n// The commands of the backend. What they return comes to the page as JSON: a Date as a string, and a promise as its value.\n")
+    out.push_str("type AlloyJson<T> = unknown extends T ? T : T extends {{ toJSON(): infer J }} ? AlloyJson<J> : T extends object ? {{ [K in keyof T]: AlloyJson<T[K]> }} : T\n")
+    out.push_str("type AlloyResult<T> = [T] extends [void] ? null : AlloyJson<T>\n")
+    out.push_str("type AlloyBackend<B> = B extends {{ commands: infer C }} ? {{\n  [K in keyof C]: C[K] extends (...given: infer A) => infer R ? {{ argument: A extends [] ? undefined : A[0]; result: AlloyResult<Awaited<R>>; error: unknown }} : never\n}} : {{}}\n")
+    out.append("interface AlloyCommands extends AlloyBackend<typeof import('../../{from}').default> {{}}\n")
+    out
+}

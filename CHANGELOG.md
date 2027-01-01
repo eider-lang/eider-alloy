@@ -1,7 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.12.3 (2027-01-01)
 
+- Commands in TypeScript (#43): `alloy new react notes --typescript`, or `backend = "backend/main.ts"` in `alloy.toml`. The page calls them like those in Eider, and gets their types from their source. They run in a process of their own, by [bao](https://github.com/eider-lang/eider-bao) with most of Node's modules, which the build fetches and the packages contain. On Linux and macOS, not on Windows yet (docs/typescript.md).
+- That process reaches the app's own directories and nothing else. `backend_allow` in `alloy.toml` adds hosts, paths and programs, and `alloy caps` lists them.
+- If the backend crashes, it starts again. `alloy crash` names the line in the TypeScript source and says how to fix what it knows, such as a missing grant. `alloy dev` starts only the backend again when its code changes.
+- The types that a new app begins with are valid TypeScript; the file had a line in it that npm had printed.
 - A program on Linux always keeps the C mathematics library, whatever the linker's default is. Apps had it before too, but only because a function of Alloy needs it. With Eider 0.12.8 programs without Alloy keep it as well.
 
 ## 0.12.2 (2027-01-01)

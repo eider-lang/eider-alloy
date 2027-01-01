@@ -8,14 +8,14 @@ import std.utf8
 /// The frameworks that there are templates for.
 pub fn kinds(home: String) -> List[String] uses fs {
     let mut out: List[String] = List.new()
-    for d in fs.sort(fs.list("{home}/templates".bytes()).unwrap_or(List.new())) { if d != "base".bytes() { out.push(utf8.lossy(d)) } }
+    for d in fs.sort(fs.list("{home}/templates".bytes()).unwrap_or(List.new())) { if d != "base".bytes() && d != "typescript".bytes() { out.push(utf8.lossy(d)) } }
     out
 }
 
 fn copy(from: String, to: String) -> Result[bool, error.Failure] uses fs { Ok(fs.write("{to}".bytes(), fs.read(from.bytes())?)?) }
 
 /// `released`: the app gets this version of Alloy from GitHub, rather than the directory `home`.
-pub fn create(home: String, version: String, released: bool, kind: String, dir: String) -> Result[String, error.Failure] uses fs {
+pub fn create(home: String, version: String, released: bool, kind: String, typescript: bool, dir: String) -> Result[String, error.Failure] uses fs {
     if !kinds(home).contains(kind) {
         let all = strings.join(kinds(home), ", ")
         return error.fail("there is no template for {kind}, only for {all}")
@@ -35,6 +35,16 @@ pub fn create(home: String, version: String, released: bool, kind: String, dir: 
     let tests = fs.mkdir_all("{app}/tests".bytes())?
     copy("{base}/tests/app.test.js", "{app}/tests/app.test.js")?
     for f in List["eider.toml", "main.ei", "alloy.toml", "AGENTS.md"] { copy("{base}/{f}", "{app}/{f}")? }
+    if typescript {
+        copy("{home}/templates/typescript/main.ei", "{app}/main.ei")?
+        let made2 = fs.mkdir_all("{app}/backend".bytes())?
+        copy("{home}/templates/typescript/backend/main.ts", "{app}/backend/main.ts")?
+        copy("{home}/js/backend.ts", "{app}/backend/alloy.ts")?
+        let added = fs.append("{app}/alloy.toml".bytes(), "backend = \"backend/main.ts\"\n".bytes())?
+        for (f, old, new) in List[("package.json", "  \"devDependencies\": {{\n", "  \"devDependencies\": {{\n    \"@types/node\": \"^24.0.0\",\n"), ("tsconfig.json", "\"vite/client\"", "\"vite/client\",\n      \"node\""), ("tsconfig.json", "    \"src\"\n", "    \"src\",\n    \"backend\"\n")] {
+            if let Ok(text) = fs.read_text("{app}/{f}".bytes()) { let wrote = fs.write_text("{app}/{f}".bytes(), strings.replace(text, old, new))? }
+        }
+    }
     let plain = kind == String.from("html")
     if plain {
         copy("{base}/style.css", "{app}/web/style.css")?
@@ -58,6 +68,9 @@ pub fn create(home: String, version: String, released: bool, kind: String, dir: 
         let old = fs.read_text(at.bytes()).unwrap_or(String.from(""))
         let mut text = strings.replace(old, "path = \"ALLOY\"", from)
         text = strings.replace(text, "HELPERS", if plain { String.from("") } else { "- In a component, use the helpers in `src/alloy/{helper}` rather than `alloy` itself: they know the names and types of the commands, streams and events in `main.ei`, and end with the component.\n" })
+        text = strings.replace(text, "CORE", if typescript { "`backend/main.ts` has its\ncommands, in TypeScript, and `main.ei` its windows, in [Eider](https://github.com/eider-lang/eider-lang). The page calls the commands" } else { "`main.ei` is\nits core, in [Eider](https://github.com/eider-lang/eider-lang). The page calls the core's commands" })
+        text = strings.replace(text, "FILES\n", if typescript { "| `backend/main.ts` | the commands, in TypeScript. They run in a process of their own, by bao, with the modules of Node |\n| `main.ei` | the windows, menus and the rest of the desktop, in Eider. Commands can be here too |\n" } else { "| `main.ei` | the app: its commands and windows |\n" })
+        text = strings.replace(text, "RULES\n", if typescript { "- In a command, `throw refuse('...')` for what a user can cause: the page gets the text as an error. Anything else that is thrown is a mistake in the app: `alloy crash` says where.\n- The backend reaches the app's own directories (`dirs` of `./alloy`), and nothing else. More is `backend_allow` in `alloy.toml`, such as `net:api.example.com`. Ask before you add to it.\n- Do not edit `backend/alloy.ts` and `src/alloy`: the build writes them.\n" } else { "- A command returns `Result[T, String]`. Return `Err(String.from(\"...\"))` for what a user can cause, and never `.unwrap()` it: the page gets the text as an error.\n" })
         text = strings.replace(text, "WEBDIR", if plain { "web" } else { "dist" })
         text = strings.replace(text, "PAGEDIR", if plain { "web" } else { "src" })
         text = strings.replace(text, "PACKAGE", strings.replace(name, "-", "_")) // Eider allows no - in it

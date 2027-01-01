@@ -29,6 +29,8 @@ The icon is an SVG or a square PNG of any size. Where `icon` has to be a PNG for
 | macOS | `Contents/MacOS` in the app | Each is signed before the app is, with the hardened runtime. They have to be real programs: a script there can lose its signature in an update |
 | Windows | the app's directory | Signed with `ALLOY_SIGN`. A newer installer replaces them also while they run |
 
+An app with a [backend in TypeScript](typescript.md) has `bao` among them, about 30 MB of the package, and the texts of its licences. An update leaves it as it is while it is the same one.
+
 ### Another name for an app that is out
 
 `program` names the program and its packages. To change it later, say what it was: `replaces = "old-name"`. Then the new `.deb` or `.rpm` takes the place of the old package, and the installer for Windows removes
@@ -125,6 +127,7 @@ What goes wrong is written to `reports.log` in the app's state directory (`~/.lo
 | Kind | |
 |---|---|
 | `handler` | A handler trapped: the command, and the file and line |
+| `backend` | A command in TypeScript threw something other than `refuse(..)`, or the backend has ended: the error and its stack |
 | `page` | An error in the page that nothing caught, with the stack |
 | `engine` | The process that shows the page has crashed; Alloy loads the page again |
 | `native` | Native code crashed the last time: the signal, and who called whom |

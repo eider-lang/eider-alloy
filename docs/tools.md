@@ -12,7 +12,7 @@ clang. `alloy doctor` says what else is missing, with the command that installs 
 
 | | |
 |---|---|
-| `alloy new <framework> <directory>` | an app from a template. It uses Alloy's release from GitHub; in a checkout, or with `--local`, the Alloy beside the command |
+| `alloy new <framework> <directory>` | an app from a template. It uses Alloy's release from GitHub; in a checkout, or with `--local`, the Alloy beside the command. `--typescript`: with its commands in TypeScript ([typescript.md](typescript.md)) |
 | `alloy dev` | the app, following your changes |
 | `alloy build` | `target/<name>`, a single program. With `--dev` one that shows `ALLOY_DEV_URL` |
 | `alloy run` | builds it and runs it |
@@ -171,6 +171,7 @@ name = "Notes"
 | `linux_icon` | another one for Linux, such as an SVG. Without it Linux gets `icon`, of any size |
 | `categories`, `links`, `files` | where menus show the app, and what it opens |
 | `programs` | programs that come with the app: [below](#more-than-one-program) |
+| `backend`, `backend_allow` | commands in TypeScript, and what they may reach: [typescript.md](typescript.md) |
 | `build`, `dev`, `dev_url` | how the page is built, and its dev server |
 
 `alloy schema` gives them as a JSON schema, for editors. The version is that of `eider.toml`, and `app.system().version` in the code.
@@ -204,3 +205,4 @@ alloy can use ffi: alloy_app_main (alloy.ei:842)
 
 `alloy caps --accept` writes that to `alloy.caps`, which you commit. From then on `alloy build` fails when any package has come to reach more, and names it;
 `alloy build --dev` and `alloy dev` do not. `alloy caps --check` only looks. `ffi` is C, which can do anything: a package that has it is limited by nothing else in the list.
+What a backend in TypeScript may reach, `backend_allow`, is in it as `backend net:api.example.com`.

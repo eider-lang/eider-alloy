@@ -11,7 +11,7 @@ import std.error
 import std.fs
 import std.strings
 
-pub type Manifest = { app: String, version: String, id: String, name: String, description: String, icon: String, categories: String, links: String, files: String, build: String, dev: String, dev_url: String, license: String, publisher: String, homepage: String, linux_icon: String, programs: String, replaces: String }
+pub type Manifest = { app: String, version: String, id: String, name: String, description: String, icon: String, categories: String, links: String, files: String, build: String, dev: String, dev_url: String, license: String, publisher: String, homepage: String, linux_icon: String, programs: String, replaces: String, backend: String, backend_allow: String }
 
 pub fn keys() -> List[(str, str)] {
     List[
@@ -32,6 +32,8 @@ pub fn keys() -> List[(str, str)] {
         ("homepage", "its address on the web"),
         ("programs", "programs that are already built and go beside the app, which finds them with app.system().beside: ../cli/target/tool"),
         ("replaces", "what `program` was before, so that the new package takes the place of the old one"),
+        ("backend", "commands in TypeScript, in a process of their own: backend/main.ts"),
+        ("backend_allow", "what the backend may reach besides the app's own directories: net net:api.example.com read:~/Music write:/srv/data run workers"),
     ]
 }
 
@@ -149,14 +151,21 @@ pub fn read(app: String) -> Result[Manifest, error.Failure] uses fs {
     let base = dir[dir.len() - 1]
     let id = get("id")
     if id.len() > 0 && !good_id(id) { return error.fail("alloy.toml: `{id}` is no id: it needs two parts or more, like org.example.notes, of letters, digits, - and _") }
-    for k in List["name", "description", "icon", "categories", "links", "files", "license", "publisher", "homepage", "linux_icon", "programs", "replaces"] {
+    for k in List["name", "description", "icon", "categories", "links", "files", "license", "publisher", "homepage", "linux_icon", "programs", "replaces", "backend", "backend_allow"] {
         if strings.contains(get(k), "\n") { return error.fail("alloy.toml: `{k}` has more than one line") }
     }
     for k in List["program", "replaces"] {
         let v = get(k)
         if v.len() > 0 && !good_name(v) { return error.fail("alloy.toml: `{k}`: `{v}` cannot be the name of a program and its package: {NAMES}") }
     }
-    Ok(Manifest(or(get("program"), base), package(package_text, "version"), id, or(get("name"), base), get("description"), get("icon"), get("categories"), get("links"), get("files"), or(get("build"), String.from("npm run build")), or(get("dev"), String.from("npm run dev")), or(get("dev_url"), String.from("http://localhost:5173/")), get("license"), get("publisher"), get("homepage"), get("linux_icon"), get("programs"), get("replaces")))
+    for g in strings.fields(get("backend_allow")) {
+        let (kind, rest) = strings.split_once(g, ":").unwrap_or((g, String.from("")))
+        let whole = List[String.from("net"), String.from("run"), String.from("workers")].contains(g)
+        let place = (kind == String.from("read") || kind == String.from("write")) && (strings.starts_with(rest, "/") || strings.starts_with(rest, "~/"))
+        if !whole && !place && !(kind == String.from("net") && rest.len() > 0 && !strings.contains(rest, "/")) { return error.fail("alloy.toml: `backend_allow`: `{g}` is none of net, net:<host>, net:<host>:<port>, read:<path>, write:<path>, run and workers; a path begins with / or ~/") }
+    }
+    if get("backend_allow").len() > 0 && get("backend").len() == 0 { return error.fail("alloy.toml: `backend_allow` needs `backend`") }
+    Ok(Manifest(or(get("program"), base), package(package_text, "version"), id, or(get("name"), base), get("description"), get("icon"), get("categories"), get("links"), get("files"), or(get("build"), String.from("npm run build")), or(get("dev"), String.from("npm run dev")), or(get("dev_url"), String.from("http://localhost:5173/")), get("license"), get("publisher"), get("homepage"), get("linux_icon"), get("programs"), get("replaces"), get("backend"), get("backend_allow")))
 }
 
 /// A JSON schema of the file, for editors.

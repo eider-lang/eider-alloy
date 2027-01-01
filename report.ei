@@ -13,6 +13,7 @@ import alloy.host
 /// - `handler`: one of the app's handlers has trapped. `place` is the command.
 /// - `page`: an error in the page that nothing caught. `place` is the window.
 /// - `engine`: the process that shows the page has crashed. `place` is the window.
+/// - `backend`: a command of the backend in TypeScript has thrown, or without a `place` the backend has ended.
 /// - `native`: native code has crashed the last time, a C library or the system's own. `text` says where, for `alloy crash`.
 /// - `app`: the app ended last time without closing in order, and nothing says why: it was killed, or the machine went off.
 pub type Report = { kind: str, place: String, text: String }

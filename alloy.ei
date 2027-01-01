@@ -22,6 +22,7 @@ import std.task
 import std.strings
 import std.utf8
 import alloy.assets
+import alloy.backend
 import alloy.cocoa
 import alloy.dock
 import alloy.command
@@ -55,7 +56,7 @@ type Shortcut = { id: String, what: String, keys: String, run: fn() }
 
 /// `window` is the first window, called "main": `app.window.width = 1200` before `run`. `id` is the app's name for the system,
 /// like "org.example.notes": alloy.toml has it, or set it first, and never change it, because what the app and its pages store is found by it.
-pub type App = { id: String, desk: Desk, window: engine.Options, web: List[u8], api: command.Api, policy: policy.Policy, link: Link, closing: Option[fn(Window) -> bool], stay: bool, menu: List[menu.Item], chosen: Option[fn(String, Window)], files: Option[fn(List[String], Window)], grants: List[(String, List[List[u8]])], provided: List[(List[u8], fn(String) -> Option[assets.Answer])], forgets: bool }
+pub type App = { id: String, desk: Desk, window: engine.Options, web: List[u8], api: command.Api, policy: policy.Policy, link: Link, closing: Option[fn(Window) -> bool], stay: bool, menu: List[menu.Item], chosen: Option[fn(String, Window)], files: Option[fn(List[String], Window)], grants: List[(String, List[List[u8]])], provided: List[(List[u8], fn(String) -> Option[assets.Answer])], forgets: bool, back: Mutex[List[backend.Backend]] }
 
 /// An app whose first window shows `index.html` of `web`: a directory packed with `comptime embed_dir(..)`.
 pub fn app(title: str, web: List[u8]) -> App uses ffi {
@@ -67,7 +68,9 @@ pub fn app(title: str, web: List[u8]) -> App uses ffi {
     let link = Link(Chan.new(), session.credits(), atomic.new(0))
     let mut api = command.new()
     api.crashed = Some(|name: List[u8], why: String| -> () { link.tell(session.Reported("handler", utf8.lossy(name), why)) })
-    App(if about[0].len() > 0 { about[0] } else { utf8.lossy(name) }, Desk(program, None, None, None, None, None, List.new()), window("main", title), web, api, policy.standard(), link, None, false, List.new(), None, None, List.new(), List.new(), false)
+    let back: Mutex[List[backend.Backend]] = Mutex.new(List.new())
+    if backend.there() { api.rest = Some(|name: List[u8], input: List[u8], call: command.Call| -> Result[List[u8], List[u8]] { back.get()[0].ask(name, input, call) }) }
+    App(if about[0].len() > 0 { about[0] } else { utf8.lossy(name) }, Desk(program, None, None, None, None, None, List.new()), window("main", title), web, api, policy.standard(), link, None, false, List.new(), None, None, List.new(), List.new(), false, back)
 }
 
 /// What a window is to be like, for `Windows.open`. Its page is the app's first one, or that of `path`.
@@ -298,12 +301,12 @@ impl App {
         self.api.limited(all)
     }
 
-    fn check_grants(self) {
+    fn check_grants(self) uses ffi {
         for (window, names) in self.grants {
             for n in names {
                 let mut known = self.api.has(n)
                 for (path, run) in self.provided { known = known || path == n }
-                if !known { panic("alloy: {window} is granted {utf8.lossy(n)}, which does not exist") }
+                if !known && !backend.there() { panic("alloy: {window} is granted {utf8.lossy(n)}, which does not exist") }
             }
         }
     }
@@ -400,11 +403,38 @@ impl App {
         }
     }
 
+    /// The commands in TypeScript (alloy.backend), for an app that has them.
+    fn backend(self) -> backend.Backend uses ffi {
+        let link = self.link
+        let own = self.system()
+        let report = |kind: str, place: String, text: String| -> () { link.tell(session.Reported(kind, place, text)) }
+        backend.new(own.beside("bao").unwrap_or(String.from("bao")), strings.fields(host.about()[4]), own, report, |names: List[String]| -> () { compare(self, names) })
+    }
+
     fn show[E: engine.Engine](self, ui: E) uses threads, ffi {
         if handed_over(self, ui) { host.leave() } // at once: tasks that the app has started would hold it
         self.link.ready.store(1, atomic.SeqCst)
-        drive(self, ui)
+        if backend.there() {
+            let b = self.backend()
+            self.back.set(List[b])
+            let runs = spawn(|| -> () { b.run() })
+            drive(self, ui)
+            b.stop()
+            runs.join()
+        } else { drive(self, ui) }
         host.again()
+    }
+}
+
+/// Says when the backend in TypeScript does not fit the rest of the app; the build cannot know its commands.
+fn compare(app: App, names: List[String]) uses ffi {
+    for n in names { if app.api.has(n.bytes()) { host.complain("alloy: {n} is a command in main.ei and in the backend: the one in main.ei is called") } }
+    for (window, granted) in app.grants {
+        for g in granted {
+            let mut known = app.api.has(g) || names.contains(utf8.lossy(g))
+            for (path, run) in app.provided { known = known || path == g }
+            if !known { host.complain("alloy: {window} is granted {utf8.lossy(g)}, which does not exist") }
+        }
     }
 }
 

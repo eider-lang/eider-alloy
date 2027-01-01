@@ -7,6 +7,7 @@ import std.fs
 import std.proc
 import std.strings
 import std.utf8
+import alloy_tool.bao
 import alloy_tool.build
 import alloy_tool.manifest
 import alloy_tool.run
@@ -114,6 +115,11 @@ fn stage(a: build.App, root: String) -> Result[List[String], error.Failure] uses
         }
         all.push(dir)
     }
+    if a.about.backend.len() > 0 {
+        let doc = "/usr/share/doc/{a.name}/bao"
+        let put = bao.put_licences(bao.file()?, "{root}{doc}")?
+        all.push(doc)
+    }
     let icon = if a.about.linux_icon.len() > 0 { a.about.linux_icon } else { a.about.icon }
     if icon.len() > 0 {
         let data = fs.read("{a.dir}/{icon}".bytes())?
@@ -172,7 +178,8 @@ fn deb(a: build.App, name: String) -> Result[String, error.Failure] uses io, fs,
     let gone = fs.remove_all(control.bytes())
     let made = fs.mkdir_all(control.bytes())?
     let mut text = "Package: {name}\nVersion: {about.version}\nArchitecture: {arch}\nMaintainer: {plain(about.publisher)}\nInstalled-Size: {size}\nSection: misc\nPriority: optional\n"
-    text.append("Depends: libc6 (>= {major}.{minor}), libwebkitgtk-6.0-4 | libwebkit2gtk-4.1-0\n")
+    let more = if about.backend.len() > 0 { ", libstdc++6, libgcc-s1" } else { "" }
+    text.append("Depends: libc6 (>= {major}.{minor}), libwebkitgtk-6.0-4 | libwebkit2gtk-4.1-0{more}\n")
     if about.replaces.len() > 0 {
         let old = package_name(about.replaces)?
         text.append("Conflicts: {old}\nReplaces: {old}\n")

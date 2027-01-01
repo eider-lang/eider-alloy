@@ -31,6 +31,7 @@ fn help() -> String {
         "alloy: desktop apps with a web page and an Eider core",
         "",
         "  alloy new <framework> <directory>   an app from a template: html, react, vue, solid, svelte, preact or lit",
+        "                 --typescript             with its commands in TypeScript, in backend/main.ts, rather than in Eider",
         "  alloy dev [directory]               runs it, with hot reload; changes of the Eider code build and start it again",
         "  alloy build [directory]             writes target/<name>; with --dev one that shows ALLOY_DEV_URL",
         "  alloy run [directory]               builds it and runs it",
@@ -99,7 +100,7 @@ fn main() uses io, fs, net, clock {
     if args.len() > 0 { args.remove(0) } // the program
     let json = flags.contains(String.from("--json"))
     for f in flags {
-        let known = List["--json", "--all", "--check", "--accept", "--local", "--dev", "--help", "--version"]
+        let known = List["--json", "--all", "--check", "--accept", "--local", "--typescript", "--dev", "--help", "--version"]
         let mut fine = false
         for k in known { fine = fine || f == String.from(k) }
         for k in List["--window=", "--in=", "--log="] { fine = fine || strings.starts_with(f, k) }
@@ -131,7 +132,7 @@ fn main() uses io, fs, net, clock {
     } else if what == String.from("new") {
         if args.len() < 3 { fail(json, String.from("alloy new <framework> <directory>")) }
         let released = !flags.contains(String.from("--local")) && !fs.exists("{home}/.git".bytes())
-        match new.create(home, version, released, args[1], args[2]) {
+        match new.create(home, version, released, args[1], flags.contains(String.from("--typescript")), args[2]) {
             Ok(app) => {
                 if json { io.outln("{{\"ok\":true,\"app\":{text(app)}}}".bytes()) } else { io.outln("made {app}\n\n  cd {args[2]}\n  alloy dev".bytes()) }
             }

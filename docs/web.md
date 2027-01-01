@@ -11,6 +11,8 @@ alloy run notes
 `html` is plain files without a build step or Node. The others are Vite and TypeScript with one command and its page. For Angular use
 its own `ng new`, and `embed_dir` of what `ng build` writes.
 
+With `--typescript` the app's commands are in TypeScript too: [typescript.md](typescript.md).
+
 ## How it fits
 
 The page is whatever your tools write: put the directory into the program, and Alloy serves it at `alloy://app/`.

@@ -29,10 +29,13 @@ build)
     echo "ok   the program, the one beside it, its uninstaller and the installer are signed"
     exit
   fi
-  sh "$here/scripts/alloy.sh" package deb "$here/tests/alloy-parcel" || die "deb"
+  # Here with a backend in TypeScript too.
+  app=$here/target/parcel-app
+  rm -rf "$app" && cp -r "$here/tests/alloy-parcel" "$app" && echo 'backend = "backend/main.ts"' >> "$app/alloy.toml" && sed "s,\.\./\.\.\",$here\"," "$app/eider.toml" > "$app/new" && mv "$app/new" "$app/eider.toml" || exit 1
+  sh "$here/scripts/alloy.sh" package deb "$app" || die "deb"
   # The .rpm is of the same app with a PNG alone, which is larger than any that menus look for.
   app=$here/target/parcel-png
-  rm -rf "$app" && cp -r "$here/tests/alloy-parcel" "$app" && sed -i '/^linux_icon/d' "$app/alloy.toml" || exit 1
+  rm -rf "$app" && cp -r "$here/target/parcel-app" "$app" && sed -i '/^linux_icon/d' "$app/alloy.toml" || exit 1
   if command -v rpmbuild > /dev/null; then sh "$here/scripts/alloy.sh" package rpm "$app" || die "rpm"; else echo "skip rpm: no rpmbuild"; fi
   ;;
 try)
@@ -107,6 +110,7 @@ try)
   kill $x
   case $got in *"parcel 0.4.2 runs"*) echo "ok   it runs" ;; *) die "it does not run: $got" ;; esac
   helps "$got"
+  case $got in *"the backend runs"*) echo "ok   and its backend" ;; *) die "its backend: $got" ;; esac
   case $file in *.deb) apt-get purge -y -qq alloy-parcel-app ;; *.rpm) dnf remove -y alloy-parcel-app ;; esac > /tmp/remove.log 2>&1 || { cat /tmp/remove.log; die "it is not removed"; }
   left=$(find /usr -name '*alloy[-_]parcel*' -not -path '/usr/share/doc/*')
   [ -z "$left" ] || die "it leaves $left"

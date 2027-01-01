@@ -6,6 +6,7 @@ import std.bytes
 import std.error
 import std.fs
 import std.strings
+import alloy_tool.bao
 import alloy_tool.build
 import alloy_tool.manifest
 import alloy_tool.package
@@ -84,10 +85,20 @@ fn icon(a: build.App, to: String) -> Result[bool, error.Failure] uses io, fs, ne
     package.step(List["iconutil".bytes(), "-c".bytes(), "icns".bytes(), "-o".bytes(), to.bytes(), set.bytes()])
 }
 
-fn sign(what: String) -> Result[bool, error.Failure] uses io, fs, net {
+fn sign(what: String, more: List[List[u8]]) -> Result[bool, error.Failure] uses io, fs, net {
     let who = build.variable("ALLOY_SIGN")
     let (name, time) = if who.len() > 0 { (who, "--timestamp") } else { (String.from("-"), "--timestamp=none") }
-    package.step(List["codesign".bytes(), "--force".bytes(), "--options".bytes(), "runtime".bytes(), time.bytes(), "--sign".bytes(), name.bytes(), what.bytes()])
+    let mut argv = List["codesign".bytes(), "--force".bytes(), "--options".bytes(), "runtime".bytes(), time.bytes(), "--sign".bytes(), name.bytes()]
+    argv.extend(more)
+    argv.push(what.bytes())
+    package.step(argv)
+}
+
+/// What bao has to be allowed beside the hardened runtime: it makes machine code of the script while it runs.
+fn machine_code(a: build.App) -> Result[List[List[u8]], error.Failure] uses fs {
+    let at = "{a.out}/bao.entitlements"
+    let wrote = fs.write_text(at.bytes(), "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict><key>com.apple.security.cs.allow-jit</key><true/></dict></plist>\n")?
+    Ok(List["--entitlements".bytes(), at.bytes()])
 }
 
 /// Packs the program that has been built; the .app or .dmg that came of it.
@@ -107,9 +118,10 @@ pub fn pack(a: build.App, kind: String, name: String) -> Result[String, error.Fa
         let to = "{app}/Contents/MacOS/{other}"
         let wrote = fs.write_mode(to.bytes(), fs.read(from.bytes())?, 493)?
         let mode = fs.chmod(to.bytes(), 493)?
-        let signed = sign(to)?
+        let signed = sign(to, if other == String.from("bao") { machine_code(a)? } else { List.new() })?
     }
-    let signed = sign(app)?
+    if a.about.backend.len() > 0 { let put = bao.put_licences(bao.file()?, "{app}/Contents/Resources/bao")? }
+    let signed = sign(app, List.new())?
     let target = package.fs_dir(a.program)
     if kind == String.from("app") {
         let to = "{target}/{title}.app"
@@ -120,6 +132,6 @@ pub fn pack(a: build.App, kind: String, name: String) -> Result[String, error.Fa
     let linked = fs.symlink("/Applications".bytes(), "{place}/Applications".bytes())?
     let to = "{target}/{name}-{a.about.version}-{package.machine()}.dmg"
     let image = package.step(List["hdiutil".bytes(), "create".bytes(), "-quiet".bytes(), "-ov".bytes(), "-format".bytes(), "UDZO".bytes(), "-volname".bytes(), title.bytes(), "-srcfolder".bytes(), place.bytes(), to.bytes()])?
-    if build.variable("ALLOY_SIGN").len() > 0 { let sealed = sign(to)? }
+    if build.variable("ALLOY_SIGN").len() > 0 { let sealed = sign(to, List.new())? }
     Ok(to)
 }
