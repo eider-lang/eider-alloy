@@ -22,7 +22,7 @@ Windows.** In the family of Tauri and Electron: the page runs in the system's we
 
 ## Get started
 
-You need [Eider](https://github.com/eider-lang/eider-lang#get-started) 0.12, `mise use -g github:eider-lang/eider-lang`, and clang to build. To run, WebKitGTK 6.0 or 4.1:
+You need [Eider](https://github.com/eider-lang/eider-lang#get-started) 0.13, `mise use -g github:eider-lang/eider-lang`, and clang to build. To run, WebKitGTK 6.0 or 4.1:
 `webkitgtk6.0` or `webkit2gtk4.1` on Fedora, `libwebkitgtk-6.0-4` or `libwebkit2gtk-4.1-0` on Debian and Ubuntu. No development packages.
 
 ```sh

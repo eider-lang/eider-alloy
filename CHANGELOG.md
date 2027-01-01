@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.13.0 (2027-01-01)
+
+- Needs Eider 0.13. In your app set `eider = "0.13"`, and Alloy, `json` and `sqlite` to 0.13.0. Alloy's own functions are as they were.
+- What changes is in Eider: when a task of a `task.Group` fails or is cancelled, the waits of the others end at once. What must still be done then goes into `task.cleanup` ([its notes](https://eider-lang.github.io/docs/tooling/compatibility.html)).
+
 ## 0.12.5 (2027-01-01)
 
 - Windows, menus and dialogs from TypeScript (#43): `windows.open`, `windows.onClosing`, `menu.set`, `popup` and `dialog` in `backend/alloy.ts` (docs/typescript.md). A menu entry has its function beside it, and a window its grants.

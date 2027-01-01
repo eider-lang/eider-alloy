@@ -1,13 +1,13 @@
 [package]
 name = "alloy"
-version = "0.12.5"
-eider = "0.12"
+version = "0.13.0"
+eider = "0.13"
 description = "Desktop apps for Linux, macOS and Windows with a web UI in the system's webview and a native Eider core"
 
 # the format of what crosses between Eider and the page
 [deps.json]
 git = "https://github.com/eider-lang/eider-json.git"
-version = "0.12.1"
+version = "0.13.0"
 
 # All C that Alloy calls, from webkitgtk.ei: Alloy has no C code of its own. `alloy_app_main` is the app.
 [ffi]

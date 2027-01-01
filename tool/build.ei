@@ -144,17 +144,6 @@ fn needs(a: App) -> List[List[u8]] uses fs {
     out
 }
 
-/// Links, and says what is wrong when the Eider is one that does not say what the app needs.
-fn joined(a: App, argv: List[List[u8]]) -> Result[bool, error.Failure] uses io, fs, net {
-    match step(argv, a.out, "{a.out}/link.log") {
-        Ok(done) => Ok(done)
-        Err(e) => {
-            if needs(a).len() == 0 && strings.contains("{e}", "ec_crypto_") { return error.fail("An app that uses TLS or cryptography from Eider needs Eider 0.12.6 or newer to build: eider upgrade") }
-            Err(e)
-        }
-    }
-}
-
 fn changed(path: String) -> i64 uses fs {
     match fs.stat(path.bytes()) {
         Ok(s) => s.mtime_ns
@@ -265,7 +254,7 @@ fn link_win(a: App, to: String, mark: str) -> Result[bool, error.Failure] uses i
     let old = "{a.out}/before-{mark}.exe"
     let gone = fs.remove_all(old.bytes())
     let moved = fs.exists(to.bytes()) && fs.rename(to.bytes(), old.bytes()).is_ok()
-    let done = joined(a, argv)
+    let done = step(argv, a.out, "{a.out}/link.log")
     if done.is_err() && moved { let back = fs.rename(old.bytes(), to.bytes()) }
     done
 }
@@ -279,7 +268,7 @@ fn link_mac(a: App, to: String, mark: str) -> Result[bool, error.Failure] uses i
         argv.push(f.bytes())
     }
     argv.extend(needs(a))
-    joined(a, argv)
+    step(argv, a.out, "{a.out}/link.log")
 }
 
 /// `mark` is a name that the program finds in itself (webkitgtk.marked).
@@ -297,7 +286,7 @@ fn link(a: App, to: String, mark: str) -> Result[bool, error.Failure] uses io, f
     argv.push("-Wl,--no-as-needed".bytes())
     argv.push("-lm".bytes())
     argv.push("-lpthread".bytes())
-    joined(a, argv)
+    step(argv, a.out, "{a.out}/link.log")
 }
 
 /// The app's commands as TypeScript: a program with this mark prints them instead of opening its window. For it, `app_main` runs up
