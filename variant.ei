@@ -5,7 +5,7 @@
 import std.bytes
 import std.utf8
 
-pub type Value =
+type Value =
     | Text(String)
     | Int(i64)
     | Real(List[u8])          // as written
@@ -15,7 +15,7 @@ pub type Value =
     | Bytes(List[u8])         // b'...'
 
 /// Text as GLib reads it.
-pub fn quote(text: String) -> String {
+fn quote(text: String) -> String {
     let mut out: List[u8] = List[39]
     for c in text.bytes() {
         if c == 39 || c == 92 {
@@ -33,7 +33,7 @@ pub fn quote(text: String) -> String {
     utf8.lossy(out)
 }
 
-pub fn texts(all: List[String]) -> String {
+fn texts(all: List[String]) -> String {
     let mut out = String.from("@as [")
     for i in 0..all.len() {
         if i > 0 { out.push_str(", ") }
@@ -43,17 +43,17 @@ pub fn texts(all: List[String]) -> String {
     out
 }
 
-type Reader = { text: List[u8], at: usize }
+private type Reader = { text: List[u8], at: usize }
 
 /// The value that `text` is, or None.
-pub fn parse(text: List[u8]) -> Option[Value] {
+fn parse(text: List[u8]) -> Option[Value] {
     let mut r = Reader(text, 0)
     let v = r.value(0)?
     r.space()
     if r.at == text.len() { Some(v) } else { None }
 }
 
-fn escaped(c: u8) -> u8 {
+private fn escaped(c: u8) -> u8 {
     if c == 110 { return 10 }
     if c == 116 { return 9 }
     if c == 114 { return 13 }
@@ -64,7 +64,7 @@ fn escaped(c: u8) -> u8 {
     c
 }
 
-fn digit(c: u8) -> Option[u32] {
+private fn digit(c: u8) -> Option[u32] {
     if c >= 48 && c <= 57 { return Some(c as u32 - 48) }
     if c >= 97 && c <= 102 { return Some(c as u32 - 87) }
     if c >= 65 && c <= 70 { return Some(c as u32 - 55) }
@@ -199,7 +199,7 @@ impl Reader {
     }
 }
 
-fn put_char(inout out: List[u8], n: u32) {
+private fn put_char(inout out: List[u8], n: u32) {
     if n < 128 {
         out.push(n as u8)
     } else if n < 2048 {
@@ -217,7 +217,7 @@ fn put_char(inout out: List[u8], n: u32) {
     }
 }
 
-fn number(w: List[u8]) -> Value {
+private fn number(w: List[u8]) -> Value {
     let minus = w[0] == 45
     let rest = bytes.slice(w, if minus { 1 } else { 0 }, w.len())
     if rest.len() > 2 && rest[0] == 48 && rest[1] == 120 {

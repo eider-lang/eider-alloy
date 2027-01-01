@@ -7,48 +7,48 @@ import alloy.dialog
 import alloy.menu
 import alloy.win32
 
-extern "c" fn AppendMenuW(menu: u64, flags: u32, id: u64, label: u64) -> i32
-extern "c" fn CheckMenuItem(menu: u64, id: u32, how: u32) -> u32
-extern "c" fn CloseClipboard() -> i32
-pub extern "c" fn CoCreateInstance(class: u64, outer: u64, where: u32, name: u64, out: u64) -> i32
-extern "c" fn CreateMenu() -> u64
-extern "c" fn CreatePopupMenu() -> u64
-extern "c" fn DestroyMenu(menu: u64) -> i32
-extern "c" fn EmptyClipboard() -> i32
-extern "c" fn EnableMenuItem(menu: u64, id: u32, how: u32) -> i32
-extern "c" fn GetClipboardData(format: u32) -> u64
-extern "c" fn GetCursorPos(into: u64) -> i32
-extern "c" fn GlobalAlloc(flags: u32, size: usize) -> u64
-extern "c" fn GlobalLock(memory: u64) -> u64
-extern "c" fn GlobalSize(memory: u64) -> usize
-extern "c" fn GlobalUnlock(memory: u64) -> i32
-pub extern "c" fn LoadLibraryW(name: u64) -> u64
-extern "c" fn MessageBoxW(window: u64, text: u64, title: u64, how: u32) -> i32
-extern "c" fn GetAsyncKeyState(key: i32) -> i32
-extern "c" fn SHCreateShellItemArrayFromIDLists(count: u32, items: u64, out: u64) -> i32
-extern "c" fn SHDoDragDrop(window: u64, data: u64, source: u64, allowed: u32, out: u64) -> i32
-extern "c" fn OpenClipboard(window: u64) -> i32
-extern "c" fn RegisterClipboardFormatW(name: u64) -> u32
-extern "c" fn SHCreateItemFromParsingName(path: u64, context: u64, name: u64, out: u64) -> i32
-extern "c" fn SetClipboardData(format: u32, memory: u64) -> u64
-pub extern "c" fn SetForegroundWindow(window: u64) -> i32
-extern "c" fn TrackPopupMenu(menu: u64, flags: u32, x: i32, y: i32, nothing: i32, window: u64, rect: u64) -> i32
+private extern "c" fn AppendMenuW(menu: u64, flags: u32, id: u64, label: u64) -> i32
+private extern "c" fn CheckMenuItem(menu: u64, id: u32, how: u32) -> u32
+private extern "c" fn CloseClipboard() -> i32
+extern "c" fn CoCreateInstance(class: u64, outer: u64, where: u32, name: u64, out: u64) -> i32
+private extern "c" fn CreateMenu() -> u64
+private extern "c" fn CreatePopupMenu() -> u64
+private extern "c" fn DestroyMenu(menu: u64) -> i32
+private extern "c" fn EmptyClipboard() -> i32
+private extern "c" fn EnableMenuItem(menu: u64, id: u32, how: u32) -> i32
+private extern "c" fn GetClipboardData(format: u32) -> u64
+private extern "c" fn GetCursorPos(into: u64) -> i32
+private extern "c" fn GlobalAlloc(flags: u32, size: usize) -> u64
+private extern "c" fn GlobalLock(memory: u64) -> u64
+private extern "c" fn GlobalSize(memory: u64) -> usize
+private extern "c" fn GlobalUnlock(memory: u64) -> i32
+extern "c" fn LoadLibraryW(name: u64) -> u64
+private extern "c" fn MessageBoxW(window: u64, text: u64, title: u64, how: u32) -> i32
+private extern "c" fn GetAsyncKeyState(key: i32) -> i32
+private extern "c" fn SHCreateShellItemArrayFromIDLists(count: u32, items: u64, out: u64) -> i32
+private extern "c" fn SHDoDragDrop(window: u64, data: u64, source: u64, allowed: u32, out: u64) -> i32
+private extern "c" fn OpenClipboard(window: u64) -> i32
+private extern "c" fn RegisterClipboardFormatW(name: u64) -> u32
+private extern "c" fn SHCreateItemFromParsingName(path: u64, context: u64, name: u64, out: u64) -> i32
+private extern "c" fn SetClipboardData(format: u32, memory: u64) -> u64
+extern "c" fn SetForegroundWindow(window: u64) -> i32
+private extern "c" fn TrackPopupMenu(menu: u64, flags: u32, x: i32, y: i32, nothing: i32, window: u64, rect: u64) -> i32
 
 // ---- menus
 
 /// A menu of Windows. The number of an entry is its place in `ids`, from 1; `keys` has `<key> <held> <number>` for each with a shortcut.
-pub type Made = { menu: u64, ids: List[String], keys: List[String] }
+type Made = { menu: u64, ids: List[String], keys: List[String] }
 
-pub fn bar(items: List[menu.Item]) -> Made uses ffi { made(unsafe { CreateMenu() }, items) }
-fn floating(items: List[menu.Item]) -> Made uses ffi { made(unsafe { CreatePopupMenu() }, items) }
+fn bar(items: List[menu.Item]) -> Made uses ffi { made(unsafe { CreateMenu() }, items) }
+private fn floating(items: List[menu.Item]) -> Made uses ffi { made(unsafe { CreatePopupMenu() }, items) }
 
-fn made(at: u64, items: List[menu.Item]) -> Made uses ffi {
+private fn made(at: u64, items: List[menu.Item]) -> Made uses ffi {
     let mut out = Made(at, List.new(), List.new())
     fill(inout out, at, items)
     out
 }
 
-fn fill(inout out: Made, to: u64, items: List[menu.Item]) uses ffi {
+private fn fill(inout out: Made, to: u64, items: List[menu.Item]) uses ffi {
     for one in items {
         match one {
             menu.Line => { let done = unsafe { AppendMenuW(to, 2048, 0, 0) } }
@@ -73,7 +73,7 @@ fn fill(inout out: Made, to: u64, items: List[menu.Item]) uses ffi {
 }
 
 /// The label with its & as they are.
-fn plain(label: List[u8]) -> List[u8] {
+private fn plain(label: List[u8]) -> List[u8] {
     let mut out: List[u8] = List.new()
     for c in label {
         out.push(c)
@@ -82,7 +82,7 @@ fn plain(label: List[u8]) -> List[u8] {
     out
 }
 
-fn place(inout out: Made, to: u64, flags: u32, id: String, label: List[u8], key: List[u8], ours: bool) uses ffi {
+private fn place(inout out: Made, to: u64, flags: u32, id: String, label: List[u8], key: List[u8], ours: bool) uses ffi {
     out.ids.push(id)
     let number = out.ids.len()
     let mut text = label.copy()
@@ -94,19 +94,19 @@ fn place(inout out: Made, to: u64, flags: u32, id: String, label: List[u8], key:
     add(to, flags, number as u64, text)
 }
 
-fn add(to: u64, flags: u32, id: u64, label: List[u8]) uses ffi {
+private fn add(to: u64, flags: u32, id: u64, label: List[u8]) uses ffi {
     let text = win32.wide(label)
     let done = unsafe { AppendMenuW(to, flags, id, text) }
     win32.free(text)
 }
 
-pub fn gone(at: u64) uses ffi { if at != 0 { let done = unsafe { DestroyMenu(at) } } }
+fn gone(at: u64) uses ffi { if at != 0 { let done = unsafe { DestroyMenu(at) } } }
 
-pub fn enable(at: u64, number: usize, on: bool) uses ffi { let before = unsafe { EnableMenuItem(at, number as u32, if on { 0 } else { 1 }) } }
-pub fn check(at: u64, number: usize, on: bool) uses ffi { let before = unsafe { CheckMenuItem(at, number as u32, if on { 8 } else { 0 }) } }
+fn enable(at: u64, number: usize, on: bool) uses ffi { let before = unsafe { EnableMenuItem(at, number as u32, if on { 0 } else { 1 }) } }
+fn check(at: u64, number: usize, on: bool) uses ffi { let before = unsafe { CheckMenuItem(at, number as u32, if on { 8 } else { 0 }) } }
 
 /// Opens a menu at the pointer, and gives the id of what was chosen, or "", when it is closed.
-pub fn popup(window: u64, items: List[menu.Item]) -> String uses ffi {
+fn popup(window: u64, items: List[menu.Item]) -> String uses ffi {
     let m = floating(items)
     let at = win32.room(8)
     let known = unsafe { GetCursorPos(at) }
@@ -119,10 +119,10 @@ pub fn popup(window: u64, items: List[menu.Item]) -> String uses ffi {
 
 // ---- dialogs
 
-const NONE: i32 = -1
+private const NONE: i32 = -1
 
 /// An object of the shell for a path, ours to drop, or 0.
-fn item(path: String) -> u64 uses ffi {
+private fn item(path: String) -> u64 uses ffi {
     let (at, name, to) = (win32.path(path), win32.guid("43826d1e-e718-42ee-bc55-a1e261c37bfe"), win32.room(8))
     let failed = unsafe { SHCreateItemFromParsingName(at, 0, name, to) }
     let out = if failed == 0 { win32.get(to) } else { 0 }
@@ -131,14 +131,14 @@ fn item(path: String) -> u64 uses ffi {
 }
 
 /// The path of an object of the shell, which this drops.
-fn path_of(item: u64) -> String uses ffi {
+private fn path_of(item: u64) -> String uses ffi {
     let out = win32.slashes(win32.ask_text(item, 5, List[2147844096])) // SIGDN_FILESYSPATH
     win32.drop(item)
     out
 }
 
 /// Asks for files, and gives the answer when the user has chosen.
-pub fn choose(window: u64, f: dialog.Files) -> dialog.Answer uses ffi {
+fn choose(window: u64, f: dialog.Files) -> dialog.Answer uses ffi {
     let mut out = dialog.Answer(NONE, List.new())
     let save = f.action == dialog.Save
     let class = win32.guid(if save { "c0b4e2f3-ba21-4773-8dba-335ec946eb8b" } else { "dc1c5a9c-e88a-4dde-a5a1-60f82a20aef7" })
@@ -210,7 +210,7 @@ pub fn choose(window: u64, f: dialog.Files) -> dialog.Answer uses ffi {
 }
 
 /// Shows a message, and gives the button.
-pub fn show(window: u64, m: dialog.Message, title: String) -> dialog.Answer uses ffi {
+fn show(window: u64, m: dialog.Message, title: String) -> dialog.Answer uses ffi {
     let name = win32.wide("comctl32.dll".bytes())
     let call = unsafe { GetProcAddress(LoadLibraryW(name), "TaskDialogIndirect") }
     win32.free(name)
@@ -258,7 +258,7 @@ pub fn show(window: u64, m: dialog.Message, title: String) -> dialog.Answer uses
 // ---- the clipboard
 
 /// The number of a media type.
-fn format(kind: List[u8]) -> u32 uses ffi {
+private fn format(kind: List[u8]) -> u32 uses ffi {
     if bytes.starts_with(kind, "text/plain".bytes()) { return 13 } // UTF-16
     let name = win32.wide(if kind == "text/html".bytes() { "HTML Format".bytes() } else if kind == "image/png".bytes() { "PNG".bytes() } else { kind })
     let out = unsafe { RegisterClipboardFormatW(name) }
@@ -267,7 +267,7 @@ fn format(kind: List[u8]) -> u32 uses ffi {
 }
 
 /// Another program may have it open for a moment.
-fn opened(window: u64) -> bool uses ffi {
+private fn opened(window: u64) -> bool uses ffi {
     let pause: Chan[bool] = Chan.new()
     for i in 0..20 {
         let ok = unsafe { OpenClipboard(window) }
@@ -277,7 +277,7 @@ fn opened(window: u64) -> bool uses ffi {
     false
 }
 
-pub fn read_clip(window: u64, kind: List[u8]) -> Option[List[u8]] uses ffi {
+fn read_clip(window: u64, kind: List[u8]) -> Option[List[u8]] uses ffi {
     let f = format(kind)
     if !opened(window) { return None }
     let has = unsafe { GetClipboardData(f) }
@@ -296,7 +296,7 @@ pub fn read_clip(window: u64, kind: List[u8]) -> Option[List[u8]] uses ffi {
     }
 }
 
-pub fn write_clip(window: u64, parts: List[(String, List[u8])]) uses ffi {
+fn write_clip(window: u64, parts: List[(String, List[u8])]) uses ffi {
     if !opened(window) { return }
     let empty = unsafe { EmptyClipboard() }
     for (kind, data) in parts {
@@ -318,7 +318,7 @@ pub fn write_clip(window: u64, parts: List[(String, List[u8])]) uses ffi {
 }
 
 /// The clipboard takes the copy that this makes.
-fn give(format: u32, from: u64, size: usize) uses ffi {
+private fn give(format: u32, from: u64, size: usize) uses ffi {
     let memory = unsafe { GlobalAlloc(2, size) }
     if memory == 0 { return }
     let to = unsafe { GlobalLock(memory) }
@@ -326,16 +326,16 @@ fn give(format: u32, from: u64, size: usize) uses ffi {
     let done = unsafe { GlobalUnlock(memory) }
     let taken = unsafe { SetClipboardData(format, memory) }
 }
-extern "c" fn memmove(to: u64, from: u64, size: usize) -> u64
+private extern "c" fn memmove(to: u64, from: u64, size: usize) -> u64
 
-fn ten(n: usize) -> String {
+private fn ten(n: usize) -> String {
     let mut out = "{n}"
     while out.len() < 10 { out = "0{out}" }
     out
 }
 
 /// HTML as Windows wants it on the clipboard: with a head that says where it begins and ends.
-fn with_header(html: List[u8]) -> List[u8] {
+private fn with_header(html: List[u8]) -> List[u8] {
     let (before, after) = ("<html><body>\r\n<!--StartFragment-->", "<!--EndFragment-->\r\n</body></html>")
     let head: usize = 105
     let from = head + before.len()
@@ -348,7 +348,7 @@ fn with_header(html: List[u8]) -> List[u8] {
 }
 
 /// What the head says is the part that was copied.
-fn fragment(b: List[u8]) -> List[u8] {
+private fn fragment(b: List[u8]) -> List[u8] {
     let place = |name: str| -> usize {
         match bytes.find(b, name.bytes(), 0) {
             Some(i) => {
@@ -367,7 +367,7 @@ fn fragment(b: List[u8]) -> List[u8] {
 // ---- files dragged out of the page
 
 /// Has the user drag files from here, and is back when they have been let go. Only while the first button is held.
-pub fn carry(window: u64, paths: List[String]) uses ffi {
+fn carry(window: u64, paths: List[String]) uses ffi {
     let swapped = unsafe { GetSystemMetrics(23) } // SM_SWAPBUTTON
     let held = unsafe { GetAsyncKeyState(if swapped != 0 { 2 } else { 1 }) }
     if (win32.word(held) & 0x8000) == 0 { return }
@@ -396,7 +396,7 @@ pub fn carry(window: u64, paths: List[String]) uses ffi {
 // ---- dropped files
 
 /// The paths of a drop, once.
-pub fn dropped(paths: u64) -> List[String] uses ffi {
+fn dropped(paths: u64) -> List[String] uses ffi {
     let mut out: List[String] = List.new()
     for p in bytes.split(clib.taken(paths), 10) { if p.len() > 0 { out.push(win32.slashes(p)) } }
     out

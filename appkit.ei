@@ -12,14 +12,14 @@ import alloy.objc
 // ---- menus
 
 /// A menu of AppKit, ours to release. `object` gets what is chosen, as `alloyChosen:` with the entry.
-pub fn menu_of(title: List[u8], items: List[menu.Item], object: u64) -> u64 uses ffi {
+fn menu_of(title: List[u8], items: List[menu.Item], object: u64) -> u64 uses ffi {
     let out = objc.send(objc.get(objc.class("NSMenu"), "alloc"), "initWithTitle:", objc.string(title), 0, 0, 0)
     objc.tell(out, "setAutoenablesItems:", 0)
     for one in items { add(out, one, object) }
     out
 }
 
-fn add(to: u64, one: menu.Item, object: u64) uses ffi {
+private fn add(to: u64, one: menu.Item, object: u64) uses ffi {
     match one {
         menu.Line => { objc.tell(to, "addItem:", objc.get(objc.class("NSMenuItem"), "separatorItem")) }
         menu.Sub(label, items) => {
@@ -42,7 +42,7 @@ fn add(to: u64, one: menu.Item, object: u64) uses ffi {
     }
 }
 
-fn place(to: u64, label: List[u8], key: List[u8], id: List[u8], object: u64) -> u64 uses ffi {
+private fn place(to: u64, label: List[u8], key: List[u8], id: List[u8], object: u64) -> u64 uses ffi {
     let (sign, with) = menu.mac_key(key).unwrap_or((List.new(), 0))
     let entry = objc.send(to, "addItemWithTitle:action:keyEquivalent:", objc.string(label), objc.selector("alloyChosen:"), objc.string(sign), 0)
     objc.tell(entry, "setKeyEquivalentModifierMask:", with)
@@ -51,7 +51,7 @@ fn place(to: u64, label: List[u8], key: List[u8], id: List[u8], object: u64) -> 
     entry
 }
 
-fn has_edit(items: List[menu.Item]) -> bool {
+private fn has_edit(items: List[menu.Item]) -> bool {
     for one in items {
         match one {
             menu.Standard(what) => { if what == "copy" { return true } }
@@ -64,7 +64,7 @@ fn has_edit(items: List[menu.Item]) -> bool {
 
 /// The bar of the screen while a window of the app is in front: first the app's own menu, which every Mac program has, then the app's. Without an
 /// Edit menu the keys for copy and paste would do nothing, so there is always one.
-pub fn bar(items: List[menu.Item], object: u64) -> u64 uses ffi {
+fn bar(items: List[menu.Item], object: u64) -> u64 uses ffi {
     let mut all: List[menu.Item] = List[menu.sub("App", List[menu.quit()])] // macOS puts the program's name there
     for one in items { all.push(one) }
     if !has_edit(items) { all.push(menu.edit()) }
@@ -72,7 +72,7 @@ pub fn bar(items: List[menu.Item], object: u64) -> u64 uses ffi {
 }
 
 /// The entry of a menu, or of one in it, with this id; or 0.
-pub fn entry(in_menu: u64, id: List[u8]) -> u64 uses ffi {
+fn entry(in_menu: u64, id: List[u8]) -> u64 uses ffi {
     let all = objc.get(in_menu, "itemArray")
     for i in 0..objc.get(all, "count") {
         let one = objc.send(all, "objectAtIndex:", i, 0, 0, 0)
@@ -88,7 +88,7 @@ pub fn entry(in_menu: u64, id: List[u8]) -> u64 uses ffi {
 // ---- dialogs
 
 /// What `answered` is given is a panel for files, or a message with so many buttons.
-pub fn choose(window: u64, f: dialog.Files, done: u64) -> u64 uses ffi {
+fn choose(window: u64, f: dialog.Files, done: u64) -> u64 uses ffi {
     let save = f.action == dialog.Save
     let panel = if save { objc.get(objc.class("NSSavePanel"), "savePanel") } else { objc.get(objc.class("NSOpenPanel"), "openPanel") }
     objc.tell(panel, "retain", 0)
@@ -114,7 +114,7 @@ pub fn choose(window: u64, f: dialog.Files, done: u64) -> u64 uses ffi {
     panel
 }
 
-pub fn show(m: dialog.Message) -> u64 uses ffi {
+fn show(m: dialog.Message) -> u64 uses ffi {
     let alert = objc.new("NSAlert")
     objc.tell(alert, "setMessageText:", objc.string(m.text.bytes()))
     objc.tell(alert, "setInformativeText:", objc.string(m.detail.bytes()))
@@ -126,7 +126,7 @@ pub fn show(m: dialog.Message) -> u64 uses ffi {
 }
 
 /// The answer of a dialog that `choose` or `show` gave, which this releases. `code` is what AppKit says of it.
-pub fn answered(d: u64, code: u64) -> dialog.Answer uses ffi {
+fn answered(d: u64, code: u64) -> dialog.Answer uses ffi {
     let pool = objc.pool()
     let mut out = dialog.Answer(0 - 1, List.new())
     if objc.is(d, "isKindOfClass:", objc.class("NSAlert")) {
@@ -141,7 +141,7 @@ pub fn answered(d: u64, code: u64) -> dialog.Answer uses ffi {
     out
 }
 
-fn paths(urls: u64) -> List[String] uses ffi {
+private fn paths(urls: u64) -> List[String] uses ffi {
     let mut out: List[String] = List.new()
     for i in 0..objc.get(urls, "count") { out.push(utf8.lossy(objc.text(objc.get(objc.send(urls, "objectAtIndex:", i, 0, 0, 0), "path")))) }
     out
@@ -150,13 +150,13 @@ fn paths(urls: u64) -> List[String] uses ffi {
 // ---- dropped files
 
 /// The files that a drag over a window has, as an NSArray of NSURL, which may be empty.
-pub fn carried(drag: u64) -> u64 uses ffi {
+fn carried(drag: u64) -> u64 uses ffi {
     let only = objc.send(objc.class("NSDictionary"), "dictionaryWithObject:forKey:", objc.send(objc.class("NSNumber"), "numberWithBool:", 1, 0, 0, 0), objc.string("NSPasteboardURLReadingFileURLsOnlyKey".bytes()), 0, 0)
     objc.send(objc.get(drag, "draggingPasteboard"), "readObjectsForClasses:options:", objc.send(objc.class("NSArray"), "arrayWithObject:", objc.class("NSURL"), 0, 0, 0), only, 0, 0)
 }
 
 /// The paths of what `carried` gave, once: it was kept for this.
-pub fn dropped(urls: u64) -> List[String] uses ffi {
+fn dropped(urls: u64) -> List[String] uses ffi {
     let pool = objc.pool()
     let out = paths(urls)
     objc.tell(urls, "release", 0)
@@ -166,7 +166,7 @@ pub fn dropped(urls: u64) -> List[String] uses ffi {
 
 // ---- the icon at the right of the menu bar
 
-fn picture(icon: String) -> u64 uses ffi {
+private fn picture(icon: String) -> u64 uses ffi {
     let b = icon.bytes()
     if b.len() == 0 { return 0 }
     if b[0] != 47 { return objc.send(objc.class("NSImage"), "imageWithSystemSymbolName:accessibilityDescription:", objc.string(b), 0, 0, 0) }
@@ -179,7 +179,7 @@ fn picture(icon: String) -> u64 uses ffi {
 }
 
 /// Shows the icon, or changes it: a file, a symbol of macOS by its name, or else the title. A click opens the menu, or without one goes to `alloyTray:`.
-pub fn status(icon: String, title: String, items: List[menu.Item]) uses ffi {
+fn status(icon: String, title: String, items: List[menu.Item]) uses ffi {
     let pool = objc.pool()
     let mut item = objc.noted(objc.class("NSObject"), "alloy-status")
     let object = objc.noted(objc.class("NSObject"), "alloy-tray")
@@ -205,7 +205,7 @@ pub fn status(icon: String, title: String, items: List[menu.Item]) uses ffi {
 }
 
 /// A number on the icon in the Dock, or how far something is. On the main thread.
-pub fn sign(what: engine.Sign) uses ffi {
+fn sign(what: engine.Sign) uses ffi {
     let pool = objc.pool()
     let app = objc.get(objc.class("NSApplication"), "sharedApplication")
     let tile = objc.get(app, "dockTile")
@@ -242,7 +242,7 @@ pub fn sign(what: engine.Sign) uses ffi {
 }
 
 /// Starts a drag of files out of `view`, with the press of the button that began it, if that is still held. `source` says that others get a copy.
-pub fn carry(view: u64, press: u64, paths: List[String], source: u64) uses ffi {
+fn carry(view: u64, press: u64, paths: List[String], source: u64) uses ffi {
     if press == 0 || objc.get(objc.class("NSEvent"), "pressedMouseButtons") % 2 == 0 { return }
     let pool = objc.pool()
     let at = objc.numbers(objc.send(press, "valueForKey:", objc.string("locationInWindow".bytes()), 0, 0, 0), 2)
@@ -264,7 +264,7 @@ pub fn carry(view: u64, press: u64, paths: List[String], source: u64) uses ffi {
 // ---- notices
 
 /// The centre of notices, or 0: only a bundle has one, and for another program it would end the process.
-pub fn centre() -> u64 uses ffi {
+fn centre() -> u64 uses ffi {
     if objc.get(objc.get(objc.class("NSBundle"), "mainBundle"), "bundleIdentifier") == 0 { return 0 }
     let library = unsafe { dlopen("/System/Library/Frameworks/UserNotifications.framework/UserNotifications", 1) }
     let kind = objc.class("UNUserNotificationCenter")
@@ -272,7 +272,7 @@ pub fn centre() -> u64 uses ffi {
 }
 
 /// Waits for what a block (`on_said` of alloy.cocoa) puts beside `ticket`: 1 for yes, 2 for no.
-fn answer(ticket: u64) -> Result[(), String] uses ffi {
+private fn answer(ticket: u64) -> Result[(), String] uses ffi {
     let pause: Chan[bool] = Chan.new()
     for i in 0..6000 { // two minutes for the user
         let said = objc.noted(ticket, "alloy-said")
@@ -288,7 +288,7 @@ fn answer(ticket: u64) -> Result[(), String] uses ffi {
 }
 
 /// Shows a notice with this number. macOS asks the user the first time, and this waits for it: not on the main thread.
-pub fn notify(number: i64, title: String, body: String, actions: List[(String, String)]) -> Result[(), String] uses ffi {
+fn notify(number: i64, title: String, body: String, actions: List[(String, String)]) -> Result[(), String] uses ffi {
     let pool = objc.pool()
     let center = centre()
     let ticket = objc.new("NSObject")
@@ -326,7 +326,7 @@ pub fn notify(number: i64, title: String, body: String, actions: List[(String, S
     answer(given)
 }
 
-pub fn withdraw(number: i64) -> Result[(), String] uses ffi {
+fn withdraw(number: i64) -> Result[(), String] uses ffi {
     let pool = objc.pool()
     let center = centre()
     let all = objc.send(objc.class("NSArray"), "arrayWithObject:", objc.string("{number}".bytes()), 0, 0, 0)

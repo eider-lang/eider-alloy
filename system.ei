@@ -17,33 +17,33 @@ import alloy.objc
 import alloy.shell
 import alloy.variant
 
-extern "c" fn g_app_info_launch_default_for_uri(uri: u64, context: u64, error: u64) -> i32
-extern "c" fn g_app_info_set_as_default_for_type(info: u64, kind: u64, error: u64) -> i32
-extern "c" fn g_desktop_app_info_new(id: u64) -> u64
-extern "c" fn LSRegisterURL(bundle: u64, again: i32) -> i32 // macOS
-extern "c" fn LSSetDefaultHandlerForURLScheme(scheme: u64, id: u64) -> i32
-pub extern "c" fn g_filename_to_uri(path: u64, host: u64, error: u64) -> u64
+private extern "c" fn g_app_info_launch_default_for_uri(uri: u64, context: u64, error: u64) -> i32
+private extern "c" fn g_app_info_set_as_default_for_type(info: u64, kind: u64, error: u64) -> i32
+private extern "c" fn g_desktop_app_info_new(id: u64) -> u64
+private extern "c" fn LSRegisterURL(bundle: u64, again: i32) -> i32 // macOS
+private extern "c" fn LSSetDefaultHandlerForURLScheme(scheme: u64, id: u64) -> i32
+extern "c" fn g_filename_to_uri(path: u64, host: u64, error: u64) -> u64
 
 /// `id` is the app's name for the system, like "org.example.notes"; `name` the one for people, `program` its file, and `version`
 /// that of the app's eider.toml.
-pub type System = { id: String, name: String, program: String, version: String, stand: Option[fn(Option[Notice], i64)], went: Option[fn(String)] }
+type System = { id: String, name: String, program: String, version: String, stand: Option[fn(Option[Notice], i64)], went: Option[fn(String)] }
 
 /// `actions` are buttons: an id, and what is on it. A click on the notice itself has the id "default" (`App.on_notice`).
-pub type Notice = { title: String, body: String, icon: String, actions: List[(String, String)] }
+type Notice = { title: String, body: String, icon: String, actions: List[(String, String)] }
 
-pub fn notice(title: str, body: str) -> Notice { Notice(String.from(title), String.from(body), String.from(""), List.new()) }
+fn notice(title: str, body: str) -> Notice { Notice(String.from(title), String.from(body), String.from(""), List.new()) }
 
 /// What the user has set for all apps. None: the desktop does not say.
-pub type Theme = { dark: Option[bool], accent: Option[String], contrast: bool, still: bool }
+type Theme = { dark: Option[bool], accent: Option[String], contrast: bool, still: bool }
 
-pub type Battery = { percent: i64, charging: bool }
+type Battery = { percent: i64, charging: bool }
 
 /// Something about the system that has changed (`App.on_system`).
-pub type Change = | Dark(bool) | Sleep | Wake | Lock | Unlock
+type Change = | Dark(bool) | Sleep | Wake | Lock | Unlock
 
-pub type Dirs = { data: String, config: String, cache: String, state: String }
+type Dirs = { data: String, config: String, cache: String, state: String }
 
-fn call(b: bus.Bus, to: str, path: String, member: str, kind: str, args: String) -> Result[variant.Value, String] uses ffi {
+private fn call(b: bus.Bus, to: str, path: String, member: str, kind: str, args: String) -> Result[variant.Value, String] uses ffi {
     let m = member.bytes()
     let dot = bytes.rfind_byte(m, 46).unwrap_or(0)
     let said = b.call(to, path, utf8.lossy(bytes.slice(m, 0, dot)), utf8.lossy(bytes.slice(m, dot + 1, m.len())), kind, args)?
@@ -53,17 +53,17 @@ fn call(b: bus.Bus, to: str, path: String, member: str, kind: str, args: String)
     }
 }
 
-const PORTAL: str = "org.freedesktop.portal.Desktop"
-const PORTAL_AT: str = "/org/freedesktop/portal/desktop"
+private const PORTAL: str = "org.freedesktop.portal.Desktop"
+private const PORTAL_AT: str = "/org/freedesktop/portal/desktop"
 
-fn setting(name: str) -> Option[variant.Value] uses ffi {
+private fn setting(name: str) -> Option[variant.Value] uses ffi {
     match call(bus.session(), PORTAL, String.from(PORTAL_AT), "org.freedesktop.portal.Settings.Read", "(ss)", "('org.freedesktop.appearance', '{name}')") {
         Ok(v) => Some(v.bare())
         Err(e) => None
     }
 }
 
-fn channel(v: variant.Value) -> i64 {
+private fn channel(v: variant.Value) -> i64 {
     // "0.2" and the like, of which two digits are enough
     match v {
         variant.Real(b) => {
@@ -81,7 +81,7 @@ fn channel(v: variant.Value) -> i64 {
     }
 }
 
-fn hex(n: i64) -> String { utf8.lossy(bytes.hex(List[(n % 256) as u8])) }
+private fn hex(n: i64) -> String { utf8.lossy(bytes.hex(List[(n % 256) as u8])) }
 
 impl System {
     /// Shows a notice of the desktop. The number it has got, for `withdraw` and `on_notice`.
@@ -460,13 +460,13 @@ impl System {
 }
 
 /// A directory of Windows with the slashes that Eider has.
-fn win_path(p: String) -> String {
+private fn win_path(p: String) -> String {
     let mut out: List[u8] = List.new()
     for c in p.bytes() { out.push(if c == 92 { 47 } else { c }) }
     utf8.lossy(out)
 }
 
-fn uri_of(path: String) -> Result[String, String] uses ffi {
+private fn uri_of(path: String) -> Result[String, String] uses ffi {
     comptime if sys.OS == "macos" {
         if !bytes.starts_with(path.bytes(), "/".bytes()) { return Err("not a whole path: {path}") }
         let pool = objc.pool()
@@ -482,7 +482,7 @@ fn uri_of(path: String) -> Result[String, String] uses ffi {
 }
 
 /// The path that a `file://` address is, or what it is otherwise.
-pub fn path_of(address: String) -> String uses ffi {
+fn path_of(address: String) -> String uses ffi {
     comptime if sys.OS == "windows" { return shell.path_of(address) }
     comptime if sys.OS == "macos" {
         if !bytes.starts_with(address.bytes(), "file://".bytes()) { return address }
@@ -499,12 +499,12 @@ pub fn path_of(address: String) -> String uses ffi {
     }
 }
 
-const SECRETS: str = "org.freedesktop.secrets"
+private const SECRETS: str = "org.freedesktop.secrets"
 
-type Keyring = { bus: bus.Bus, session: String, collection: String }
+private type Keyring = { bus: bus.Bus, session: String, collection: String }
 
 /// The user's default keyring, open. It may ask for the password.
-fn keyring() -> Result[Keyring, String] uses ffi {
+private fn keyring() -> Result[Keyring, String] uses ffi {
     let b = bus.session()
     let at = "/org/freedesktop/secrets"
     let opened = call(b, SECRETS, String.from(at), "org.freedesktop.Secret.Service.OpenSession", "(sv)", String.from("('plain', <''>)"))?

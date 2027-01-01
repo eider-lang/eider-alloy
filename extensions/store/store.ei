@@ -16,12 +16,12 @@ import alloy.scope
 import alloy.types
 import json
 
-const FILE: str = "store.json"
+private const FILE: str = "store.json"
 
 @[derive(Serialize, Deserialize, Typed), types.ts(name = "StoreEntry")]
-pub type Entry = { key: String, value: Option[String] }
+type Entry = { key: String, value: Option[String] }
 
-pub fn add(inout app: alloy.App) {
+fn add(inout app: alloy.App) {
     let system = app.system()
     let changed: alloy.Event[Entry] = app.event("store.changed")
     let all: sync.Lock[Option[Map[String, String]]] = sync.lock(None) // read from the file at the first call
@@ -58,7 +58,7 @@ pub fn add(inout app: alloy.App) {
 }
 
 /// What is stored: `m`, or what the file has. A file that cannot be read is an error, so that `set` does not write over it.
-fn known(m: Option[Map[String, String]], place: scope.Scope) -> Result[Map[String, String], String] {
+private fn known(m: Option[Map[String, String]], place: scope.Scope) -> Result[Map[String, String], String] {
     if let Some(all) = m { return Ok(all) }
     let there = place.list(String.from("")).unwrap_or(List.new())
     if !there.contains(String.from(FILE)) { return Ok(Map.new()) }

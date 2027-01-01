@@ -16,20 +16,20 @@ import alloy.clib
 import alloy.win32
 import alloy.winscope
 
-extern "c" fn backtrace(into: u64, most: i32) -> i32
-extern "c" fn backtrace_symbols_fd(from: u64, count: i32, to: i32)
-extern "c" fn creat(path: u64, mode: i32) -> i32
-extern "c" fn getauxval(what: u64) -> u64
-extern "c" fn pwrite(to: i32, from: u64, size: usize, at: i64) -> i64
-extern "c" fn raise(number: i32) -> i32
-extern "c" fn sigaction(number: i32, new: u64, old: u64) -> i32
-extern "c" fn signal(number: i32, call: u64) -> u64
-extern "c" fn _dyld_get_image_vmaddr_slide(image: u32) -> u64
-extern "c" fn AddVectoredExceptionHandler(first: u32, call: u64) -> u64
-extern "c" fn _llseek(file: i32, to: i32, from: i32) -> i32
-extern "c" fn _lwrite(file: i32, from: u64, size: u32) -> u32
+private extern "c" fn backtrace(into: u64, most: i32) -> i32
+private extern "c" fn backtrace_symbols_fd(from: u64, count: i32, to: i32)
+private extern "c" fn creat(path: u64, mode: i32) -> i32
+private extern "c" fn getauxval(what: u64) -> u64
+private extern "c" fn pwrite(to: i32, from: u64, size: usize, at: i64) -> i64
+private extern "c" fn raise(number: i32) -> i32
+private extern "c" fn sigaction(number: i32, new: u64, old: u64) -> i32
+private extern "c" fn signal(number: i32, call: u64) -> u64
+private extern "c" fn _dyld_get_image_vmaddr_slide(image: u32) -> u64
+private extern "c" fn AddVectoredExceptionHandler(first: u32, call: u64) -> u64
+private extern "c" fn _llseek(file: i32, to: i32, from: i32) -> i32
+private extern "c" fn _lwrite(file: i32, from: u64, size: u32) -> u32
 
-const HEAD: usize = 512
+private const HEAD: usize = 512
 
 /// The process is about to end with this signal. Only what POSIX allows in a handler: no memory, no lock.
 export fn on_signal(number: i32, room: u64, count: i32, file: i32) uses ffi {
@@ -55,10 +55,10 @@ export fn on_fault(room: u64, file: i32) uses ffi {
     }
 }
 
-fn put(at: u64, number: u64) uses ffi { let same = unsafe { memcpy(at, clib.raw(number)) } }
+private fn put(at: u64, number: u64) uses ffi { let same = unsafe { memcpy(at, clib.raw(number)) } }
 
 /// At the very start of the program: Eider's own handler, for a stack that is full, hands on what it does not know to the one before it.
-pub fn install() uses ffi {
+fn install() uses ffi {
     let room = clib.address("alloy_crash")
     let call = clib.address("alloy_on_signal")
     if room == 0 || call == 0 { return }
@@ -77,10 +77,10 @@ pub fn install() uses ffi {
 }
 
 /// ILL, TRAP, ABRT, FPE, BUS and SEGV.
-fn signals() -> List[i32] { if sys.OS == "macos" { List[4, 5, 6, 8, 10, 11] } else { List[4, 5, 6, 8, 7, 11] } }
+private fn signals() -> List[i32] { if sys.OS == "macos" { List[4, 5, 6, 8, 10, 11] } else { List[4, 5, 6, 8, 7, 11] } }
 
 /// Opens the file for a crash of this process.
-pub fn watch(path: String) uses ffi {
+fn watch(path: String) uses ffi {
     let room = clib.address("alloy_crash")
     if room == 0 { return }
     let mut nothing: List[u8] = List.new()
@@ -107,13 +107,13 @@ pub fn watch(path: String) uses ffi {
     }
 }
 
-fn number(b: List[u8], at: usize) -> u64 {
+private fn number(b: List[u8], at: usize) -> u64 {
     let mut n: u64 = 0
     for k in 0..(8 as usize) { n = n * 256 + b[at + 7 - k] as u64 }
     n
 }
 
-pub fn hex(n: u64) -> String {
+fn hex(n: u64) -> String {
     let digits = "0123456789abcdef".bytes()
     let mut out: List[u8] = List.new()
     let mut left = n
@@ -124,7 +124,7 @@ pub fn hex(n: u64) -> String {
     "0x{utf8.lossy(sort.reverse(out))}"
 }
 
-fn from_hex(text: String) -> u64 {
+private fn from_hex(text: String) -> u64 {
     let mut n: u64 = 0
     for c in strings.trim_prefix(text, "0x").bytes() {
         let d = if c >= 97 && c <= 102 { c - 87 } else if c >= 48 && c <= 57 { c - 48 } else { return n }
@@ -134,10 +134,10 @@ fn from_hex(text: String) -> u64 {
     n
 }
 
-type Frame = { from: String, name: String, at: u64 }
+private type Frame = { from: String, name: String, at: u64 }
 
 /// A line of `backtrace_symbols_fd`: `/lib64/libc.so.6(atoi+0x14) [0x7f86]`, or on macOS `3   Notes   0x00000001 atoi + 20`.
-fn frame(line: String, mac: bool) -> Option[Frame] {
+private fn frame(line: String, mac: bool) -> Option[Frame] {
     let b = line.bytes()
     if mac {
         let i = bytes.find(b, " 0x".bytes(), 0)?
@@ -153,19 +153,19 @@ fn frame(line: String, mac: bool) -> Option[Frame] {
     }
 }
 
-fn last(path: String) -> String {
+private fn last(path: String) -> String {
     let parts = strings.split(strings.replace(path, "\\", "/"), "/")
     parts[parts.len() - 1]
 }
 
-fn signal_name(n: u64) -> String {
+private fn signal_name(n: u64) -> String {
     for (number, name) in List[(4 as u64, "SIGILL"), (5, "SIGTRAP"), (6, "SIGABRT"), (7, "SIGBUS"), (8, "SIGFPE"), (10, "SIGBUS"), (11, "SIGSEGV")] { if n == number { return String.from(name) } }
     hex(n)
 }
 
 /// What the file says, None when there was no crash: a line `SIGSEGV at 0x8`, and then who called whom, the last first. `app+0x57ae` is a place in the
 /// program, for `alloy crash`; `atoi+0x14 in libc.so.6` is one in a library.
-pub fn told(b: List[u8], os: str) -> Option[String] {
+fn told(b: List[u8], os: str) -> Option[String] {
     if b.len() < HEAD || number(b, 8) == 0 { return None }
     let (base, what, used, at) = (number(b, 0), number(b, 8), number(b, 16), number(b, 24))
     let kind = if os == "windows" { hex(what) } else { signal_name(what) }

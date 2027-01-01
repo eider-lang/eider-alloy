@@ -15,63 +15,63 @@ import alloy.menu
 import alloy.win32
 import alloy.winui
 
-extern "c" fn AllowSetForegroundWindow(process: u32) -> i32
-extern "c" fn AssocIsDangerous(end: u64) -> i32
-extern "c" fn CreateIconFromResourceEx(data: List[u8], icon: i32, version: u32, width: i32, height: i32, flags: u32) -> u64
-extern "c" fn CreateEventW(security: u64, manual: i32, set: i32, name: u64) -> u64
-extern "c" fn CreateMutexW(security: u64, own: i32, name: u64) -> u64
-pub extern "c" fn CreateWindowExW(more: u32, class: u64, title: u64, style: u32, x: i32, y: i32, width: i32, height: i32, parent: u64, menu: u64, program: u64, data: u64) -> u64
-extern "c" fn CredDeleteW(name: u64, kind: u32, flags: u32) -> i32
-extern "c" fn CredFree(memory: u64)
-extern "c" fn CredReadW(name: u64, kind: u32, flags: u32, out: u64) -> i32
-extern "c" fn CredWriteW(what: u64, flags: u32) -> i32
-pub extern "c" fn DefWindowProcW(window: u64, message: u32, w: u64, l: u64) -> u64
-extern "c" fn DestroyIcon(icon: u64) -> i32
-extern "c" fn EnumThreadWindows(thread: u32, call: u64, data: u64) -> i32
-extern "c" fn FindWindowW(class: u64, title: u64) -> u64
-extern "c" fn GetCurrentThreadId() -> u32
-extern "c" fn GetLastError() -> u32
-pub extern "c" fn GetSystemMetrics(what: i32) -> i32
-extern "c" fn GetSystemPowerStatus(into: u64) -> i32
-extern "c" fn GetUserDefaultLocaleName(into: u64, most: i32) -> i32
-extern "c" fn GetWindowThreadProcessId(window: u64, process: u64) -> u32
-pub extern "c" fn ILCreateFromPathW(path: u64) -> u64
-pub extern "c" fn ILFree(item: u64)
-pub extern "c" fn LoadIconW(program: u64, name: u64) -> u64
-extern "c" fn LoadImageW(program: u64, name: u64, kind: u32, width: i32, height: i32, flags: u32) -> u64
-extern "c" fn PathCreateFromUrlW(url: u64, path: u64, size: u64, flags: u32) -> i32
-extern "c" fn PowerClearRequest(request: u64, what: i32) -> i32
-extern "c" fn PowerCreateRequest(why: u64) -> u64
-extern "c" fn PowerSetRequest(request: u64, what: i32) -> i32
-pub extern "c" fn RegisterClassExW(class: u64) -> u32
-extern "c" fn RegisterHotKey(window: u64, id: i32, held: u32, key: u32) -> i32
-extern "c" fn RegisterWindowMessageW(name: u64) -> u32
-extern "c" fn SHOpenFolderAndSelectItems(folder: u64, count: u32, items: u64, flags: u32) -> i32
-pub extern "c" fn SendMessageTimeoutW(window: u64, message: u32, w: u64, l: u64, flags: u32, ms: u32, out: u64) -> u64
-extern "c" fn SetTimer(window: u64, id: u64, ms: u32, call: u64) -> u64
-pub extern "c" fn SetWindowTextW(window: u64, text: u64) -> i32
-extern "c" fn ShellExecuteW(window: u64, verb: u64, what: u64, args: u64, dir: u64, how: i32) -> u64
-extern "c" fn Shell_NotifyIconW(what: u32, data: u64) -> i32
-extern "c" fn SystemParametersInfoW(what: u32, n: u32, data: u64, how: u32) -> i32
-extern "c" fn WTSRegisterSessionNotification(window: u64, whose: u32) -> i32
+private extern "c" fn AllowSetForegroundWindow(process: u32) -> i32
+private extern "c" fn AssocIsDangerous(end: u64) -> i32
+private extern "c" fn CreateIconFromResourceEx(data: List[u8], icon: i32, version: u32, width: i32, height: i32, flags: u32) -> u64
+private extern "c" fn CreateEventW(security: u64, manual: i32, set: i32, name: u64) -> u64
+private extern "c" fn CreateMutexW(security: u64, own: i32, name: u64) -> u64
+extern "c" fn CreateWindowExW(more: u32, class: u64, title: u64, style: u32, x: i32, y: i32, width: i32, height: i32, parent: u64, menu: u64, program: u64, data: u64) -> u64
+private extern "c" fn CredDeleteW(name: u64, kind: u32, flags: u32) -> i32
+private extern "c" fn CredFree(memory: u64)
+private extern "c" fn CredReadW(name: u64, kind: u32, flags: u32, out: u64) -> i32
+private extern "c" fn CredWriteW(what: u64, flags: u32) -> i32
+extern "c" fn DefWindowProcW(window: u64, message: u32, w: u64, l: u64) -> u64
+private extern "c" fn DestroyIcon(icon: u64) -> i32
+private extern "c" fn EnumThreadWindows(thread: u32, call: u64, data: u64) -> i32
+private extern "c" fn FindWindowW(class: u64, title: u64) -> u64
+private extern "c" fn GetCurrentThreadId() -> u32
+private extern "c" fn GetLastError() -> u32
+extern "c" fn GetSystemMetrics(what: i32) -> i32
+private extern "c" fn GetSystemPowerStatus(into: u64) -> i32
+private extern "c" fn GetUserDefaultLocaleName(into: u64, most: i32) -> i32
+private extern "c" fn GetWindowThreadProcessId(window: u64, process: u64) -> u32
+extern "c" fn ILCreateFromPathW(path: u64) -> u64
+extern "c" fn ILFree(item: u64)
+extern "c" fn LoadIconW(program: u64, name: u64) -> u64
+private extern "c" fn LoadImageW(program: u64, name: u64, kind: u32, width: i32, height: i32, flags: u32) -> u64
+private extern "c" fn PathCreateFromUrlW(url: u64, path: u64, size: u64, flags: u32) -> i32
+private extern "c" fn PowerClearRequest(request: u64, what: i32) -> i32
+private extern "c" fn PowerCreateRequest(why: u64) -> u64
+private extern "c" fn PowerSetRequest(request: u64, what: i32) -> i32
+extern "c" fn RegisterClassExW(class: u64) -> u32
+private extern "c" fn RegisterHotKey(window: u64, id: i32, held: u32, key: u32) -> i32
+private extern "c" fn RegisterWindowMessageW(name: u64) -> u32
+private extern "c" fn SHOpenFolderAndSelectItems(folder: u64, count: u32, items: u64, flags: u32) -> i32
+extern "c" fn SendMessageTimeoutW(window: u64, message: u32, w: u64, l: u64, flags: u32, ms: u32, out: u64) -> u64
+private extern "c" fn SetTimer(window: u64, id: u64, ms: u32, call: u64) -> u64
+extern "c" fn SetWindowTextW(window: u64, text: u64) -> i32
+private extern "c" fn ShellExecuteW(window: u64, verb: u64, what: u64, args: u64, dir: u64, how: i32) -> u64
+private extern "c" fn Shell_NotifyIconW(what: u32, data: u64) -> i32
+private extern "c" fn SystemParametersInfoW(what: u32, n: u32, data: u64, how: u32) -> i32
+private extern "c" fn WTSRegisterSessionNotification(window: u64, whose: u32) -> i32
 
 /// The members of a `Said`. `args` is a number, or the words of `OPENED`, a line for each.
-pub const OPENED: str = "Opened"
-pub const NOTICED: str = "Noticed"
-pub const PRESSED: str = "Pressed"
-pub const DARK: str = "Dark"
-pub const SLEEP: str = "Sleep"
-pub const LOCK: str = "Lock"
-pub const TRAY: str = "Tray"        // 1: the icon was clicked, 2: its menu is wanted, 3: it is to be put there anew
+const OPENED: str = "Opened"
+const NOTICED: str = "Noticed"
+const PRESSED: str = "Pressed"
+const DARK: str = "Dark"
+const SLEEP: str = "Sleep"
+const LOCK: str = "Lock"
+const TRAY: str = "Tray"        // 1: the icon was clicked, 2: its menu is wanted, 3: it is to be put there anew
 
-const TOLD: u32 = 32769             // WM_APP + 1: from the icon in the tray
-const RENEW: u32 = 32770
-const WORDS: u64 = 0x416c6c6f79     // what another start of the app sends begins with it
+private const TOLD: u32 = 32769             // WM_APP + 1: from the icon in the tray
+private const RENEW: u32 = 32770
+private const WORDS: u64 = 0x416c6c6f79     // what another start of the app sends begins with it
 
 // ---- the desk
 
 /// Makes the desk. On the main thread, before there is a window.
-pub fn begin() uses ffi {
+fn begin() uses ffi {
     let name = win32.wide("AlloyDesk".bytes())
     let c = clib.numbers(List[80, clib.callback("eider_shell__on_desk"), 0, win32.program(), 0, 0, 0, 0, name, 0])
     let known = unsafe { RegisterClassExW(c) }
@@ -91,21 +91,21 @@ pub fn begin() uses ffi {
     if host.marked("alloy_dev") && host.variable("ALLOY_DEV_ERROR").len() > 0 { let timer = unsafe { SetTimer(desk, 1, 200, 0) } }
 }
 
-pub fn desk() -> u64 uses ffi { host.marked_as("alloy-desk") }
+fn desk() -> u64 uses ffi { host.marked_as("alloy-desk") }
 
-fn last_notice() -> List[u8] uses ffi {
+private fn last_notice() -> List[u8] uses ffi {
     let n = host.marked_as("alloy-notice")
     "{n}".bytes()
 }
 
-fn say(member: str, args: List[u8]) uses ffi {
+private fn say(member: str, args: List[u8]) uses ffi {
     let mut all = "{member}\n".bytes()
     all.extend(args)
     clib.put(host.marked_as("alloy-queue"), clib.BUS, 0, unsafe { g_strndup(all) }, 0)
 }
 
 /// What `say` has put.
-pub fn said(first: u64) -> engine.Said uses ffi {
+fn said(first: u64) -> engine.Said uses ffi {
     let all = clib.taken(first)
     let i = bytes.find_byte(all, 10, 0).unwrap_or(all.len())
     engine.Said(0, String.from(""), utf8.lossy(bytes.slice(all, 0, i)), utf8.lossy(bytes.slice(all, i + 1, all.len())))
@@ -147,7 +147,7 @@ export fn on_desk(window: u64, message: u32, w: u64, l: u64) -> u64 uses ffi {
 }
 
 /// A development build looks whether `alloy dev` has written something else into its file, or wants it to end: there are no signals.
-fn news() uses ffi {
+private fn news() uses ffi {
     let at = utf8.lossy(host.variable("ALLOY_DEV_ERROR"))
     if host.is_there("{at}.stop") {
         host.quit()
@@ -162,12 +162,12 @@ fn news() uses ffi {
 }
 
 /// Calls the function at `call` with each window of this thread, and `data`.
-pub fn each_window(call: u64, data: u64) uses ffi { let done = unsafe { EnumThreadWindows(GetCurrentThreadId(), call, data) } }
+fn each_window(call: u64, data: u64) uses ffi { let done = unsafe { EnumThreadWindows(GetCurrentThreadId(), call, data) } }
 
 // ---- running once
 
 /// Whether the app runs already, and has been told `words`.
-pub fn handed_over(id: String, words: List[String]) -> bool uses ffi {
+fn handed_over(id: String, words: List[String]) -> bool uses ffi {
     let name = win32.wide("Local\\alloy-{id}".bytes())
     let (once, why) = unsafe { (CreateMutexW(0, 0, name), GetLastError()) }
     win32.free(name)
@@ -212,10 +212,10 @@ pub fn handed_over(id: String, words: List[String]) -> bool uses ffi {
 
 // ---- what the app wants to hear of
 
-pub fn hear_changes() uses ffi { let done = unsafe { WTSRegisterSessionNotification(desk(), 0) } }
+fn hear_changes() uses ffi { let done = unsafe { WTSRegisterSessionNotification(desk(), 0) } }
 
 /// Takes the keys of a shortcut for the app; `PRESSED` has its number.
-pub fn take_keys(number: usize, keys: String) uses ffi {
+fn take_keys(number: usize, keys: String) uses ffi {
     match menu.win_key(keys.bytes()) {
         Some((code, held)) => {
             let ok = unsafe { RegisterHotKey(desk(), number as i32, held + 0x4000, code) } // once, however long they are held
@@ -228,7 +228,7 @@ pub fn take_keys(number: usize, keys: String) uses ffi {
 // ---- the tray, and notices, which come from an icon in it
 
 /// Copies a text into a place for `most` units, of which the last stays 0.
-fn write(to: u64, text: String, most: usize) uses ffi {
+private fn write(to: u64, text: String, most: usize) uses ffi {
     let from = win32.wide(text.bytes())
     let n = unsafe { lstrlenW(from) as usize }
     let units = if n < most { n } else { most - 1 }
@@ -237,7 +237,7 @@ fn write(to: u64, text: String, most: usize) uses ffi {
 }
 
 /// A NOTIFYICONDATAW for the app's icon.
-fn icon_data(flags: u32) -> u64 uses ffi {
+private fn icon_data(flags: u32) -> u64 uses ffi {
     let at = win32.room(976)
     win32.put_int(at, 976)
     win32.put(at + 8, desk())
@@ -248,7 +248,7 @@ fn icon_data(flags: u32) -> u64 uses ffi {
 }
 
 /// The picture of an .ico or a .png, or the program's own. The system's, when it has none.
-fn picture(path: String) -> u64 uses ffi {
+private fn picture(path: String) -> u64 uses ffi {
     let size = unsafe { GetSystemMetrics(49) } // SM_CXSMICON
     let b = path.bytes()
     let mut out: u64 = 0
@@ -266,7 +266,7 @@ fn picture(path: String) -> u64 uses ffi {
 }
 
 /// Puts the icon into the tray, or changes it. The main thread does it (`renew_tray`).
-pub fn put_icon(icon: String, title: String) uses ffi {
+fn put_icon(icon: String, title: String) uses ffi {
     host.mark("alloy-icon", 1)
     let at = icon_data(1 + 2 + 4 + 128)
     win32.put(at + 32, picture(icon))
@@ -279,16 +279,16 @@ pub fn put_icon(icon: String, title: String) uses ffi {
 }
 
 /// Removes it: when the app ends, else it stays until the mouse is over it.
-pub fn take_away() uses ffi {
+fn take_away() uses ffi {
     let at = icon_data(0)
     let done = unsafe { Shell_NotifyIconW(2, at) }
     win32.free(at)
 }
 
-pub fn renew_tray() uses ffi { let told = unsafe { PostMessageW(desk(), RENEW, 0, 0) } }
+fn renew_tray() uses ffi { let told = unsafe { PostMessageW(desk(), RENEW, 0, 0) } }
 
 /// Shows a notice, and gives its number. Windows shows one of an app at a time.
-pub fn notify(title: String, body: String, name: String) -> Result[i64, String] uses ffi {
+fn notify(title: String, body: String, name: String) -> Result[i64, String] uses ffi {
     let number = host.marked_as("alloy-notice") + 1
     if host.marked_as("alloy-icon") == 0 {
         let first = icon_data(1 + 2 + 4 + 128)
@@ -310,7 +310,7 @@ pub fn notify(title: String, body: String, name: String) -> Result[i64, String] 
     Ok(number as i64)
 }
 
-pub fn withdraw(number: i64) uses ffi {
+fn withdraw(number: i64) uses ffi {
     if number < 0 || host.marked_as("alloy-notice") != number as u64 { return }
     let at = icon_data(16)
     let done = unsafe { Shell_NotifyIconW(1, at) }
@@ -321,7 +321,7 @@ pub fn withdraw(number: i64) uses ffi {
 // ---- the app's button in the taskbar
 
 /// Remembers what the button is to show, for windows that come later too, and shows it.
-pub fn sign(what: engine.Sign) uses ffi {
+fn sign(what: engine.Sign) uses ffi {
     match what {
         engine.Badge(n) => { host.mark("alloy-badge", if n > 0 { n as u64 } else { 0 }) }
         engine.Progress(Some(part)) => { host.mark("alloy-progress", if part < 0 { 1 } else if part > 100 { 101 } else { part as u64 + 1 }) }
@@ -337,7 +337,7 @@ export fn on_sign(window: u64, none: u64) -> i32 uses ffi {
 }
 
 /// For one window. Before it has a button Windows refuses, and says when it has one.
-pub fn show_signs(window: u64) uses ffi {
+fn show_signs(window: u64) uses ffi {
     if host.marked_as("alloy-signed") == 0 { return }
     if host.marked_as("alloy-list") == 0 {
         let (class, name, to) = (win32.guid("56fdf344-fd6d-11d0-958a-006097c9a090"), win32.guid("ea1afb91-9e28-4b86-90e9-9e9f8a5eefaf"), win32.room(8))
@@ -365,34 +365,34 @@ pub fn show_signs(window: u64) uses ffi {
 }
 
 /// Whether windows can have a blurred backdrop: from Windows 11 22H2 on.
-pub fn blurs() -> bool uses ffi {
+fn blurs() -> bool uses ffi {
     let build = win32.registry(win32.MACHINE, "Software\\Microsoft\\Windows NT\\CurrentVersion", "CurrentBuildNumber")
     bytes.parse_u64(build).unwrap_or(0) >= 22621
 }
 
 // ---- what alloy.system offers
 
-fn run(verb: str, what: u64) -> bool uses ffi {
+private fn run(verb: str, what: u64) -> bool uses ffi {
     let v = win32.wide(verb.bytes())
     let got = unsafe { ShellExecuteW(0, v, what, 0, 0, 1) }
     win32.free(v)
     got > 32
 }
 
-pub fn open_with(address: String) -> Result[(), String] uses ffi {
+fn open_with(address: String) -> Result[(), String] uses ffi {
     let at = win32.wide(address.bytes())
     let ok = run("open", at)
     win32.free(at)
     if ok { Ok(()) } else { Err("no program opens {address}") }
 }
 
-fn whole(path: String) -> bool {
+private fn whole(path: String) -> bool {
     let b = path.bytes()
     b.len() > 2 && (b[1] == 58 && (b[2] == 47 || b[2] == 92) || bytes.starts_with(b, "//".bytes()))
 }
 
 /// Opens a file in its usual program. For a program or a script that would be to run it, and is refused.
-pub fn open_file(path: String) -> Result[(), String] uses ffi {
+fn open_file(path: String) -> Result[(), String] uses ffi {
     if !whole(path) { return Err("not a whole path: {path}") }
     let b = path.bytes()
     let slash = bytes.rfind_byte(b, 47).unwrap_or(0)
@@ -407,7 +407,7 @@ pub fn open_file(path: String) -> Result[(), String] uses ffi {
     if ok { Ok(()) } else { Err("no program opens {path}") }
 }
 
-pub fn reveal(path: String) -> Result[(), String] uses ffi {
+fn reveal(path: String) -> Result[(), String] uses ffi {
     if !whole(path) { return Err("not a whole path: {path}") }
     let at = win32.path(path)
     let item = unsafe { ILCreateFromPathW(at) }
@@ -419,10 +419,10 @@ pub fn reveal(path: String) -> Result[(), String] uses ffi {
 }
 
 /// Whether the user has chosen dark for apps.
-pub fn dark() -> bool uses ffi { win32.registry_number(win32.USER, "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", "AppsUseLightTheme") == Some(0) }
+fn dark() -> bool uses ffi { win32.registry_number(win32.USER, "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", "AppsUseLightTheme") == Some(0) }
 
 /// "#rrggbb"
-pub fn accent() -> Option[String] uses ffi {
+fn accent() -> Option[String] uses ffi {
     match win32.registry_number(win32.USER, "Software\\Microsoft\\Windows\\DWM", "AccentColor") {
         Some(n) => {
             let c = clib.raw(n) // red comes first
@@ -432,7 +432,7 @@ pub fn accent() -> Option[String] uses ffi {
     }
 }
 
-fn parameter(what: u32, size: i32, at: u64) -> i32 uses ffi {
+private fn parameter(what: u32, size: i32, at: u64) -> i32 uses ffi {
     let to = win32.room(16)
     win32.put_int(to, size)
     let ok = unsafe { SystemParametersInfoW(what, size as u32, to, 0) }
@@ -441,13 +441,13 @@ fn parameter(what: u32, size: i32, at: u64) -> i32 uses ffi {
     if ok == 0 { -1 } else { out }
 }
 
-pub fn contrast() -> bool uses ffi {
+fn contrast() -> bool uses ffi {
     let flags = parameter(66, 16, 4) // SPI_GETHIGHCONTRAST
     flags > 0 && flags % 2 == 1
 }
-pub fn still() -> bool uses ffi { parameter(4162, 0, 0) == 0 } // SPI_GETCLIENTAREAANIMATION
+fn still() -> bool uses ffi { parameter(4162, 0, 0) == 0 } // SPI_GETCLIENTAREAANIMATION
 
-pub fn language() -> String uses ffi {
+fn language() -> String uses ffi {
     let at = win32.room(172)
     let size = unsafe { GetUserDefaultLocaleName(at, 85) }
     let out = win32.text(at)
@@ -456,7 +456,7 @@ pub fn language() -> String uses ffi {
 }
 
 /// Percent, and whether it is charging.
-pub fn battery() -> Result[(i64, bool), String] uses ffi {
+fn battery() -> Result[(i64, bool), String] uses ffi {
     let at = win32.room(12)
     let ok = unsafe { GetSystemPowerStatus(at) }
     let b = clib.copied(at, 3)
@@ -465,7 +465,7 @@ pub fn battery() -> Result[(i64, bool), String] uses ffi {
     Ok((b[2] as i64, (b[1] & 8) != 0))
 }
 
-pub fn stay_awake(why: String) -> Result[i64, String] uses ffi {
+fn stay_awake(why: String) -> Result[i64, String] uses ffi {
     let text = win32.wide(why.bytes())
     let context = clib.numbers(List[win32.pair(0, 1), text, 0, 0]) // version 0, a simple text
     let request = unsafe { PowerCreateRequest(context) }
@@ -477,7 +477,7 @@ pub fn stay_awake(why: String) -> Result[i64, String] uses ffi {
     Ok(request as i64)
 }
 
-pub fn rest(number: i64) uses ffi {
+fn rest(number: i64) uses ffi {
     if number <= 0 { return }
     let screen = unsafe { PowerClearRequest(number as u64, 0) }
     if screen == 0 { return } // not one of ours
@@ -485,9 +485,9 @@ pub fn rest(number: i64) uses ffi {
     let closed = unsafe { CloseHandle(number as u64) }
 }
 
-const RUN: str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run"
+private const RUN: str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run"
 
-pub fn autostart(id: String, program: String, on: bool) -> Result[(), String] uses ffi {
+fn autostart(id: String, program: String, on: bool) -> Result[(), String] uses ffi {
     if !on {
         win32.unregister(String.from(RUN), id)
         return Ok(())
@@ -495,7 +495,7 @@ pub fn autostart(id: String, program: String, on: bool) -> Result[(), String] us
     if win32.register(String.from(RUN), id, "\"{program}\"") { Ok(()) } else { Err(String.from("Windows did not take the app into those that start with it")) }
 }
 
-pub fn open_links(scheme: str, name: String, program: String) -> Result[(), String] uses ffi {
+fn open_links(scheme: str, name: String, program: String) -> Result[(), String] uses ffi {
     for c in scheme.bytes() { if !(c >= 97 && c <= 122 || c >= 48 && c <= 57 || c == 43 || c == 45 || c == 46) { return Err("not a scheme: {scheme}") } }
     if scheme.len() < 2 { return Err("not a scheme: {scheme}") }
     let at: String = "Software\\Classes\\{scheme}"
@@ -504,7 +504,7 @@ pub fn open_links(scheme: str, name: String, program: String) -> Result[(), Stri
 }
 
 /// The path that a `file://` address is, or what it is otherwise.
-pub fn path_of(address: String) -> String uses ffi {
+fn path_of(address: String) -> String uses ffi {
     if !bytes.starts_with(address.bytes(), "file://".bytes()) { return address }
     let (url, to, size) = (win32.wide(address.bytes()), win32.room(65536), clib.numbers(List[32767]))
     let failed = unsafe { PathCreateFromUrlW(url, to, size, 0) }
@@ -515,9 +515,9 @@ pub fn path_of(address: String) -> String uses ffi {
 
 // ---- secrets: the user's credentials in Windows
 
-fn credential(id: String, name: String) -> u64 uses ffi { win32.wide("{id}/{name}".bytes()) }
+private fn credential(id: String, name: String) -> u64 uses ffi { win32.wide("{id}/{name}".bytes()) }
 
-pub fn secret(id: String, name: String) -> Result[Option[List[u8]], String] uses ffi {
+fn secret(id: String, name: String) -> Result[Option[List[u8]], String] uses ffi {
     let at = credential(id, name)
     let to = win32.room(8)
     let (ok, why) = unsafe { (CredReadW(at, 1, 0, to), GetLastError()) }
@@ -531,7 +531,7 @@ pub fn secret(id: String, name: String) -> Result[Option[List[u8]], String] uses
     Ok(Some(out))
 }
 
-pub fn keep(id: String, app: String, name: String, secret: List[u8]) -> Result[(), String] uses ffi {
+fn keep(id: String, app: String, name: String, secret: List[u8]) -> Result[(), String] uses ffi {
     if secret.len() > 2560 { return Err(String.from("Windows keeps no secret of more than 2560 bytes")) }
     let (at, user) = (credential(id, name), win32.wide(app.bytes()))
     let blob = win32.room(secret.len() + 1)
@@ -543,7 +543,7 @@ pub fn keep(id: String, app: String, name: String, secret: List[u8]) -> Result[(
     if ok == 0 { Err("Windows did not keep the secret: error {why}") } else { Ok(()) }
 }
 
-pub fn forget(id: String, name: String) uses ffi {
+fn forget(id: String, name: String) uses ffi {
     let at = credential(id, name)
     let gone = unsafe { CredDeleteW(at, 1, 0) }
     win32.free(at)

@@ -15,7 +15,7 @@ import alloy_tool.run
 import alloy_tool.win
 
 /// The names that files of a media type end with. Windows knows files by these alone.
-pub fn ends_of(media: String) -> List[String] {
+fn ends_of(media: String) -> List[String] {
     for (one, ends) in List[("text/plain", "txt"), ("text/markdown", "md markdown"), ("text/html", "html htm"), ("text/csv", "csv"), ("application/json", "json"), ("application/xml", "xml"), ("text/xml", "xml"), ("application/pdf", "pdf"), ("application/zip", "zip"), ("image/png", "png"), ("image/jpeg", "jpg jpeg"), ("image/gif", "gif"), ("image/webp", "webp"), ("image/svg+xml", "svg"), ("audio/mpeg", "mp3"), ("audio/ogg", "ogg"), ("audio/flac", "flac"), ("video/mp4", "mp4"), ("video/webm", "webm")] {
         if media == String.from(one) { return strings.fields(ends) }
     }
@@ -23,13 +23,13 @@ pub fn ends_of(media: String) -> List[String] {
 }
 
 /// A text as it stands between the quotes of an NSIS script.
-fn inside(text: String) -> String { strings.replace(strings.replace(text, "$", "$$"), "\"", "$\\\"") }
-fn quoted(text: String) -> String { "\"{inside(text)}\"" }
+private fn inside(text: String) -> String { strings.replace(strings.replace(text, "$", "$$"), "\"", "$\\\"") }
+private fn quoted(text: String) -> String { "\"{inside(text)}\"" }
 
-fn backward(path: String) -> String { if win.on() { strings.replace(path, "/", "\\") } else { path } }
+private fn backward(path: String) -> String { if win.on() { strings.replace(path, "/", "\\") } else { path } }
 
 /// The folder of the app and its name in the start menu: what Windows allows in a file's name.
-pub fn title(name: String) -> String {
+fn title(name: String) -> String {
     let mut out = package.plain(name)
     for c in List["/", ":", "*", "?", "\"", "<", ">", "|"] { out = strings.replace(out, c, "-") }
     while strings.ends_with(out, ".") || strings.ends_with(out, " ") { out = strings.trim(strings.trim_suffix(out, ".")) }
@@ -38,12 +38,12 @@ pub fn title(name: String) -> String {
 
 /// What the script is made of. `program` is the file that is installed as `<name>.exe`; `sign` is a batch file, or nothing;
 /// `others` are the programs beside it, each with its name and file, and `texts` a directory with the licences of bao, or nothing.
-pub type Parts = { name: String, program: String, icon: String, to: String, sign: String, arch: String, size: u64, others: List[(String, String)], texts: String }
+type Parts = { name: String, program: String, icon: String, to: String, sign: String, arch: String, size: u64, others: List[(String, String)], texts: String }
 
-const WEBVIEW2: str = "Microsoft\\EdgeUpdate\\Clients\\{{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}}"
+private const WEBVIEW2: str = "Microsoft\\EdgeUpdate\\Clients\\{{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}}"
 
 /// The installer, as an NSIS script.
-pub fn script(about: manifest.Manifest, p: Parts) -> String {
+fn script(about: manifest.Manifest, p: Parts) -> String {
     let name = inside(title(about.name))
     let shown = quoted(package.plain(about.name))
     let exe = "{p.name}.exe"
@@ -125,7 +125,7 @@ pub fn script(about: manifest.Manifest, p: Parts) -> String {
 }
 
 /// NSIS, which its own installer does not put into the PATH.
-pub fn nsis() -> Option[String] uses io, fs {
+fn nsis() -> Option[String] uses io, fs {
     if run.has("makensis") { return Some(String.from("makensis")) }
     for v in List["ProgramFiles(x86)", "ProgramFiles"] {
         let at = "{build.variable(v)}\\NSIS\\makensis.exe"
@@ -135,7 +135,7 @@ pub fn nsis() -> Option[String] uses io, fs {
 }
 
 /// The user's command as a batch file, which has the quotes of any command right, and puts them around the file. Nothing without ALLOY_SIGN.
-fn signer(out: String) -> Result[String, error.Failure] uses io, fs {
+private fn signer(out: String) -> Result[String, error.Failure] uses io, fs {
     let command = build.variable("ALLOY_SIGN")
     if command.len() == 0 { return Ok(command) }
     if !strings.contains(command, "%1") { return error.fail("ALLOY_SIGN is the command that signs a file on Windows, with %1 for the file: signtool sign /a /fd SHA256 /tr <address> /td SHA256 %1") }
@@ -146,14 +146,14 @@ fn signer(out: String) -> Result[String, error.Failure] uses io, fs {
 }
 
 /// Signs a program with ALLOY_SIGN, if there is one. `out` is a directory for files on the way.
-pub fn sign(file: String, out: String) -> Result[bool, error.Failure] uses io, fs, net {
+fn sign(file: String, out: String) -> Result[bool, error.Failure] uses io, fs, net {
     let with = signer(out)?
     if with.len() == 0 { return Ok(false) }
     package.step(List["cmd".bytes(), "/d".bytes(), "/c".bytes(), "call".bytes(), with.bytes(), backward(file).bytes()])
 }
 
 /// The program as it is given away: without its symbols, and signed.
-pub fn finished(a: build.App) -> Result[String, error.Failure] uses io, fs, net {
+fn finished(a: build.App) -> Result[String, error.Failure] uses io, fs, net {
     let dir = "{a.out}/setup"
     let gone = fs.remove_all(dir.bytes())
     let made = fs.mkdir_all(dir.bytes())?
@@ -166,7 +166,7 @@ pub fn finished(a: build.App) -> Result[String, error.Failure] uses io, fs, net 
 }
 
 /// The programs beside the app, signed: after `finished`, in the same directory.
-pub fn finished_others(a: build.App) -> Result[List[(String, String)], error.Failure] uses io, fs, net {
+fn finished_others(a: build.App) -> Result[List[(String, String)], error.Failure] uses io, fs, net {
     let mut out: List[(String, String)] = List.new()
     for (name, from) in build.others(a)? {
         let to = "{a.out}/setup/{name}"
@@ -178,7 +178,7 @@ pub fn finished_others(a: build.App) -> Result[List[(String, String)], error.Fai
 }
 
 /// Packs the program that has been built; the installer that came of it.
-pub fn pack(a: build.App, name: String) -> Result[String, error.Failure] uses io, fs, net {
+fn pack(a: build.App, name: String) -> Result[String, error.Failure] uses io, fs, net {
     let make = match nsis() {
         Some(m) => m
         None => { return error.fail("an installer needs NSIS: winget install NSIS.NSIS") }

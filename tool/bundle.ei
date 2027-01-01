@@ -12,12 +12,12 @@ import alloy_tool.manifest
 import alloy_tool.package
 import alloy_tool.run
 
-fn escaped(text: String) -> String {
+private fn escaped(text: String) -> String {
     strings.replace(strings.replace(strings.replace(text, "&", "&amp;"), "<", "&lt;"), ">", "&gt;")
 }
 
 /// macOS's name for a kind of file. The common ones; for others it looks the media type up by itself.
-fn kind_of(media: String) -> Option[str] {
+private fn kind_of(media: String) -> Option[str] {
     for (one, name) in List[("text/plain", "public.plain-text"), ("text/markdown", "net.daringfireball.markdown"), ("text/html", "public.html"), ("text/csv", "public.comma-separated-values-text"), ("application/json", "public.json"), ("application/xml", "public.xml"), ("application/pdf", "com.adobe.pdf"), ("application/zip", "public.zip-archive"), ("image/png", "public.png"), ("image/jpeg", "public.jpeg"), ("image/gif", "com.compuserve.gif"), ("image/svg+xml", "public.svg-image"), ("audio/mpeg", "public.mp3"), ("video/mp4", "public.mpeg-4")] {
         if media == String.from(one) { return Some(name) }
     }
@@ -25,7 +25,7 @@ fn kind_of(media: String) -> Option[str] {
 }
 
 /// What the app opens: its links, and its files as one of the programs for them, not the first.
-fn opens(about: manifest.Manifest) -> String {
+private fn opens(about: manifest.Manifest) -> String {
     let mut out = String.from("")
     let links = strings.fields(about.links)
     if links.len() > 0 {
@@ -49,7 +49,7 @@ fn opens(about: manifest.Manifest) -> String {
 }
 
 /// What macOS wants to know of an app before it runs.
-pub fn info(about: manifest.Manifest, program: String) -> String {
+fn info(about: manifest.Manifest, program: String) -> String {
     let mut out = String.from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n")
     let mut all = List[
         ("CFBundleIdentifier", strings.replace(about.id, "_", "-")), // macOS has no _ there
@@ -70,7 +70,7 @@ pub fn info(about: manifest.Manifest, program: String) -> String {
     out
 }
 
-fn icon(a: build.App, to: String) -> Result[bool, error.Failure] uses io, fs, net {
+private fn icon(a: build.App, to: String) -> Result[bool, error.Failure] uses io, fs, net {
     let from = "{a.dir}/{a.about.icon}"
     if !bytes.starts_with(fs.read(from.bytes())?, List[137 as u8, 80, 78, 71]) { return error.fail("the icon of a Mac app is a PNG, best with 1024 pixels: {a.about.icon} is none") }
     let set = "{a.out}/icon.iconset"
@@ -85,7 +85,7 @@ fn icon(a: build.App, to: String) -> Result[bool, error.Failure] uses io, fs, ne
     package.step(List["iconutil".bytes(), "-c".bytes(), "icns".bytes(), "-o".bytes(), to.bytes(), set.bytes()])
 }
 
-fn sign(what: String, more: List[List[u8]]) -> Result[bool, error.Failure] uses io, fs, net {
+private fn sign(what: String, more: List[List[u8]]) -> Result[bool, error.Failure] uses io, fs, net {
     let who = build.variable("ALLOY_SIGN")
     let (name, time) = if who.len() > 0 { (who, "--timestamp") } else { (String.from("-"), "--timestamp=none") }
     let mut argv = List["codesign".bytes(), "--force".bytes(), "--options".bytes(), "runtime".bytes(), time.bytes(), "--sign".bytes(), name.bytes()]
@@ -95,14 +95,14 @@ fn sign(what: String, more: List[List[u8]]) -> Result[bool, error.Failure] uses 
 }
 
 /// What bao has to be allowed beside the hardened runtime: it makes machine code of the script while it runs.
-fn machine_code(a: build.App) -> Result[List[List[u8]], error.Failure] uses fs {
+private fn machine_code(a: build.App) -> Result[List[List[u8]], error.Failure] uses fs {
     let at = "{a.out}/bao.entitlements"
     let wrote = fs.write_text(at.bytes(), "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict><key>com.apple.security.cs.allow-jit</key><true/></dict></plist>\n")?
     Ok(List["--entitlements".bytes(), at.bytes()])
 }
 
 /// Packs the program that has been built; the .app or .dmg that came of it.
-pub fn pack(a: build.App, kind: String, name: String) -> Result[String, error.Failure] uses io, fs, net {
+fn pack(a: build.App, kind: String, name: String) -> Result[String, error.Failure] uses io, fs, net {
     let title = strings.replace(strings.replace(package.plain(a.about.name), "/", "-"), ":", "-")
     let place = "{a.out}/{kind}"
     let gone = fs.remove_all(place.bytes())

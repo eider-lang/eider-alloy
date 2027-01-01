@@ -12,13 +12,13 @@ import alloy_tool.dev
 import alloy_tool.say
 
 /// The verbs: how many words follow, at least and at most.
-pub fn verbs() -> List[(str, usize, usize)] { List[("look", 0, 0), ("click", 1, 1), ("type", 2, 2), ("press", 1, 2), ("wait", 1, 1), ("console", 0, 0), ("calls", 0, 0), ("call", 1, 2), ("eval", 1, 1), ("picture", 1, 1)] }
+fn verbs() -> List[(str, usize, usize)] { List[("look", 0, 0), ("click", 1, 1), ("type", 2, 2), ("press", 1, 2), ("wait", 1, 1), ("console", 0, 0), ("calls", 0, 0), ("call", 1, 2), ("eval", 1, 1), ("picture", 1, 1)] }
 
 /// What stands on a line of its own, with something else there.
-pub fn filled(text: String, mark: str, with: String) -> String { strings.replace(text, "\n{mark}\n", "\n{with}\n") }
+fn filled(text: String, mark: str, with: String) -> String { strings.replace(text, "\n{mark}\n", "\n{with}\n") }
 
 /// The answer, and whether it is a good one.
-pub fn ask(a: build.App, home: String, window: String, words: List[String], json: bool) -> Result[(bool, String), error.Failure] uses io, fs, net, clock {
+fn ask(a: build.App, home: String, window: String, words: List[String], json: bool) -> Result[(bool, String), error.Failure] uses io, fs, net, clock {
     let verb = words[0]
     let mut fits = false
     let mut all: List[String] = List.new()

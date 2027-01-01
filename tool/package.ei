@@ -12,7 +12,7 @@ import alloy_tool.build
 import alloy_tool.manifest
 import alloy_tool.run
 
-pub fn step(argv: List[List[u8]]) -> Result[bool, error.Failure] uses io, fs, net {
+fn step(argv: List[List[u8]]) -> Result[bool, error.Failure] uses io, fs, net {
     let o = proc.output(argv)?
     if o.code == 0 { return Ok(true) }
     let mut said = utf8.lossy(o.out)
@@ -21,16 +21,16 @@ pub fn step(argv: List[List[u8]]) -> Result[bool, error.Failure] uses io, fs, ne
 }
 
 /// One line without anything that a control file, a spec or a desktop entry would read as more.
-pub fn plain(text: String) -> String {
+fn plain(text: String) -> String {
     let mut out: List[u8] = List.new()
     for c in text.bytes() { out.push(if c < 32 || c == 92 || c == 37 { 32 } else { c }) }
     strings.trim(utf8.lossy(out))
 }
 
-fn wrong(name: String) -> Result[String, error.Failure] { error.fail("{name} cannot be the name of a package: {manifest.NAMES}. `program = \"notes\"` in alloy.toml gives the app another name than its directory's") }
+private fn wrong(name: String) -> Result[String, error.Failure] { error.fail("{name} cannot be the name of a package: {manifest.NAMES}. `program = \"notes\"` in alloy.toml gives the app another name than its directory's") }
 
 /// The name of the package: small letters, digits, + - and dots.
-pub fn package_name(name: String) -> Result[String, error.Failure] {
+fn package_name(name: String) -> Result[String, error.Failure] {
     let mut out: List[u8] = List.new()
     for c in name.bytes() {
         let small = if c >= 65 && c <= 90 { c + 32 } else if c == 95 { 45 } else { c }
@@ -42,7 +42,7 @@ pub fn package_name(name: String) -> Result[String, error.Failure] {
 }
 
 /// The newest glibc that the program asks for: "2.34". It does not start with an older one.
-pub fn glibc(program: List[u8]) -> (u64, u64) {
+fn glibc(program: List[u8]) -> (u64, u64) {
     let mut best: (u64, u64) = (2, 17)
     let mark = "GLIBC_2.".bytes()
     let mut i: usize = 0
@@ -61,7 +61,7 @@ pub fn glibc(program: List[u8]) -> (u64, u64) {
 }
 
 /// A menu entry by freedesktop.org's rules.
-pub fn entry(about: manifest.Manifest, command: String) -> String {
+fn entry(about: manifest.Manifest, command: String) -> String {
     let mut out = String.from("[Desktop Entry]\nType=Application\n")
     out.append("Name={plain(about.name)}\n")
     if about.description.len() > 0 { out.append("Comment={plain(about.description)}\n") }
@@ -79,11 +79,11 @@ pub fn entry(about: manifest.Manifest, command: String) -> String {
 }
 
 /// The sides of the pictures that menus look for in the theme that all systems have.
-fn sides() -> List[i32] { List[16, 22, 24, 32, 36, 48, 64, 72, 96, 128, 192, 256, 512] }
+private fn sides() -> List[i32] { List[16, 22, 24, 32, 36, 48, 64, 72, 96, 128, 192, 256, 512] }
 
 /// Where the icon goes, below /usr/share: PNGs by their size, which stands at a fixed place in the file. One of another size would not be found
 /// there; menus look in `pixmaps` last, and make it smaller.
-fn icon_place(name: String, data: List[u8]) -> Result[String, error.Failure] {
+private fn icon_place(name: String, data: List[u8]) -> Result[String, error.Failure] {
     if strings.ends_with(name, ".svg") { return Ok(String.from("icons/hicolor/scalable/apps/")) }
     if data.len() < 24 || !bytes.starts_with(data, List[137 as u8, 80, 78, 71]) { return error.fail("{name} is neither a PNG nor an SVG") }
     let w = data[18] as i32 * 256 + data[19] as i32
@@ -93,7 +93,7 @@ fn icon_place(name: String, data: List[u8]) -> Result[String, error.Failure] {
 }
 
 /// Everything that is installed, below `root`; the files and directories that are the package's own.
-fn stage(a: build.App, root: String) -> Result[List[String], error.Failure] uses io, fs, net {
+private fn stage(a: build.App, root: String) -> Result[List[String], error.Failure] uses io, fs, net {
     let gone = fs.remove_all(root.bytes())
     for d in List["usr/bin", "usr/share/applications"] { let made = fs.mkdir_all("{root}/{d}".bytes())? }
     let to = "{root}/usr/bin/{a.name}"
@@ -133,14 +133,14 @@ fn stage(a: build.App, root: String) -> Result[List[String], error.Failure] uses
     Ok(all)
 }
 
-fn padded(text: str, to: usize) -> String {
+private fn padded(text: str, to: usize) -> String {
     let mut out = String.from(text)
     while out.len() < to { out.push_str(" ") }
     out
 }
 
 /// One file of an `ar` archive.
-fn member(inout out: List[u8], name: str, data: List[u8]) {
+private fn member(inout out: List[u8], name: str, data: List[u8]) {
     let mut head = padded(name, 16)
     head.push_str("0           0     0     100644  ")
     let size = "{data.len()}"
@@ -152,14 +152,14 @@ fn member(inout out: List[u8], name: str, data: List[u8]) {
     if data.len() % 2 == 1 { out.push(10) }
 }
 
-fn packed(dir: String, to: String) -> Result[List[u8], error.Failure] uses io, fs, net {
+private fn packed(dir: String, to: String) -> Result[List[u8], error.Failure] uses io, fs, net {
     let done = step(List["tar".bytes(), "--owner=0".bytes(), "--group=0".bytes(), "--sort=name".bytes(), "--mode=u=rwX,go=rX".bytes(), "-C".bytes(), dir.bytes(), "-czf".bytes(), to.bytes(), ".".bytes()])?
     Ok(fs.read(to.bytes())?)
 }
 
-pub fn machine() -> String uses io, fs, net { strings.trim(run.said(run.words(List["uname", "-m"])).unwrap_or(String.from("x86_64"))) }
+fn machine() -> String uses io, fs, net { strings.trim(run.said(run.words(List["uname", "-m"])).unwrap_or(String.from("x86_64"))) }
 
-fn deb(a: build.App, name: String) -> Result[String, error.Failure] uses io, fs, net {
+private fn deb(a: build.App, name: String) -> Result[String, error.Failure] uses io, fs, net {
     let about = a.about
     if about.publisher.len() == 0 { return error.fail("a .deb names who made it: publisher = \"Ada Lovelace <ada@example.org>\" in alloy.toml") }
     let root = "{a.out}/package"
@@ -197,9 +197,9 @@ fn deb(a: build.App, name: String) -> Result[String, error.Failure] uses io, fs,
     Ok(to)
 }
 
-pub fn fs_dir(path: String) -> String { utf8.lossy(fs.dirname(path.bytes())) }
+fn fs_dir(path: String) -> String { utf8.lossy(fs.dirname(path.bytes())) }
 
-fn rpm(a: build.App, name: String) -> Result[String, error.Failure] uses io, fs, net {
+private fn rpm(a: build.App, name: String) -> Result[String, error.Failure] uses io, fs, net {
     if !run.has("rpmbuild") { return error.fail("an .rpm needs rpmbuild: dnf install rpm-build") }
     let about = a.about
     if about.license.len() == 0 { return error.fail("an .rpm names its license: license = \"Apache-2.0\" in alloy.toml") }
@@ -224,6 +224,6 @@ fn rpm(a: build.App, name: String) -> Result[String, error.Failure] uses io, fs,
 }
 
 /// Packs the program that has been built; the file that came of it.
-pub fn pack(a: build.App, kind: String, name: String) -> Result[String, error.Failure] uses io, fs, net {
+fn pack(a: build.App, kind: String, name: String) -> Result[String, error.Failure] uses io, fs, net {
     if kind == String.from("deb") { deb(a, name) } else { rpm(a, name) }
 }

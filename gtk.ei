@@ -8,169 +8,169 @@ import alloy.dialog
 import alloy.menu
 import alloy.system
 
-extern "c" fn g_dgettext(domain: str, text: str) -> u64
-extern "c" fn g_queue_free(queue: u64)
-extern "c" fn g_queue_peek_nth(queue: u64, at: u32) -> u64
-extern "c" fn g_queue_free_full(queue: u64, free: u64)
-extern "c" fn g_ptr_array_new() -> u64
-extern "c" fn g_ptr_array_add(array: u64, entry: u64)
-extern "c" fn g_ptr_array_free(array: u64, all: i32) -> u64
-extern "c" fn g_slist_nth_data(list: u64, at: u32) -> u64
-extern "c" fn g_slist_length(list: u64) -> u32
-extern "c" fn g_slist_free(list: u64)
-extern "c" fn g_strfreev(texts: u64)
-extern "c" fn g_strv_length(texts: u64) -> u32
-pub extern "c" fn g_object_set_property(object: u64, name: str, value: u64)
-pub extern "c" fn g_value_init(value: u64, kind: usize) -> u64
-extern "c" fn g_value_set_string(value: u64, text: u64)
-extern "c" fn g_value_get_boxed(value: u64) -> u64
-extern "c" fn g_value_unset(value: u64)
-extern "c" fn g_cclosure_new(call: u64, data: u64, free: u64) -> u64
+private extern "c" fn g_dgettext(domain: str, text: str) -> u64
+private extern "c" fn g_queue_free(queue: u64)
+private extern "c" fn g_queue_peek_nth(queue: u64, at: u32) -> u64
+private extern "c" fn g_queue_free_full(queue: u64, free: u64)
+private extern "c" fn g_ptr_array_new() -> u64
+private extern "c" fn g_ptr_array_add(array: u64, entry: u64)
+private extern "c" fn g_ptr_array_free(array: u64, all: i32) -> u64
+private extern "c" fn g_slist_nth_data(list: u64, at: u32) -> u64
+private extern "c" fn g_slist_length(list: u64) -> u32
+private extern "c" fn g_slist_free(list: u64)
+private extern "c" fn g_strfreev(texts: u64)
+private extern "c" fn g_strv_length(texts: u64) -> u32
+extern "c" fn g_object_set_property(object: u64, name: str, value: u64)
+extern "c" fn g_value_init(value: u64, kind: usize) -> u64
+private extern "c" fn g_value_set_string(value: u64, text: u64)
+private extern "c" fn g_value_get_boxed(value: u64) -> u64
+private extern "c" fn g_value_unset(value: u64)
+private extern "c" fn g_cclosure_new(call: u64, data: u64, free: u64) -> u64
 
-extern "c" fn g_menu_new() -> u64
-extern "c" fn g_menu_append_section(menu: u64, label: u64, section: u64)
-extern "c" fn g_menu_append_submenu(menu: u64, label: u64, sub: u64)
-extern "c" fn g_menu_append_item(menu: u64, item: u64)
-extern "c" fn g_menu_item_new(label: u64, action: u64) -> u64
-extern "c" fn g_menu_item_set_attribute_value(item: u64, name: str, value: u64)
-extern "c" fn g_variant_new_string(text: u64) -> u64
-extern "c" fn g_variant_new_boolean(on: i32) -> u64
-extern "c" fn g_simple_action_group_new() -> u64
-extern "c" fn g_simple_action_new(name: u64, parameter: u64) -> u64
-extern "c" fn g_simple_action_new_stateful(name: u64, parameter: u64, state: u64) -> u64
-extern "c" fn g_simple_action_set_enabled(action: u64, on: i32)
-extern "c" fn g_simple_action_set_state(action: u64, state: u64)
-extern "c" fn g_action_map_add_action(map: u64, action: u64)
-extern "c" fn g_action_map_lookup_action(map: u64, name: u64) -> u64
-extern "c" fn g_action_get_name(action: u64) -> u64
-extern "c" fn g_action_activate(action: u64, parameter: u64)
-extern "c" fn g_file_new_for_path(path: u64) -> u64
-extern "c" fn g_file_get_path(file: u64) -> u64
-pub extern "c" fn g_filename_from_uri(uri: u64, host: u64, error: u64) -> u64
-pub extern "c" fn g_list_model_get_n_items(list: u64) -> u32
-pub extern "c" fn g_list_model_get_item(list: u64, at: u32) -> u64
-extern "c" fn g_memory_output_stream_new_resizable() -> u64
-extern "c" fn g_memory_output_stream_steal_as_bytes(stream: u64) -> u64
-extern "c" fn g_output_stream_splice_async(to: u64, from: u64, flags: i32, priority: i32, stop: u64, call: u64, data: u64)
-extern "c" fn g_output_stream_splice_finish(to: u64, result: u64, error: u64) -> i64
+private extern "c" fn g_menu_new() -> u64
+private extern "c" fn g_menu_append_section(menu: u64, label: u64, section: u64)
+private extern "c" fn g_menu_append_submenu(menu: u64, label: u64, sub: u64)
+private extern "c" fn g_menu_append_item(menu: u64, item: u64)
+private extern "c" fn g_menu_item_new(label: u64, action: u64) -> u64
+private extern "c" fn g_menu_item_set_attribute_value(item: u64, name: str, value: u64)
+private extern "c" fn g_variant_new_string(text: u64) -> u64
+private extern "c" fn g_variant_new_boolean(on: i32) -> u64
+private extern "c" fn g_simple_action_group_new() -> u64
+private extern "c" fn g_simple_action_new(name: u64, parameter: u64) -> u64
+private extern "c" fn g_simple_action_new_stateful(name: u64, parameter: u64, state: u64) -> u64
+private extern "c" fn g_simple_action_set_enabled(action: u64, on: i32)
+private extern "c" fn g_simple_action_set_state(action: u64, state: u64)
+private extern "c" fn g_action_map_add_action(map: u64, action: u64)
+private extern "c" fn g_action_map_lookup_action(map: u64, name: u64) -> u64
+private extern "c" fn g_action_get_name(action: u64) -> u64
+private extern "c" fn g_action_activate(action: u64, parameter: u64)
+private extern "c" fn g_file_new_for_path(path: u64) -> u64
+private extern "c" fn g_file_get_path(file: u64) -> u64
+extern "c" fn g_filename_from_uri(uri: u64, host: u64, error: u64) -> u64
+extern "c" fn g_list_model_get_n_items(list: u64) -> u32
+extern "c" fn g_list_model_get_item(list: u64, at: u32) -> u64
+private extern "c" fn g_memory_output_stream_new_resizable() -> u64
+private extern "c" fn g_memory_output_stream_steal_as_bytes(stream: u64) -> u64
+private extern "c" fn g_output_stream_splice_async(to: u64, from: u64, flags: i32, priority: i32, stop: u64, call: u64, data: u64)
+private extern "c" fn g_output_stream_splice_finish(to: u64, result: u64, error: u64) -> i64
 
-extern "c" fn gtk_widget_insert_action_group(widget: u64, name: str, group: u64)
-extern "c" fn gtk_widget_show_all(widget: u64) // GTK 3
-extern "c" fn gtk_popover_menu_bar_new_from_model(menu: u64) -> u64 // GTK 4
-extern "c" fn gtk_menu_bar_new_from_model(menu: u64) -> u64 // GTK 3
-extern "c" fn gtk_box_prepend(box: u64, child: u64) // GTK 4
-extern "c" fn gtk_box_remove(box: u64, child: u64) // GTK 4
-extern "c" fn gtk_box_pack_start(box: u64, child: u64, expand: i32, fill: i32, padding: u32) // GTK 3
-extern "c" fn gtk_box_reorder_child(box: u64, child: u64, at: i32) // GTK 3
-extern "c" fn gtk_popover_menu_new_from_model(menu: u64) -> u64 // GTK 4
-extern "c" fn gtk_popover_set_pointing_to(popover: u64, rectangle: u64) // GTK 4
-extern "c" fn gtk_popover_set_has_arrow(popover: u64, on: i32) // GTK 4
-extern "c" fn gtk_popover_popup(popover: u64) // GTK 4
-extern "c" fn gtk_widget_set_parent(widget: u64, parent: u64) // GTK 4
-extern "c" fn gtk_widget_set_halign(widget: u64, how: i32)
-extern "c" fn gtk_widget_unparent(widget: u64) // GTK 4
-extern "c" fn gtk_menu_new_from_model(menu: u64) -> u64 // GTK 3
-extern "c" fn gtk_menu_attach_to_widget(menu: u64, widget: u64, detach: u64) // GTK 3
-extern "c" fn gtk_menu_popup(menu: u64, shell: u64, item: u64, place: u64, data: u64, button: u32, time: u32) // GTK 3
-extern "c" fn gtk_shortcut_controller_new() -> u64 // GTK 4
-extern "c" fn gtk_shortcut_controller_add_shortcut(controller: u64, shortcut: u64) // GTK 4
-extern "c" fn gtk_shortcut_trigger_parse_string(text: u64) -> u64 // GTK 4
-extern "c" fn gtk_named_action_new(name: u64) -> u64 // GTK 4
-extern "c" fn gtk_shortcut_new(trigger: u64, action: u64) -> u64 // GTK 4
-extern "c" fn gtk_event_controller_set_propagation_phase(controller: u64, phase: i32) // GTK 4
-extern "c" fn gtk_event_controller_get_widget(controller: u64) -> u64 // GTK 4
-extern "c" fn gtk_event_controller_motion_new() -> u64 // GTK 4
-extern "c" fn gtk_widget_add_controller(widget: u64, controller: u64) // GTK 4
-extern "c" fn gtk_widget_remove_controller(widget: u64, controller: u64) // GTK 4
-extern "c" fn gtk_accel_group_new() -> u64 // GTK 3
-extern "c" fn gtk_accel_group_connect(group: u64, key: u32, keys: i32, flags: i32, closure: u64) // GTK 3
-extern "c" fn gtk_accelerator_parse(text: u64, key: u64, keys: u64) // GTK 3
-extern "c" fn gtk_window_add_accel_group(window: u64, group: u64) // GTK 3
-extern "c" fn gtk_window_remove_accel_group(window: u64, group: u64) // GTK 3
+private extern "c" fn gtk_widget_insert_action_group(widget: u64, name: str, group: u64)
+private extern "c" fn gtk_widget_show_all(widget: u64) // GTK 3
+private extern "c" fn gtk_popover_menu_bar_new_from_model(menu: u64) -> u64 // GTK 4
+private extern "c" fn gtk_menu_bar_new_from_model(menu: u64) -> u64 // GTK 3
+private extern "c" fn gtk_box_prepend(box: u64, child: u64) // GTK 4
+private extern "c" fn gtk_box_remove(box: u64, child: u64) // GTK 4
+private extern "c" fn gtk_box_pack_start(box: u64, child: u64, expand: i32, fill: i32, padding: u32) // GTK 3
+private extern "c" fn gtk_box_reorder_child(box: u64, child: u64, at: i32) // GTK 3
+private extern "c" fn gtk_popover_menu_new_from_model(menu: u64) -> u64 // GTK 4
+private extern "c" fn gtk_popover_set_pointing_to(popover: u64, rectangle: u64) // GTK 4
+private extern "c" fn gtk_popover_set_has_arrow(popover: u64, on: i32) // GTK 4
+private extern "c" fn gtk_popover_popup(popover: u64) // GTK 4
+private extern "c" fn gtk_widget_set_parent(widget: u64, parent: u64) // GTK 4
+private extern "c" fn gtk_widget_set_halign(widget: u64, how: i32)
+private extern "c" fn gtk_widget_unparent(widget: u64) // GTK 4
+private extern "c" fn gtk_menu_new_from_model(menu: u64) -> u64 // GTK 3
+private extern "c" fn gtk_menu_attach_to_widget(menu: u64, widget: u64, detach: u64) // GTK 3
+private extern "c" fn gtk_menu_popup(menu: u64, shell: u64, item: u64, place: u64, data: u64, button: u32, time: u32) // GTK 3
+private extern "c" fn gtk_shortcut_controller_new() -> u64 // GTK 4
+private extern "c" fn gtk_shortcut_controller_add_shortcut(controller: u64, shortcut: u64) // GTK 4
+private extern "c" fn gtk_shortcut_trigger_parse_string(text: u64) -> u64 // GTK 4
+private extern "c" fn gtk_named_action_new(name: u64) -> u64 // GTK 4
+private extern "c" fn gtk_shortcut_new(trigger: u64, action: u64) -> u64 // GTK 4
+private extern "c" fn gtk_event_controller_set_propagation_phase(controller: u64, phase: i32) // GTK 4
+private extern "c" fn gtk_event_controller_get_widget(controller: u64) -> u64 // GTK 4
+private extern "c" fn gtk_event_controller_motion_new() -> u64 // GTK 4
+private extern "c" fn gtk_widget_add_controller(widget: u64, controller: u64) // GTK 4
+private extern "c" fn gtk_widget_remove_controller(widget: u64, controller: u64) // GTK 4
+private extern "c" fn gtk_accel_group_new() -> u64 // GTK 3
+private extern "c" fn gtk_accel_group_connect(group: u64, key: u32, keys: i32, flags: i32, closure: u64) // GTK 3
+private extern "c" fn gtk_accelerator_parse(text: u64, key: u64, keys: u64) // GTK 3
+private extern "c" fn gtk_window_add_accel_group(window: u64, group: u64) // GTK 3
+private extern "c" fn gtk_window_remove_accel_group(window: u64, group: u64) // GTK 3
 
-extern "c" fn gtk_file_chooser_native_new(title: u64, parent: u64, action: i32, accept: u64, cancel: u64) -> u64
-extern "c" fn gtk_native_dialog_set_modal(dialog: u64, on: i32)
-extern "c" fn gtk_native_dialog_show(dialog: u64)
-extern "c" fn gtk_native_dialog_destroy(dialog: u64)
-extern "c" fn gtk_file_chooser_set_select_multiple(chooser: u64, on: i32)
-extern "c" fn gtk_file_chooser_set_current_name(chooser: u64, name: u64)
-extern "c" fn gtk_file_chooser_set_current_folder(chooser: u64, folder: u64, error: u64) -> i32 // a GFile in GTK 4, a path in GTK 3
-extern "c" fn gtk_file_chooser_set_do_overwrite_confirmation(chooser: u64, on: i32) // GTK 3
-extern "c" fn gtk_file_chooser_get_files(chooser: u64) -> u64 // a GListModel in GTK 4, a GSList in GTK 3
-extern "c" fn gtk_file_chooser_add_filter(chooser: u64, filter: u64)
-extern "c" fn gtk_file_filter_new() -> u64
-extern "c" fn gtk_file_filter_set_name(filter: u64, name: u64)
-extern "c" fn gtk_file_filter_add_pattern(filter: u64, pattern: u64)
-extern "c" fn gtk_message_dialog_new(parent: u64, flags: i32, kind: i32, buttons: i32, format: u64) -> u64
-extern "c" fn gtk_dialog_add_button(dialog: u64, label: u64, answer: i32) -> u64
-extern "c" fn gtk_dialog_set_default_response(dialog: u64, answer: i32)
+private extern "c" fn gtk_file_chooser_native_new(title: u64, parent: u64, action: i32, accept: u64, cancel: u64) -> u64
+private extern "c" fn gtk_native_dialog_set_modal(dialog: u64, on: i32)
+private extern "c" fn gtk_native_dialog_show(dialog: u64)
+private extern "c" fn gtk_native_dialog_destroy(dialog: u64)
+private extern "c" fn gtk_file_chooser_set_select_multiple(chooser: u64, on: i32)
+private extern "c" fn gtk_file_chooser_set_current_name(chooser: u64, name: u64)
+private extern "c" fn gtk_file_chooser_set_current_folder(chooser: u64, folder: u64, error: u64) -> i32 // a GFile in GTK 4, a path in GTK 3
+private extern "c" fn gtk_file_chooser_set_do_overwrite_confirmation(chooser: u64, on: i32) // GTK 3
+private extern "c" fn gtk_file_chooser_get_files(chooser: u64) -> u64 // a GListModel in GTK 4, a GSList in GTK 3
+private extern "c" fn gtk_file_chooser_add_filter(chooser: u64, filter: u64)
+private extern "c" fn gtk_file_filter_new() -> u64
+private extern "c" fn gtk_file_filter_set_name(filter: u64, name: u64)
+private extern "c" fn gtk_file_filter_add_pattern(filter: u64, pattern: u64)
+private extern "c" fn gtk_message_dialog_new(parent: u64, flags: i32, kind: i32, buttons: i32, format: u64) -> u64
+private extern "c" fn gtk_dialog_add_button(dialog: u64, label: u64, answer: i32) -> u64
+private extern "c" fn gtk_dialog_set_default_response(dialog: u64, answer: i32)
 
-extern "c" fn gdk_display_get_clipboard(display: u64) -> u64 // GTK 4
-extern "c" fn gdk_clipboard_set_content(clipboard: u64, provider: u64) -> i32 // GTK 4
-extern "c" fn gdk_content_provider_new_for_bytes(kind: u64, bytes: u64) -> u64 // GTK 4
-extern "c" fn gdk_content_provider_new_union(providers: u64, count: usize) -> u64 // GTK 4
-extern "c" fn gdk_clipboard_read_async(clipboard: u64, kinds: u64, priority: i32, stop: u64, call: u64, data: u64) // GTK 4
-extern "c" fn gdk_clipboard_read_finish(clipboard: u64, result: u64, kind: u64, error: u64) -> u64 // GTK 4
-extern "c" fn gdk_atom_intern(name: u64, only: i32) -> u64 // GTK 3
-extern "c" fn gtk_clipboard_get(which: u64) -> u64 // GTK 3
-extern "c" fn gtk_clipboard_request_contents(clipboard: u64, kind: u64, call: u64, data: u64) // GTK 3
-extern "c" fn gtk_clipboard_set_with_data(clipboard: u64, kinds: u64, count: u32, give: u64, clear: u64, data: u64) -> i32 // GTK 3
-extern "c" fn gtk_target_list_new(kinds: u64, count: u32) -> u64 // GTK 3
-extern "c" fn gtk_target_list_add(list: u64, kind: u64, flags: u32, info: u32) // GTK 3
-extern "c" fn gtk_target_table_new_from_list(list: u64, count: u64) -> u64 // GTK 3
-extern "c" fn gtk_target_table_free(table: u64, count: i32) // GTK 3
-extern "c" fn gtk_target_list_unref(list: u64) // GTK 3
-extern "c" fn gtk_selection_data_get_data(data: u64) -> u64 // GTK 3
-extern "c" fn gtk_selection_data_get_length(data: u64) -> i32 // GTK 3
-extern "c" fn gtk_selection_data_get_target(data: u64) -> u64 // GTK 3
-extern "c" fn gtk_selection_data_set(data: u64, kind: u64, format: i32, bytes: u64, size: i32) // GTK 3
-extern "c" fn gtk_selection_data_get_uris(data: u64) -> u64 // GTK 3
-extern "c" fn gtk_drag_finish(context: u64, ok: i32, delete: i32, time: u32) // GTK 3
-extern "c" fn gdk_file_list_get_type() -> usize // GTK 4
-extern "c" fn gdk_file_list_get_files(list: u64) -> u64 // GTK 4
-extern "c" fn gtk_drop_target_new(kind: usize, actions: i32) -> u64 // GTK 4
+private extern "c" fn gdk_display_get_clipboard(display: u64) -> u64 // GTK 4
+private extern "c" fn gdk_clipboard_set_content(clipboard: u64, provider: u64) -> i32 // GTK 4
+private extern "c" fn gdk_content_provider_new_for_bytes(kind: u64, bytes: u64) -> u64 // GTK 4
+private extern "c" fn gdk_content_provider_new_union(providers: u64, count: usize) -> u64 // GTK 4
+private extern "c" fn gdk_clipboard_read_async(clipboard: u64, kinds: u64, priority: i32, stop: u64, call: u64, data: u64) // GTK 4
+private extern "c" fn gdk_clipboard_read_finish(clipboard: u64, result: u64, kind: u64, error: u64) -> u64 // GTK 4
+private extern "c" fn gdk_atom_intern(name: u64, only: i32) -> u64 // GTK 3
+private extern "c" fn gtk_clipboard_get(which: u64) -> u64 // GTK 3
+private extern "c" fn gtk_clipboard_request_contents(clipboard: u64, kind: u64, call: u64, data: u64) // GTK 3
+private extern "c" fn gtk_clipboard_set_with_data(clipboard: u64, kinds: u64, count: u32, give: u64, clear: u64, data: u64) -> i32 // GTK 3
+private extern "c" fn gtk_target_list_new(kinds: u64, count: u32) -> u64 // GTK 3
+private extern "c" fn gtk_target_list_add(list: u64, kind: u64, flags: u32, info: u32) // GTK 3
+private extern "c" fn gtk_target_table_new_from_list(list: u64, count: u64) -> u64 // GTK 3
+private extern "c" fn gtk_target_table_free(table: u64, count: i32) // GTK 3
+private extern "c" fn gtk_target_list_unref(list: u64) // GTK 3
+private extern "c" fn gtk_selection_data_get_data(data: u64) -> u64 // GTK 3
+private extern "c" fn gtk_selection_data_get_length(data: u64) -> i32 // GTK 3
+private extern "c" fn gtk_selection_data_get_target(data: u64) -> u64 // GTK 3
+private extern "c" fn gtk_selection_data_set(data: u64, kind: u64, format: i32, bytes: u64, size: i32) // GTK 3
+private extern "c" fn gtk_selection_data_get_uris(data: u64) -> u64 // GTK 3
+private extern "c" fn gtk_drag_finish(context: u64, ok: i32, delete: i32, time: u32) // GTK 3
+private extern "c" fn gdk_file_list_get_type() -> usize // GTK 4
+private extern "c" fn gdk_file_list_get_files(list: u64) -> u64 // GTK 4
+private extern "c" fn gtk_drop_target_new(kind: usize, actions: i32) -> u64 // GTK 4
 
-pub extern "c" fn gtk_widget_get_window(widget: u64) -> u64 // GTK 3
-pub extern "c" fn gtk_native_get_surface(window: u64) -> u64 // GTK 4
-pub extern "c" fn gdk_display_get_default_seat(display: u64) -> u64
-pub extern "c" fn gdk_seat_get_pointer(seat: u64) -> u64
-extern "c" fn g_type_name_from_instance(object: u64) -> u64
-extern "c" fn gdk_display_is_composited(display: u64) -> i32 // GTK 4
-extern "c" fn gdk_display_is_rgba(display: u64) -> i32 // GTK 4
-extern "c" fn gdk_screen_get_default() -> u64 // GTK 3
-extern "c" fn gdk_screen_is_composited(screen: u64) -> i32 // GTK 3
-extern "c" fn gdk_screen_get_rgba_visual(screen: u64) -> u64 // GTK 3
-extern "c" fn gtk_widget_set_visual(widget: u64, visual: u64) // GTK 3
-extern "c" fn gtk_widget_set_app_paintable(widget: u64, on: i32) // GTK 3
-extern "c" fn gtk_css_provider_new() -> u64 // GTK 4
-extern "c" fn gtk_css_provider_load_from_data(provider: u64, css: str, size: i64) // GTK 4
-extern "c" fn gtk_style_context_add_provider_for_display(display: u64, provider: u64, rank: u32) // GTK 4
-extern "c" fn gtk_widget_add_css_class(widget: u64, name: str) // GTK 4
-extern "c" fn gdk_surface_get_device_position(surface: u64, device: u64, x: u64, y: u64, held: u64) -> i32 // GTK 4
-extern "c" fn gdk_drag_begin(surface: u64, device: u64, content: u64, actions: i32, x: f64, y: f64) -> u64 // GTK 4
-extern "c" fn gtk_drag_icon_get_for_drag(drag: u64) -> u64 // GTK 4
-extern "c" fn gtk_drag_icon_set_child(icon: u64, child: u64) // GTK 4
-extern "c" fn gtk_image_new_from_icon_name(name: str) -> u64 // GTK 4
-extern "c" fn gtk_image_set_pixel_size(image: u64, size: i32) // GTK 4
-extern "c" fn gdk_window_get_device_position(window: u64, device: u64, x: u64, y: u64, held: u64) -> u64 // GTK 3
-extern "c" fn gtk_drag_begin_with_coordinates(widget: u64, kinds: u64, actions: i32, button: i32, event: u64, x: i32, y: i32) -> u64 // GTK 3
-extern "c" fn gtk_drag_set_icon_name(context: u64, name: str, x: i32, y: i32) // GTK 3
-extern "c" fn gtk_target_list_add_uri_targets(list: u64, info: u32) // GTK 3
-extern "c" fn gtk_selection_data_set_uris(data: u64, uris: u64) -> i32 // GTK 3
+extern "c" fn gtk_widget_get_window(widget: u64) -> u64 // GTK 3
+extern "c" fn gtk_native_get_surface(window: u64) -> u64 // GTK 4
+extern "c" fn gdk_display_get_default_seat(display: u64) -> u64
+extern "c" fn gdk_seat_get_pointer(seat: u64) -> u64
+private extern "c" fn g_type_name_from_instance(object: u64) -> u64
+private extern "c" fn gdk_display_is_composited(display: u64) -> i32 // GTK 4
+private extern "c" fn gdk_display_is_rgba(display: u64) -> i32 // GTK 4
+private extern "c" fn gdk_screen_get_default() -> u64 // GTK 3
+private extern "c" fn gdk_screen_is_composited(screen: u64) -> i32 // GTK 3
+private extern "c" fn gdk_screen_get_rgba_visual(screen: u64) -> u64 // GTK 3
+private extern "c" fn gtk_widget_set_visual(widget: u64, visual: u64) // GTK 3
+private extern "c" fn gtk_widget_set_app_paintable(widget: u64, on: i32) // GTK 3
+private extern "c" fn gtk_css_provider_new() -> u64 // GTK 4
+private extern "c" fn gtk_css_provider_load_from_data(provider: u64, css: str, size: i64) // GTK 4
+private extern "c" fn gtk_style_context_add_provider_for_display(display: u64, provider: u64, rank: u32) // GTK 4
+private extern "c" fn gtk_widget_add_css_class(widget: u64, name: str) // GTK 4
+private extern "c" fn gdk_surface_get_device_position(surface: u64, device: u64, x: u64, y: u64, held: u64) -> i32 // GTK 4
+private extern "c" fn gdk_drag_begin(surface: u64, device: u64, content: u64, actions: i32, x: f64, y: f64) -> u64 // GTK 4
+private extern "c" fn gtk_drag_icon_get_for_drag(drag: u64) -> u64 // GTK 4
+private extern "c" fn gtk_drag_icon_set_child(icon: u64, child: u64) // GTK 4
+private extern "c" fn gtk_image_new_from_icon_name(name: str) -> u64 // GTK 4
+private extern "c" fn gtk_image_set_pixel_size(image: u64, size: i32) // GTK 4
+private extern "c" fn gdk_window_get_device_position(window: u64, device: u64, x: u64, y: u64, held: u64) -> u64 // GTK 3
+private extern "c" fn gtk_drag_begin_with_coordinates(widget: u64, kinds: u64, actions: i32, button: i32, event: u64, x: i32, y: i32) -> u64 // GTK 3
+private extern "c" fn gtk_drag_set_icon_name(context: u64, name: str, x: i32, y: i32) // GTK 3
+private extern "c" fn gtk_target_list_add_uri_targets(list: u64, info: u32) // GTK 3
+private extern "c" fn gtk_selection_data_set_uris(data: u64, uris: u64) -> i32 // GTK 3
 
 /// A copy that lives until the program ends, for what GTK keeps.
-fn c(b: List[u8]) -> u64 uses ffi { unsafe { g_strndup(b) } }
+private fn c(b: List[u8]) -> u64 uses ffi { unsafe { g_strndup(b) } }
 
 // ---- menus
 
 /// An entry's name as an action: letters and digits only, whatever its id has.
-fn action_name(id: List[u8]) -> List[u8] {
+private fn action_name(id: List[u8]) -> List[u8] {
     let mut out = "x".bytes()
     out.extend(bytes.hex(id))
     out
 }
 
-fn from_hex(b: List[u8]) -> List[u8] {
+private fn from_hex(b: List[u8]) -> List[u8] {
     let digit = |c: u8| -> u8 { if c >= 97 { c - 87 } else { c - 48 } }
     let mut out: List[u8] = List.new()
     let mut i: usize = 1
@@ -191,7 +191,7 @@ export fn on_key(group: u64, window: u64, key: u32, keys: i32, action: u64) -> i
     1
 }
 
-type Building = { gtk4: bool, window: u64, queue: u64, group: u64, prefix: str, keys: u64 }
+private type Building = { gtk4: bool, window: u64, queue: u64, group: u64, prefix: str, keys: u64 }
 
 impl Building {
     fn menu(self, items: List[menu.Item]) -> u64 uses ffi {
@@ -263,7 +263,7 @@ impl Building {
 }
 
 /// Puts a bar on top of `box`, which the window has, in place of the one before.
-pub fn set_menu(gtk4: bool, window: u64, box: u64, queue: u64, items: List[menu.Item]) uses ffi {
+fn set_menu(gtk4: bool, window: u64, box: u64, queue: u64, items: List[menu.Item]) uses ffi {
     let old = unsafe { g_object_get_data(window, "alloy-bar") }
     let old_keys = unsafe { g_object_get_data(window, "alloy-keys") }
     if old != 0 {
@@ -293,7 +293,7 @@ pub fn set_menu(gtk4: bool, window: u64, box: u64, queue: u64, items: List[menu.
 }
 
 /// Changes an entry of the bar: whether it can be chosen, and whether it has its mark.
-pub fn mark(window: u64, id: List[u8], enabled: Option[bool], checked: Option[bool]) uses ffi {
+fn mark(window: u64, id: List[u8], enabled: Option[bool], checked: Option[bool]) uses ffi {
     let group = unsafe { g_object_get_data(window, "alloy-group") }
     if group == 0 { return }
     let name = c(action_name(id))
@@ -310,7 +310,7 @@ export fn on_motion(motion: u64, x: f64, y: f64, box: u64) uses ffi {
     unsafe { g_object_set_data(box, "alloy-y", if y > 0.0 { y as u64 } else { 0 }) }
 }
 
-pub fn follow_pointer(box: u64) uses ffi {
+fn follow_pointer(box: u64) uses ffi {
     let motion = unsafe { gtk_event_controller_motion_new() }
     unsafe { gtk_event_controller_set_propagation_phase(motion, 1) }
     clib.connect(motion, "motion", "eider_gtk__on_motion", box)
@@ -319,7 +319,7 @@ pub fn follow_pointer(box: u64) uses ffi {
 }
 
 /// Opens a menu where the pointer is.
-pub fn popup(gtk4: bool, window: u64, box: u64, queue: u64, items: List[menu.Item]) uses ffi {
+fn popup(gtk4: bool, window: u64, box: u64, queue: u64, items: List[menu.Item]) uses ffi {
     let group = unsafe { g_simple_action_group_new() }
     let model = Building(gtk4, window, queue, group, "popup", 0).menu(items)
     unsafe { gtk_widget_insert_action_group(window, "popup", group) }
@@ -348,7 +348,7 @@ pub fn popup(gtk4: bool, window: u64, box: u64, queue: u64, items: List[menu.Ite
 }
 
 /// Before a window goes: what hangs on it from outside its tree.
-pub fn unhang(gtk4: bool, window: u64) uses ffi {
+fn unhang(gtk4: bool, window: u64) uses ffi {
     let shown = unsafe { g_object_get_data(window, "alloy-popup") }
     if gtk4 && shown != 0 { unsafe { gtk_widget_unparent(shown) } }
 }
@@ -363,7 +363,7 @@ export fn on_answer(dialog: u64, answer: i32, queue: u64) uses ffi {
     clib.put(queue, clib.CHOSE, unsafe { g_object_get_data(dialog, "alloy-token") }, dialog, (button + 1) as u64)
 }
 
-pub fn ask(gtk4: bool, parent: u64, token: u64, queue: u64, what: dialog.Request) uses ffi {
+fn ask(gtk4: bool, parent: u64, token: u64, queue: u64, what: dialog.Request) uses ffi {
     match what {
         dialog.Choose(f) => {
             let kind = if f.action == dialog.Open { 0 } else if f.action == dialog.Save { 1 } else { 2 }
@@ -402,7 +402,7 @@ pub fn ask(gtk4: bool, parent: u64, token: u64, queue: u64, what: dialog.Request
     }
 }
 
-fn property(object: u64, name: str, text: List[u8]) uses ffi {
+private fn property(object: u64, name: str, text: List[u8]) uses ffi {
     let value = unsafe { g_malloc0(24) } // a GValue
     let same = unsafe { g_value_init(value, 64) } // G_TYPE_STRING
     let copy = c(text)
@@ -414,16 +414,16 @@ fn property(object: u64, name: str, text: List[u8]) uses ffi {
 }
 
 /// The path of a GFile that is ours to free. None for one that is not on this computer.
-fn path_of(file: u64) -> Option[String] uses ffi {
+private fn path_of(file: u64) -> Option[String] uses ffi {
     let path = clib.taken(unsafe { g_file_get_path(file) })
     unsafe { g_object_unref(file) }
     if path.len() == 0 { None } else { Some(str_of(path)) }
 }
 
-fn str_of(b: List[u8]) -> String { utf8.lossy(b) }
+private fn str_of(b: List[u8]) -> String { utf8.lossy(b) }
 
 /// What the user answered, and the end of the dialog. `code` is what `on_answer` put.
-pub fn answered(gtk4: bool, d: u64, code: u64) -> dialog.Answer uses ffi {
+fn answered(gtk4: bool, d: u64, code: u64) -> dialog.Answer uses ffi {
     let button = code as i32 - 1
     let message = unsafe { g_object_get_data(d, "alloy-message") }
     if message != 0 {
@@ -448,16 +448,16 @@ pub fn answered(gtk4: bool, d: u64, code: u64) -> dialog.Answer uses ffi {
 // ---- the clipboard
 
 /// The kinds of text, by the names that programs use.
-fn texts() -> List[str] { List["text/plain;charset=utf-8", "UTF8_STRING", "text/plain"] }
+private fn texts() -> List[str] { List["text/plain;charset=utf-8", "UTF8_STRING", "text/plain"] }
 
-fn expanded(kind: String) -> List[List[u8]] {
+private fn expanded(kind: String) -> List[List[u8]] {
     let mut out: List[List[u8]] = List.new()
     if kind == String.from("text/plain") { for t in texts() { out.push(t.bytes()) } } else { out.push(kind.bytes()) }
     out
 }
 
 /// What belongs to one request: the queue and the token.
-fn box_of(queue: u64, token: u64) -> u64 uses ffi {
+private fn box_of(queue: u64, token: u64) -> u64 uses ffi {
     let out = unsafe { g_queue_new() }
     unsafe { g_queue_push_tail(out, queue) }
     unsafe { g_queue_push_tail(out, token) }
@@ -465,7 +465,7 @@ fn box_of(queue: u64, token: u64) -> u64 uses ffi {
 }
 
 /// Puts the contents, a GBytes or 0, and ends the request.
-fn clip(box: u64, found: u64) uses ffi {
+private fn clip(box: u64, found: u64) uses ffi {
     let queue = unsafe { g_queue_pop_head(box) }
     clib.put(queue, clib.CLIP, unsafe { g_queue_pop_head(box) }, found, 0)
     unsafe { g_queue_free(box) }
@@ -500,7 +500,7 @@ export fn on_clip_data(clipboard: u64, data: u64, box: u64) uses ffi {
 }
 
 /// Reads the clipboard as `kind`, a media type.
-pub fn read_clip(gtk4: bool, queue: u64, token: u64, kind: String) uses ffi {
+fn read_clip(gtk4: bool, queue: u64, token: u64, kind: String) uses ffi {
     let box = box_of(queue, token)
     if gtk4 {
         let kinds = unsafe { g_ptr_array_new() }
@@ -515,14 +515,14 @@ pub fn read_clip(gtk4: bool, queue: u64, token: u64, kind: String) uses ffi {
     }
 }
 
-fn atom(name: List[u8]) -> u64 uses ffi {
+private fn atom(name: List[u8]) -> u64 uses ffi {
     let copy = c(name)
     let out = unsafe { gdk_atom_intern(copy, 0) }
     unsafe { g_free(copy) }
     out
 }
 
-fn clipboard3() -> u64 uses ffi { unsafe { gtk_clipboard_get(atom("CLIPBOARD".bytes())) } }
+private fn clipboard3() -> u64 uses ffi { unsafe { gtk_clipboard_get(atom("CLIPBOARD".bytes())) } }
 
 /// GTK 3: another program wants entry `info` of `held`, a queue of GBytes.
 export fn on_clip_give(clipboard: u64, data: u64, info: u32, held: u64) uses ffi {
@@ -535,7 +535,7 @@ export fn on_clip_clear(clipboard: u64, held: u64) uses ffi {
 }
 
 /// Puts one thing on the clipboard, in several kinds.
-pub fn write_clip(gtk4: bool, parts: List[(String, List[u8])]) uses ffi {
+fn write_clip(gtk4: bool, parts: List[(String, List[u8])]) uses ffi {
     if gtk4 {
         let all = unsafe { g_ptr_array_new() }
         let mut count: usize = 0
@@ -618,7 +618,7 @@ export fn on_drag_drop(view: u64, context: u64, x: i32, y: i32, time: u32, queue
 }
 
 /// Files that are dropped on `view` come as an event with their paths.
-pub fn take_files(gtk4: bool, view: u64, queue: u64) uses ffi {
+fn take_files(gtk4: bool, view: u64, queue: u64) uses ffi {
     if gtk4 {
         let target = unsafe { gtk_drop_target_new(gdk_file_list_get_type(), 1) }
         unsafe { gtk_event_controller_set_propagation_phase(target, 1) }
@@ -630,7 +630,7 @@ pub fn take_files(gtk4: bool, view: u64, queue: u64) uses ffi {
     }
 }
 
-pub fn dropped(paths: u64) -> List[String] uses ffi {
+fn dropped(paths: u64) -> List[String] uses ffi {
     let mut out: List[String] = List.new()
     while true {
         let one = unsafe { g_queue_pop_head(paths) }
@@ -644,10 +644,10 @@ pub fn dropped(paths: u64) -> List[String] uses ffi {
 // ---- what a window may look like
 
 /// GTK 4 has no windows above all others, and Wayland lets no app ask for it.
-pub fn has_above(gtk4: bool) -> bool uses ffi { !gtk4 && clib.text(unsafe { g_type_name_from_instance(gdk_display_get_default()) }) == "GdkX11Display".bytes() }
+fn has_above(gtk4: bool) -> bool uses ffi { !gtk4 && clib.text(unsafe { g_type_name_from_instance(gdk_display_get_default()) }) == "GdkX11Display".bytes() }
 
 /// Whether the desktop mixes a window with what is behind it.
-pub fn sees_through(gtk4: bool) -> bool uses ffi {
+fn sees_through(gtk4: bool) -> bool uses ffi {
     if gtk4 {
         let display = unsafe { gdk_display_get_default() }
         return unsafe { gdk_display_is_composited(display) != 0 && gdk_display_is_rgba(display) != 0 }
@@ -657,7 +657,7 @@ pub fn sees_through(gtk4: bool) -> bool uses ffi {
 }
 
 /// Takes the background of a window away, before it is shown.
-pub fn clear(gtk4: bool, window: u64) uses ffi {
+fn clear(gtk4: bool, window: u64) uses ffi {
     if !gtk4 {
         unsafe { gtk_widget_set_visual(window, gdk_screen_get_rgba_visual(gdk_screen_get_default())) }
         unsafe { gtk_widget_set_app_paintable(window, 1) }
@@ -678,13 +678,13 @@ export fn on_carry(window: u64, context: u64, data: u64, info: u32, time: u32, n
     if uris != 0 { let set = unsafe { gtk_selection_data_set_uris(data, uris) } }
 }
 
-pub fn can_carry(window: u64) uses ffi { clib.connect(window, "drag-data-get", "eider_gtk__on_carry", 0) }
+fn can_carry(window: u64) uses ffi { clib.connect(window, "drag-data-get", "eider_gtk__on_carry", 0) }
 
 /// GTK 4: the drag is over, and both signals may say so.
 export fn on_carried(drag: u64, none: u64) uses ffi { let_go(drag) }
 export fn on_cancelled(drag: u64, why: i32, none: u64) uses ffi { let_go(drag) }
 
-fn let_go(drag: u64) uses ffi {
+private fn let_go(drag: u64) uses ffi {
     let over = unsafe { g_object_get_data(drag, "alloy-over") }
     if over != 0 { return }
     unsafe { g_object_set_data(drag, "alloy-over", 1) }
@@ -692,7 +692,7 @@ fn let_go(drag: u64) uses ffi {
 }
 
 /// Starts a drag of files from the pointer, if its first button is held: without it the drag would never end.
-pub fn carry(gtk4: bool, window: u64, paths: List[String]) uses ffi {
+fn carry(gtk4: bool, window: u64, paths: List[String]) uses ffi {
     let surface = if gtk4 { unsafe { gtk_native_get_surface(window) } } else { unsafe { gtk_widget_get_window(window) } }
     let device = unsafe { gdk_seat_get_pointer(gdk_display_get_default_seat(gdk_display_get_default())) }
     if surface == 0 || device == 0 { return }

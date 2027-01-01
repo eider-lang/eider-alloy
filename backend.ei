@@ -38,53 +38,53 @@ import alloy.win32
 import alloy.winchild
 
 // Linux and macOS; Windows has alloy.winchild, and of these `send` and `shutdown`
-extern "c" fn socketpair(domain: i32, kind: i32, protocol: i32, out: u64) -> i32
-extern "c" fn send(to: i32, text: List[u8], flags: i32) -> i64
-extern "c" fn setsockopt(of: i32, level: i32, name: i32, value: u64, size: u32) -> i32 // macOS
-extern "c" fn shutdown(socket: i32, how: i32) -> i32
-extern "c" fn posix_spawn(pid: u64, path: u64, actions: u64, how: u64, argv: u64, env: u64) -> i32
-extern "c" fn posix_spawn_file_actions_init(actions: u64) -> i32
-extern "c" fn posix_spawn_file_actions_destroy(actions: u64) -> i32
-extern "c" fn posix_spawn_file_actions_adddup2(actions: u64, from: i32, to: i32) -> i32
-extern "c" fn posix_spawnattr_init(how: u64) -> i32
-extern "c" fn posix_spawnattr_destroy(how: u64) -> i32
-extern "c" fn posix_spawnattr_setflags(how: u64, flags: i16) -> i32
-extern "c" fn kill(pid: i32, number: i32) -> i32
-extern "c" fn waitpid(pid: i32, out: u64, how: i32) -> i32
-extern "c" fn _NSGetEnviron() -> u64 // macOS
+private extern "c" fn socketpair(domain: i32, kind: i32, protocol: i32, out: u64) -> i32
+private extern "c" fn send(to: i32, text: List[u8], flags: i32) -> i64
+private extern "c" fn setsockopt(of: i32, level: i32, name: i32, value: u64, size: u32) -> i32 // macOS
+private extern "c" fn shutdown(socket: i32, how: i32) -> i32
+private extern "c" fn posix_spawn(pid: u64, path: u64, actions: u64, how: u64, argv: u64, env: u64) -> i32
+private extern "c" fn posix_spawn_file_actions_init(actions: u64) -> i32
+private extern "c" fn posix_spawn_file_actions_destroy(actions: u64) -> i32
+private extern "c" fn posix_spawn_file_actions_adddup2(actions: u64, from: i32, to: i32) -> i32
+private extern "c" fn posix_spawnattr_init(how: u64) -> i32
+private extern "c" fn posix_spawnattr_destroy(how: u64) -> i32
+private extern "c" fn posix_spawnattr_setflags(how: u64, flags: i16) -> i32
+private extern "c" fn kill(pid: i32, number: i32) -> i32
+private extern "c" fn waitpid(pid: i32, out: u64, how: i32) -> i32
+private extern "c" fn _NSGetEnviron() -> u64 // macOS
 
 /// Starts within MINUTE after which it stays down.
-const STARTS: usize = 4
-const MINUTE: i64 = 60000000
+private const STARTS: usize = 4
+private const MINUTE: i64 = 60000000
 /// How long it has to end with the app, in steps of 10 ms.
-const PATIENCE: i32 = 50
+private const PATIENCE: i32 = 50
 
 @[derive(Serialize, Deserialize)]
-type Said = { kind: String, id: u64, text: String, stack: String }
+private type Said = { kind: String, id: u64, text: String, stack: String }
 
-type Answer = Result[List[u8], List[u8]]
+private type Answer = Result[List[u8], List[u8]]
 
 /// What a call gets: the values of a stream, and then the end of it.
-type Got = | Item(value: List[u8]) | Done(answer: Answer)
+private type Got = | Item(value: List[u8]) | Done(answer: Answer)
 
 /// So many values of a stream are taken before the backend hears of it. js/backend.ts sends at most four times as many ahead.
-const MORE: usize = 16
+private const MORE: usize = 16
 
 /// A call that waits for its answer from the process `number`. `held` is its line when it came before that one was ready.
-type Waits = { number: u64, name: String, to: Chan[Got], held: Option[List[u8]] }
+private type Waits = { number: u64, name: String, to: Chan[Got], held: Option[List[u8]] }
 
 /// The process that runs: `number` counts them. `socket` is -1 when there is none, and with `why` there will be none any more.
-type Now = { number: u64, socket: i32, ready: bool, why: String, calls: Map[u64, Waits] }
+private type Now = { number: u64, socket: i32, ready: bool, why: String, calls: Map[u64, Waits] }
 
 /// `report` takes what goes wrong (alloy.report): the kind, the place and the text. `ready` gets the names of all that it has at each start.
 /// `emit` tells the pages an event: the window or "", the name and the JSON. It may wait.
-pub type Backend = { bao: String, grants: List[String], system: system.System, report: fn(str, String, String), ready: fn(List[String]), emit: fn(String, String, List[u8]), desk: fn(String, List[u8]) -> Result[List[u8], String], now: Mutex[Now], events: Chan[(u64, u64, List[u8])], pen: Mutex[bool], next: atomic.Atomic, over: atomic.Atomic }
+type Backend = { bao: String, grants: List[String], system: system.System, report: fn(str, String, String), ready: fn(List[String]), emit: fn(String, String, List[u8]), desk: fn(String, List[u8]) -> Result[List[u8], String], now: Mutex[Now], events: Chan[(u64, u64, List[u8])], pen: Mutex[bool], next: atomic.Atomic, over: atomic.Atomic }
 
 /// Whether this app has one.
-pub fn there() -> bool uses ffi { clib.address("alloy_backend") != 0 }
+fn there() -> bool uses ffi { clib.address("alloy_backend") != 0 }
 
 /// What it is run from: the script of `alloy dev`, which changes while the app runs, or that in the program.
-fn current() -> List[u8] uses ffi {
+private fn current() -> List[u8] uses ffi {
     if host.marked("alloy_dev") {
         let at = utf8.lossy(host.variable("ALLOY_DEV_BACKEND"))
         if at.len() > 0 { return host.file(at) }
@@ -93,12 +93,12 @@ fn current() -> List[u8] uses ffi {
 }
 
 /// `bao` is its file, and `grants` are what alloy.toml allows it beside the app's own directories.
-pub fn new(bao: String, grants: List[String], system: system.System, report: fn(str, String, String), ready: fn(List[String]), emit: fn(String, String, List[u8]), desk: fn(String, List[u8]) -> Result[List[u8], String]) -> Backend {
+fn new(bao: String, grants: List[String], system: system.System, report: fn(str, String, String), ready: fn(List[String]), emit: fn(String, String, List[u8]), desk: fn(String, List[u8]) -> Result[List[u8], String]) -> Backend {
     Backend(bao, grants, system, report, ready, emit, desk, Mutex.new(Now(0, 0 - 1, false, String.from(""), Map.new())), Chan.new(), Mutex.new(false), atomic.new(1), atomic.new(0))
 }
 
 /// The options of bao for what the backend may reach. Pure.
-pub fn rights(grants: List[String], own: List[String], home: String) -> List[String] {
+fn rights(grants: List[String], own: List[String], home: String) -> List[String] {
     let mut out = List[String.from("--permission")]
     for d in own {
         out.push("--allow-fs-read={d}")
@@ -124,20 +124,20 @@ pub fn rights(grants: List[String], own: List[String], home: String) -> List[Str
     out
 }
 
-fn words(all: List[String]) -> u64 uses ffi {
+private fn words(all: List[String]) -> u64 uses ffi {
     let mut out: List[u64] = List.new()
     for w in all { out.push(unsafe { g_strndup(w.bytes()) }) }
     out.push(0)
     clib.numbers(out)
 }
 
-fn freed(all: u64, count: usize) uses ffi {
+private fn freed(all: u64, count: usize) uses ffi {
     for i in 0..count { unsafe { g_free(clib.pointer(all, i as u64)) } }
     unsafe { g_free(all) }
 }
 
 /// This program's environment, with `more` in place of what has the same names.
-fn surroundings(more: List[(str, String)]) -> List[String] uses ffi {
+private fn surroundings(more: List[(str, String)]) -> List[String] uses ffi {
     let mut out: List[String] = List.new()
     let mut lines: List[String] = List.new()
     comptime if sys.OS == "windows" { lines = winchild.surroundings() } else { lines = all_around() }
@@ -150,7 +150,7 @@ fn surroundings(more: List[(str, String)]) -> List[String] uses ffi {
     out
 }
 
-fn all_around() -> List[String] uses ffi {
+private fn all_around() -> List[String] uses ffi {
     let mut out: List[String] = List.new()
     let at = comptime if sys.OS == "macos" { unsafe { _NSGetEnviron() } } else { clib.address("environ") }
     let mut all: u64 = if at == 0 { 0 } else { clib.pointer(at, 0) }
@@ -163,7 +163,7 @@ fn all_around() -> List[String] uses ffi {
 }
 
 /// Two ends of a socket. No program that is started gets them, unless it is given one.
-fn pair() -> Option[(i32, i32)] uses ffi {
+private fn pair() -> Option[(i32, i32)] uses ffi {
     comptime if sys.OS == "windows" { return winchild.pair() }
     let out = unsafe { g_malloc0(8) }
     let failed = unsafe { socketpair(1, if sys.OS == "linux" { 524289 } else { 1 }, 0, out) } // SOCK_STREAM and SOCK_CLOEXEC; macOS: `start`
@@ -179,10 +179,10 @@ fn pair() -> Option[(i32, i32)] uses ffi {
 }
 
 /// Where the script goes, and where its program reads it. Windows gives standard input only what it can read as a file.
-fn script_pipe() -> Option[(i32, i32)] uses ffi { comptime if sys.OS == "windows" { winchild.pipe() } else { pair() } }
+private fn script_pipe() -> Option[(i32, i32)] uses ffi { comptime if sys.OS == "windows" { winchild.pipe() } else { pair() } }
 
 /// Writes all of it; false when nobody is at the other end.
-fn sent(to: i32, text: List[u8]) -> bool uses ffi {
+private fn sent(to: i32, text: List[u8]) -> bool uses ffi {
     let mut from: usize = 0
     while from < text.len() {
         let end = if text.len() - from > 65536 { from + 65536 } else { text.len() }
@@ -193,7 +193,7 @@ fn sent(to: i32, text: List[u8]) -> bool uses ffi {
     true
 }
 
-fn put(now: Mutex[Now], pen: Mutex[bool], number: u64, line: List[u8]) uses ffi {
+private fn put(now: Mutex[Now], pen: Mutex[bool], number: u64, line: List[u8]) uses ffi {
     pen.update(|b: bool| -> bool {
         let n = now.get()
         if n.number == number && n.socket >= 0 { let all = sent(n.socket, line) } // if not, it has ended, and `run` sees that too
@@ -201,7 +201,7 @@ fn put(now: Mutex[Now], pen: Mutex[bool], number: u64, line: List[u8]) uses ffi 
     })
 }
 
-fn answered(id: u64, answer: Result[List[u8], String]) -> List[u8] {
+private fn answered(id: u64, answer: Result[List[u8], String]) -> List[u8] {
     let mut line = "{{\"answer\":{id},".bytes()
     match answer {
         Ok(value) => {
@@ -218,7 +218,7 @@ fn answered(id: u64, answer: Result[List[u8], String]) -> List[u8] {
 }
 
 /// Starts a program with `input` and `channel` as its descriptors 0 and `number`. Its process, or 0.
-fn start(program: String, args: List[String], env: List[String], input: i32, channel: i32, number: i32) -> i32 uses ffi {
+private fn start(program: String, args: List[String], env: List[String], input: i32, channel: i32, number: i32) -> i32 uses ffi {
     comptime if sys.OS == "windows" { return winchild.start(program, args, env, input, channel) }
     let mut all = List[program]
     all.extend(args)
@@ -242,16 +242,16 @@ fn start(program: String, args: List[String], env: List[String], input: i32, cha
 }
 
 /// A socket of `pair`.
-fn closed(socket: i32) uses ffi { if socket >= 0 { comptime if sys.OS == "windows" { winchild.close(socket) } else { scope.close_it(socket) } } }
+private fn closed(socket: i32) uses ffi { if socket >= 0 { comptime if sys.OS == "windows" { winchild.close(socket) } else { scope.close_it(socket) } } }
 
 /// Ends the conversation: who waits for more of it gets the end.
-fn hung_up(socket: i32) uses ffi {
+private fn hung_up(socket: i32) uses ffi {
     let end = unsafe { shutdown(socket, 2) }
     comptime if sys.OS == "windows" { winchild.wake(socket) }
 }
 
 /// How a process has ended, in words; None while it runs.
-fn ended(pid: i32, wait: bool) -> Option[String] uses ffi {
+private fn ended(pid: i32, wait: bool) -> Option[String] uses ffi {
     comptime if sys.OS == "windows" { return winchild.ended(pid, wait) }
     let out = unsafe { g_malloc0(8) }
     let got = unsafe { waitpid(pid, out, if wait { 0 } else { 1 }) }
@@ -262,7 +262,7 @@ fn ended(pid: i32, wait: bool) -> Option[String] uses ffi {
 }
 
 /// The same, after its socket has closed: it has some time to end by itself.
-fn buried(pid: i32) -> String uses threads, ffi {
+private fn buried(pid: i32) -> String uses threads, ffi {
     let pause: Chan[bool] = Chan.new()
     for i in 0..PATIENCE {
         if let Some(how) = ended(pid, false) { return how }
@@ -273,7 +273,7 @@ fn buried(pid: i32) -> String uses threads, ffi {
 }
 
 /// All but the call `id`. No more than a few hundred wait at once (alloy.session, RUNNING).
-fn others(calls: Map[u64, Waits], id: u64) -> Map[u64, Waits] {
+private fn others(calls: Map[u64, Waits], id: u64) -> Map[u64, Waits] {
     let mut out: Map[u64, Waits] = Map.new()
     for (k, w) in calls { if k != id { out.insert(k, w) } }
     out

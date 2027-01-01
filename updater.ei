@@ -26,44 +26,44 @@ import alloy.winchild
 import alloy.winscope
 
 // libsoup comes with WebKitGTK.
-extern "c" fn soup_session_new() -> u64
-extern "c" fn soup_session_send(session: u64, message: u64, stop: u64, error: u64) -> u64
-extern "c" fn soup_message_new(method: str, address: u64) -> u64
-extern "c" fn soup_message_get_status(message: u64) -> i32
-extern "c" fn g_spawn_sync(dir: u64, argv: u64, env: u64, flags: i32, setup: u64, data: u64, out: u64, err: u64, code: u64, error: u64) -> i32
-extern "c" fn chmod(path: u64, mode: i32) -> i32
-extern "c" fn link(from: u64, to: u64) -> i32
-extern "c" fn rename(from: u64, to: u64) -> i32
-extern "c" fn access(path: u64, how: i32) -> i32
-extern "c" fn gethostuuid(out: u64, wait: u64) -> i32 // macOS
+private extern "c" fn soup_session_new() -> u64
+private extern "c" fn soup_session_send(session: u64, message: u64, stop: u64, error: u64) -> u64
+private extern "c" fn soup_message_new(method: str, address: u64) -> u64
+private extern "c" fn soup_message_get_status(message: u64) -> i32
+private extern "c" fn g_spawn_sync(dir: u64, argv: u64, env: u64, flags: i32, setup: u64, data: u64, out: u64, err: u64, code: u64, error: u64) -> i32
+private extern "c" fn chmod(path: u64, mode: i32) -> i32
+private extern "c" fn link(from: u64, to: u64) -> i32
+private extern "c" fn rename(from: u64, to: u64) -> i32
+private extern "c" fn access(path: u64, how: i32) -> i32
+private extern "c" fn gethostuuid(out: u64, wait: u64) -> i32 // macOS
 // Windows
-extern "c" fn SetErrorMode(mode: u32) -> u32
-extern "c" fn WinHttpCloseHandle(handle: u64) -> i32
-extern "c" fn WinHttpConnect(session: u64, host: u64, port: u32, none: u32) -> u64
-extern "c" fn WinHttpCrackUrl(url: u64, size: u32, how: u32, out: u64) -> i32
-extern "c" fn WinHttpOpen(agent: u64, how: u32, proxy: u64, without: u64, flags: u32) -> u64
-extern "c" fn WinHttpOpenRequest(connection: u64, method: u64, path: u64, version: u64, from: u64, kinds: u64, flags: u32) -> u64
-extern "c" fn WinHttpQueryHeaders(request: u64, what: u32, name: u64, out: u64, size: u64, index: u64) -> i32
-extern "c" fn WinHttpReadData(request: u64, into: u64, most: u32, count: u64) -> i32
-extern "c" fn WinHttpReceiveResponse(request: u64, none: u64) -> i32
-extern "c" fn WinHttpSendRequest(request: u64, headers: u64, size: u32, body: u64, length: u32, total: u32, mark: u64) -> i32
+private extern "c" fn SetErrorMode(mode: u32) -> u32
+private extern "c" fn WinHttpCloseHandle(handle: u64) -> i32
+private extern "c" fn WinHttpConnect(session: u64, host: u64, port: u32, none: u32) -> u64
+private extern "c" fn WinHttpCrackUrl(url: u64, size: u32, how: u32, out: u64) -> i32
+private extern "c" fn WinHttpOpen(agent: u64, how: u32, proxy: u64, without: u64, flags: u32) -> u64
+private extern "c" fn WinHttpOpenRequest(connection: u64, method: u64, path: u64, version: u64, from: u64, kinds: u64, flags: u32) -> u64
+private extern "c" fn WinHttpQueryHeaders(request: u64, what: u32, name: u64, out: u64, size: u64, index: u64) -> i32
+private extern "c" fn WinHttpReadData(request: u64, into: u64, most: u32, count: u64) -> i32
+private extern "c" fn WinHttpReceiveResponse(request: u64, none: u64) -> i32
+private extern "c" fn WinHttpSendRequest(request: u64, headers: u64, size: u32, body: u64, length: u32, total: u32, mark: u64) -> i32
 
-const STARTS: u64 = 3
+private const STARTS: u64 = 3
 /// A list of updates is small, whatever a server says.
-const LIST: u64 = 65536
+private const LIST: u64 = 65536
 
 /// `platform` is like "linux-x86_64". `channel` is what the app follows: "stable", unless it asks for another.
-pub type Updates = { url: String, keys: List[String], channel: String, id: String, version: String, program: String }
+type Updates = { url: String, keys: List[String], channel: String, id: String, version: String, program: String }
 
-pub type Update = { version: String, offer: update.Offer }
+type Update = { version: String, offer: update.Offer }
 
-fn with(path: String, end: str) -> String { "{path}{end}" }
+private fn with(path: String, end: str) -> String { "{path}{end}" }
 
-fn dir_of(path: String) -> String { utf8.lossy(bytes.slice(path.bytes(), 0, bytes.rfind_byte(path.bytes(), 47).unwrap_or(0))) }
+private fn dir_of(path: String) -> String { utf8.lossy(bytes.slice(path.bytes(), 0, bytes.rfind_byte(path.bytes(), 47).unwrap_or(0))) }
 
-fn name_of(path: String) -> String { utf8.lossy(bytes.slice(path.bytes(), bytes.rfind_byte(path.bytes(), 47).unwrap_or(0) + 1, path.len())) }
+private fn name_of(path: String) -> String { utf8.lossy(bytes.slice(path.bytes(), bytes.rfind_byte(path.bytes(), 47).unwrap_or(0) + 1, path.len())) }
 
-fn moved(from: String, to: String) -> bool uses ffi {
+private fn moved(from: String, to: String) -> bool uses ffi {
     comptime if sys.OS == "windows" { return host.moved(from, to) }
     let a = unsafe { g_strndup(from.bytes()) }
     let b = unsafe { g_strndup(to.bytes()) }
@@ -73,25 +73,25 @@ fn moved(from: String, to: String) -> bool uses ffi {
     ok
 }
 
-fn gone(path: String) uses ffi { host.remove(path) }
+private fn gone(path: String) uses ffi { host.remove(path) }
 
 /// Beside the program: `trying`, the starts and the version; or `bad` and the version.
-fn state(program: String) -> List[String] uses ffi { strings.fields(utf8.lossy(host.file(with(program, ".update")))) }
+private fn state(program: String) -> List[String] uses ffi { strings.fields(utf8.lossy(host.file(with(program, ".update")))) }
 
-fn note(program: String, line: String) -> Result[(), String] uses ffi { scope.dir(dir_of(program)).write("{name_of(program)}.update", line.bytes()) }
+private fn note(program: String, line: String) -> Result[(), String] uses ffi { scope.dir(dir_of(program)).write("{name_of(program)}.update", line.bytes()) }
 
 /// What is replaced: the program, or on macOS the app that it is in.
-fn unit(program: String) -> String { comptime if sys.OS == "macos" { macos.unit(program) } else { program } }
+private fn unit(program: String) -> String { comptime if sys.OS == "macos" { macos.unit(program) } else { program } }
 
 /// The names after the version in `.update`.
-fn others_of(s: List[String]) -> List[String] {
+private fn others_of(s: List[String]) -> List[String] {
     let mut out: List[String] = List.new()
     for i in 3..s.len() { out.push(s[i]) }
     out
 }
 
 /// Puts the programs beside the app back to what they were before an update. Also half of one, and again.
-fn put_back(program: String, names: List[String]) uses ffi {
+private fn put_back(program: String, names: List[String]) uses ffi {
     for name in names {
         let new = strings.starts_with(name, "+")
         let plain = strings.trim_prefix(name, "+")
@@ -106,7 +106,7 @@ fn put_back(program: String, names: List[String]) uses ffi {
 }
 
 /// At every start, before the app's own code. True: the version before is in place again, and has to be started.
-pub fn at_start(start: String) -> bool uses ffi {
+fn at_start(start: String) -> bool uses ffi {
     let program = unit(start)
     let s = state(program)
     comptime if sys.OS == "windows" || sys.OS == "macos" {
@@ -141,7 +141,7 @@ pub fn at_start(start: String) -> bool uses ffi {
 }
 
 /// Removes what was there before an update. On Windows a program beside the app may still run; then it is for the next start.
-fn finish(program: String, s: List[String]) uses ffi {
+private fn finish(program: String, s: List[String]) uses ffi {
     let mut left: List[String] = List.new()
     for i in 1..s.len() {
         let old = "{dir_of(program)}/{s[i]}.old"
@@ -155,7 +155,7 @@ fn finish(program: String, s: List[String]) uses ffi {
 }
 
 /// The app is up: a new version is accepted.
-pub fn up(start: String, id: String) uses ffi {
+fn up(start: String, id: String) uses ffi {
     comptime if sys.OS == "windows" { listed(start, id) }
     let program = unit(start)
     let s = state(program)
@@ -168,7 +168,7 @@ pub fn up(start: String, id: String) uses ffi {
 
 /// Among the installed apps in the settings of Windows, where the installer (tool/setup.ei) has put this program, is the version that runs: also
 /// after an update, and after one that was taken back.
-fn listed(program: String, id: String) uses ffi {
+private fn listed(program: String, id: String) uses ffi {
     let at = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{id}"
     let version = host.about()[1]
     if id.len() == 0 || strings.to_lower(win32.slashes(win32.registry(win32.USER, at, "InstallLocation"))) != strings.to_lower(dir_of(program)) { return }
@@ -176,7 +176,7 @@ fn listed(program: String, id: String) uses ffi {
 }
 
 /// What is at `url`, no more than `most` bytes.
-fn fetch(url: String, most: u64) -> Result[List[u8], String] uses ffi {
+private fn fetch(url: String, most: u64) -> Result[List[u8], String] uses ffi {
     comptime if sys.OS == "macos" {
         loaded(url, most)
     } else { comptime if sys.OS == "windows" { asked(url, most) } else {
@@ -210,7 +210,7 @@ fn fetch(url: String, most: u64) -> Result[List[u8], String] uses ffi {
 
 /// The same with macOS's own, which takes the system's proxy and certificates. It has all of the answer in memory before it can be too large.
 /// For an app macOS allows only https:, and http: on this machine (tool/bundle.ei).
-fn loaded(url: String, most: u64) -> Result[List[u8], String] uses ffi {
+private fn loaded(url: String, most: u64) -> Result[List[u8], String] uses ffi {
     let pool = objc.pool()
     let at = objc.send(objc.class("NSURL"), "URLWithString:", objc.string(url.bytes()), 0, 0, 0)
     let answers = clib.numbers(List[0, 0])
@@ -235,7 +235,7 @@ fn loaded(url: String, most: u64) -> Result[List[u8], String] uses ffi {
 }
 
 /// The same with WinHTTP, which takes the system's proxy and its certificates.
-fn asked(url: String, most: u64) -> Result[List[u8], String] uses ffi {
+private fn asked(url: String, most: u64) -> Result[List[u8], String] uses ffi {
     comptime if sys.OS == "windows" {
         let at = win32.wide(url.bytes())
         let parts = win32.room(104) // URL_COMPONENTS: its size, and -1 for each length that it is to find
@@ -282,16 +282,16 @@ fn asked(url: String, most: u64) -> Result[List[u8], String] uses ffi {
     } else { Err(String.from("")) }
 }
 
-fn unsafe_cracked(url: u64, parts: u64) -> bool uses ffi { unsafe { WinHttpCrackUrl(url, 0, 0, parts) != 0 } }
-fn unsafe_answered(request: u64) -> bool uses ffi {
+private fn unsafe_cracked(url: u64, parts: u64) -> bool uses ffi { unsafe { WinHttpCrackUrl(url, 0, 0, parts) != 0 } }
+private fn unsafe_answered(request: u64) -> bool uses ffi {
     let sent = unsafe { WinHttpSendRequest(request, 0, 0, 0, 0, 0, 0) }
     if sent == 0 { return false }
     unsafe { WinHttpReceiveResponse(request, 0) != 0 }
 }
-fn unsafe_more(request: u64, into: u64, count: u64) -> bool uses ffi { unsafe { WinHttpReadData(request, into, 65536, count) != 0 } }
+private fn unsafe_more(request: u64, into: u64, count: u64) -> bool uses ffi { unsafe { WinHttpReadData(request, into, 65536, count) != 0 } }
 
 /// What a program prints, when it has ended.
-fn printed(program: String, word: str) -> List[u8] uses ffi {
+private fn printed(program: String, word: str) -> List[u8] uses ffi {
     comptime if sys.OS == "windows" {
         let ends = win32.room(24)
         let made = unsafe { CreatePipe(ends, ends + 8, 0, 0) }
@@ -330,10 +330,10 @@ fn printed(program: String, word: str) -> List[u8] uses ffi {
 }
 
 /// The kind of system and machine that programs are for.
-fn kind() -> String uses ffi { comptime if sys.OS == "windows" { "windows-{sys.ARCH}" } else { comptime if sys.OS == "macos" { "macos-{sys.ARCH}" } else { "linux-{machine()}" } } }
+private fn kind() -> String uses ffi { comptime if sys.OS == "windows" { "windows-{sys.ARCH}" } else { comptime if sys.OS == "macos" { "macos-{sys.ARCH}" } else { "linux-{machine()}" } } }
 
 /// Whether the program loads on this system and is this version. It answers before any code of the app runs (alloy.start).
-fn answers(program: String, version: String) -> bool uses ffi {
+private fn answers(program: String, version: String) -> bool uses ffi {
     comptime if sys.OS == "windows" || sys.OS == "macos" { return strings.trim(utf8.lossy(printed(program, PROBE))) == "alloy-probe {version}" }
     let argv = unsafe { g_malloc0(24) }
     let first = unsafe { g_strndup(program.bytes()) }
@@ -354,7 +354,7 @@ fn answers(program: String, version: String) -> bool uses ffi {
     strings.trim(said) == "alloy-probe {version}"
 }
 
-pub const PROBE: str = "--alloy-probe"
+const PROBE: str = "--alloy-probe"
 
 impl Updates {
     /// Follows another channel: "beta".
@@ -517,7 +517,7 @@ impl Updates {
 }
 
 /// Gives the program that runs a second name. On Windows, where nothing can take its place while it runs, it has only that one then.
-fn kept(program: String, old: String) -> bool uses ffi {
+private fn kept(program: String, old: String) -> bool uses ffi {
     comptime if sys.OS == "windows" { return moved(program, old) }
     let now = unsafe { g_strndup(program.bytes()) }
     let to = unsafe { g_strndup(old.bytes()) }
@@ -528,7 +528,7 @@ fn kept(program: String, old: String) -> bool uses ffi {
 }
 
 /// This version, as `alloy release` had it.
-fn there(program: String) -> List[u8] uses ffi {
+private fn there(program: String) -> List[u8] uses ffi {
     comptime if sys.OS == "macos" {
         let app = macos.unit(program)
         let mut files: List[(List[u8], List[u8])] = List.new()
@@ -547,7 +547,7 @@ fn there(program: String) -> List[u8] uses ffi {
 }
 
 /// Writes a .app from its file.
-fn unpack(to: String, all: List[u8]) -> Result[(), String] uses ffi {
+private fn unpack(to: String, all: List[u8]) -> Result[(), String] uses ffi {
     match patch.unbundled(all) {
         Some(files) => {
             for (name, data) in files {
@@ -567,7 +567,7 @@ fn unpack(to: String, all: List[u8]) -> Result[(), String] uses ffi {
 }
 
 /// The number of this Mac.
-fn mac_id() -> List[u8] uses ffi {
+private fn mac_id() -> List[u8] uses ffi {
     comptime if sys.OS == "macos" {
         let (id, wait) = (clib.numbers(List[0, 0]), clib.numbers(List[5, 0])) // five seconds
         let failed = unsafe { gethostuuid(id, wait) }
@@ -578,11 +578,11 @@ fn mac_id() -> List[u8] uses ffi {
     } else { List.new() }
 }
 
-fn unsafe_chmod(path: u64) -> i32 uses ffi { unsafe { chmod(path, 493) } }
-fn unsafe_link(from: u64, to: u64) -> i32 uses ffi { unsafe { link(from, to) } }
+private fn unsafe_chmod(path: u64) -> i32 uses ffi { unsafe { chmod(path, 493) } }
+private fn unsafe_link(from: u64, to: u64) -> i32 uses ffi { unsafe { link(from, to) } }
 
 /// This program's kind of machine, by the byte of its ELF header that says it.
-fn machine() -> str uses ffi {
+private fn machine() -> str uses ffi {
     let head = host.file(String.from("/proc/self/exe"))
     if head.len() > 18 && head[18] == 183 { "aarch64" } else { "x86_64" }
 }

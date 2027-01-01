@@ -7,85 +7,85 @@ import std.math
 import std.utf8
 import alloy.clib
 
-extern "c" fn objc_getClass(name: str) -> u64
-extern "c" fn sel_registerName(name: str) -> u64
-extern "c" fn objc_allocateClassPair(parent: u64, name: str, extra: usize) -> u64
-extern "c" fn objc_registerClassPair(class: u64)
-extern "c" fn objc_msgSendSuper(object: u64, selector: u64, argument: u64) -> u64
-extern "c" fn class_addMethod(class: u64, selector: u64, call: u64, types: str) -> i32
-extern "c" fn objc_autoreleasePoolPush() -> u64
-extern "c" fn objc_autoreleasePoolPop(pool: u64)
-extern "c" fn objc_setAssociatedObject(object: u64, key: u64, value: u64, policy: usize)
-extern "c" fn objc_getAssociatedObject(object: u64, key: u64) -> u64
-extern "c" fn CFStringCreateWithBytes(allocator: u64, text: List[u8], encoding: u32, external: i32) -> u64
-extern "c" fn CFDataCreate(allocator: u64, data: List[u8]) -> u64
+private extern "c" fn objc_getClass(name: str) -> u64
+private extern "c" fn sel_registerName(name: str) -> u64
+private extern "c" fn objc_allocateClassPair(parent: u64, name: str, extra: usize) -> u64
+private extern "c" fn objc_registerClassPair(class: u64)
+private extern "c" fn objc_msgSendSuper(object: u64, selector: u64, argument: u64) -> u64
+private extern "c" fn class_addMethod(class: u64, selector: u64, call: u64, types: str) -> i32
+private extern "c" fn objc_autoreleasePoolPush() -> u64
+private extern "c" fn objc_autoreleasePoolPop(pool: u64)
+private extern "c" fn objc_setAssociatedObject(object: u64, key: u64, value: u64, policy: usize)
+private extern "c" fn objc_getAssociatedObject(object: u64, key: u64) -> u64
+private extern "c" fn CFStringCreateWithBytes(allocator: u64, text: List[u8], encoding: u32, external: i32) -> u64
+private extern "c" fn CFDataCreate(allocator: u64, data: List[u8]) -> u64
 
 // Every message. An extern has one signature, so this is the widest: arm64 passes whole numbers and doubles in registers of
 // their own, so a method finds its arguments whatever else is there. A CGRect is four doubles in d0 to d3. The last four are for x86-64,
 // where it is on the stack; Apple silicon takes no notice of them.
-extern "c" fn objc_msgSend(to: u64, selector: u64, a: u64, b: u64, c: u64, d: u64,
+private extern "c" fn objc_msgSend(to: u64, selector: u64, a: u64, b: u64, c: u64, d: u64,
     x: f64, y: f64, w: f64, h: f64, x4: f64, x5: f64, x6: f64, x7: f64, sx: f64, sy: f64, sw: f64, sh: f64) -> u64
 
-const UTF8: u32 = 134217984
+private const UTF8: u32 = 134217984
 
-pub fn class(name: str) -> u64 uses ffi { unsafe { objc_getClass(name) } }
+fn class(name: str) -> u64 uses ffi { unsafe { objc_getClass(name) } }
 
-pub fn selector(name: str) -> u64 uses ffi { unsafe { sel_registerName(name) } }
+fn selector(name: str) -> u64 uses ffi { unsafe { sel_registerName(name) } }
 
 /// A message with up to four arguments. What gives nothing gives a number without meaning.
-pub fn send(to: u64, name: str, a: u64, b: u64, c: u64, d: u64) -> u64 uses ffi {
+fn send(to: u64, name: str, a: u64, b: u64, c: u64, d: u64) -> u64 uses ffi {
     unsafe { objc_msgSend(to, sel_registerName(name), a, b, c, d, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0) }
 }
 
-pub fn get(to: u64, name: str) -> u64 uses ffi { send(to, name, 0, 0, 0, 0) }
-pub fn tell(to: u64, name: str, a: u64) uses ffi { let nothing = send(to, name, a, 0, 0, 0) }
+fn get(to: u64, name: str) -> u64 uses ffi { send(to, name, 0, 0, 0, 0) }
+fn tell(to: u64, name: str, a: u64) uses ffi { let nothing = send(to, name, a, 0, 0, 0) }
 
 /// What answers with a BOOL, of which only the lowest byte counts.
-pub fn is(to: u64, name: str, a: u64) -> bool uses ffi { send(to, name, a, 0, 0, 0) % 256 != 0 }
+fn is(to: u64, name: str, a: u64) -> bool uses ffi { send(to, name, a, 0, 0, 0) % 256 != 0 }
 
 /// A message whose first argument is a CGRect.
-pub fn send_rect(to: u64, name: str, x: f64, y: f64, w: f64, h: f64, a: u64, b: u64, c: u64) -> u64 uses ffi {
+fn send_rect(to: u64, name: str, x: f64, y: f64, w: f64, h: f64, a: u64, b: u64, c: u64) -> u64 uses ffi {
     unsafe { objc_msgSend(to, sel_registerName(name), a, b, c, 0, x, y, w, h, 0.0, 0.0, 0.0, 0.0, x, y, w, h) }
 }
 
 /// A message whose only argument is a CGSize or a CGPoint.
-pub fn send_pair(to: u64, name: str, x: f64, y: f64) uses ffi {
+fn send_pair(to: u64, name: str, x: f64, y: f64) uses ffi {
     let nothing = unsafe { objc_msgSend(to, sel_registerName(name), 0, 0, 0, 0, x, y, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0) }
 }
 
 /// A new object, ours to release.
-pub fn new(name: str) -> u64 uses ffi { get(get(class(name), "alloc"), "init") }
+fn new(name: str) -> u64 uses ffi { get(get(class(name), "alloc"), "init") }
 
 /// The same object, which goes with the pool.
-pub fn lent(object: u64) -> u64 uses ffi { get(object, "autorelease") }
+fn lent(object: u64) -> u64 uses ffi { get(object, "autorelease") }
 
-pub fn pool() -> u64 uses ffi { unsafe { objc_autoreleasePoolPush() } }
-pub fn drained(pool: u64) uses ffi { unsafe { objc_autoreleasePoolPop(pool) } }
+fn pool() -> u64 uses ffi { unsafe { objc_autoreleasePoolPush() } }
+fn drained(pool: u64) uses ffi { unsafe { objc_autoreleasePoolPop(pool) } }
 
 /// An NSString, for as long as the pool.
-pub fn string(text: List[u8]) -> u64 uses ffi {
+fn string(text: List[u8]) -> u64 uses ffi {
     let mut made = unsafe { CFStringCreateWithBytes(0, text, UTF8, 0) }
     if made == 0 { made = unsafe { CFStringCreateWithBytes(0, utf8.lossy(text).bytes(), UTF8, 0) } } // it was not UTF-8
     lent(made)
 }
 
-pub fn text(string: u64) -> List[u8] uses ffi { if string == 0 { List.new() } else { clib.text(get(string, "UTF8String")) } }
+fn text(string: u64) -> List[u8] uses ffi { if string == 0 { List.new() } else { clib.text(get(string, "UTF8String")) } }
 
 /// An NSData, for as long as the pool.
-pub fn data(b: List[u8]) -> u64 uses ffi { lent(unsafe { CFDataCreate(0, b) }) }
+fn data(b: List[u8]) -> u64 uses ffi { lent(unsafe { CFDataCreate(0, b) }) }
 
-pub fn contents(data: u64) -> List[u8] uses ffi {
+fn contents(data: u64) -> List[u8] uses ffi {
     if data == 0 { return List.new() }
     let size = get(data, "length") as usize
     if size == 0 { List.new() } else { clib.copied(get(data, "bytes"), size) }
 }
 
 /// Keeps a number beside an object, for as long as the object is there.
-pub fn note(object: u64, name: str, value: u64) uses ffi { unsafe { objc_setAssociatedObject(object, sel_registerName(name), value, 0) } }
-pub fn noted(object: u64, name: str) -> u64 uses ffi { if object == 0 { 0 } else { unsafe { objc_getAssociatedObject(object, sel_registerName(name)) } } }
+fn note(object: u64, name: str, value: u64) uses ffi { unsafe { objc_setAssociatedObject(object, sel_registerName(name), value, 0) } }
+fn noted(object: u64, name: str) -> u64 uses ffi { if object == 0 { 0 } else { unsafe { objc_getAssociatedObject(object, sel_registerName(name)) } } }
 
 /// The numbers of an NSValue of a CGRect, a CGSize or a CGPoint, as whole ones. `count` of them.
-pub fn numbers(value: u64, count: usize) -> List[i32] uses ffi {
+fn numbers(value: u64, count: usize) -> List[i32] uses ffi {
     let at = unsafe { g_malloc0(32) }
     if value != 0 { let nothing = send(value, "getValue:size:", at, count as u64 * 8, 0, 0) }
     let mut out: List[i32] = List.new()
@@ -95,7 +95,7 @@ pub fn numbers(value: u64, count: usize) -> List[i32] uses ffi {
 }
 
 /// A class of our own: for each method its name, the `export fn` that is its body, and its types as Objective-C writes them.
-pub fn define(name: str, parent: str, methods: List[(str, str, str)]) -> u64 uses ffi {
+fn define(name: str, parent: str, methods: List[(str, str, str)]) -> u64 uses ffi {
     let made = unsafe { objc_allocateClassPair(class(parent), name, 0) }
     for (method, body, types) in methods { let added = unsafe { class_addMethod(made, sel_registerName(method), clib.callback(body), types) } }
     unsafe { objc_registerClassPair(made) }
@@ -103,7 +103,7 @@ pub fn define(name: str, parent: str, methods: List[(str, str, str)]) -> u64 use
 }
 
 /// What the class above ours does for a method that ours has too.
-pub fn above(object: u64, name: str, a: u64) -> u64 uses ffi {
+fn above(object: u64, name: str, a: u64) -> u64 uses ffi {
     let pair = clib.numbers(List[object, get(get(object, "class"), "superclass")])
     let out = unsafe { objc_msgSendSuper(pair, sel_registerName(name), a) }
     unsafe { g_free(pair) }
@@ -113,17 +113,17 @@ pub fn above(object: u64, name: str, a: u64) -> u64 uses ffi {
 /// A block for a method that calls it when it has finished: `body` is an `export fn` that gets the block first, in which `carries` finds `value`. It is
 /// a struct: a class, flags (1 << 28: it is never copied), the function, and a description, which is only a size here. Whoever has
 /// got it may look at it later, so it stays until the program ends.
-pub fn block(body: str, value: u64) -> u64 uses ffi { clib.numbers(List[clib.address("_NSConcreteGlobalBlock"), 268435456, clib.callback(body), clib.numbers(List[0, 40]), value]) }
-pub fn carries(block: u64) -> u64 uses ffi { clib.pointer(block, 4) }
+fn block(body: str, value: u64) -> u64 uses ffi { clib.numbers(List[clib.address("_NSConcreteGlobalBlock"), 268435456, clib.callback(body), clib.numbers(List[0, 40]), value]) }
+fn carries(block: u64) -> u64 uses ffi { clib.pointer(block, 4) }
 
 // A block that WebKit gives, to be called once, is C's struct with a function in it, which Eider cannot call. Foundation can: its
 // `enumerate` methods call a block with an element first.
 
 /// Calls a `void (^)(id, NSString *)` with (value, nil).
-pub fn call_with(block: u64, value: u64) uses ffi { tell(send(class("NSArray"), "arrayWithObject:", value, 0, 0, 0), "enumerateObjectsUsingBlock:", block) } // the element, and its index: 0
+fn call_with(block: u64, value: u64) uses ffi { tell(send(class("NSArray"), "arrayWithObject:", value, 0, 0, 0), "enumerateObjectsUsingBlock:", block) } // the element, and its index: 0
 
 /// Calls a `void (^)(id, NSString *)` with (why, why).
-pub fn call_failed(block: u64, why: u64) uses ffi { tell(send(class("NSDictionary"), "dictionaryWithObject:forKey:", why, why, 0, 0), "enumerateKeysAndObjectsUsingBlock:", block) }
+fn call_failed(block: u64, why: u64) uses ffi { tell(send(class("NSDictionary"), "dictionaryWithObject:forKey:", why, why, 0, 0), "enumerateKeysAndObjectsUsingBlock:", block) }
 
 /// Calls a `void (^)(NSInteger)`.
-pub fn call_number(block: u64, n: u64) uses ffi { tell(send(class("NSIndexSet"), "indexSetWithIndex:", n, 0, 0, 0), "enumerateIndexesUsingBlock:", block) }
+fn call_number(block: u64, n: u64) uses ffi { tell(send(class("NSIndexSet"), "indexSetWithIndex:", n, 0, 0, 0), "enumerateIndexesUsingBlock:", block) }

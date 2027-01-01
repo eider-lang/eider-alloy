@@ -20,9 +20,9 @@ import std.task
 import alloy.types
 
 /// One call from the page.
-pub type Call = { gone: atomic.Atomic, window: String }
+type Call = { gone: atomic.Atomic, window: String }
 
-pub fn call(window: String) -> Call { Call(atomic.new(0), window) }
+fn call(window: String) -> Call { Call(atomic.new(0), window) }
 
 impl Call {
     /// Whether nobody waits for the answer any more: the page cancelled the call, was left, or the app is ending.
@@ -32,7 +32,7 @@ impl Call {
 }
 
 /// Where a stream's handler sends its values.
-pub type Sink[T] = { push: fn(List[u8]) -> bool, of: Call }
+type Sink[T] = { push: fn(List[u8]) -> bool, of: Call }
 
 impl[T: serialization.Serialize + types.Typed] Sink[T] {
     /// Sends one value. Waits when the page reads slowly. False when nobody reads any more: then return.
@@ -49,20 +49,20 @@ impl[T: serialization.Serialize + types.Typed] Sink[T] {
 }
 
 /// A handler without its types: JSON in, JSON or a failure out. `push` takes the values of a stream.
-pub type Run = fn(List[u8], Call, fn(List[u8]) -> bool) -> Result[List[u8], List[u8]]
+type Run = fn(List[u8], Call, fn(List[u8]) -> bool) -> Result[List[u8], List[u8]]
 
-pub type Kind = | Once | Many | Raw
+type Kind = | Once | Many | Raw
 
-type Command = { name: List[u8], kind: Kind, run: Run }
+private type Command = { name: List[u8], kind: Kind, run: Run }
 
-pub type Api = { commands: List[Command], defs: types.Defs, once: List[String], many: List[String], raw: List[String], events: List[String], told: List[List[u8]], only: Option[List[List[u8]]], crashed: Option[fn(List[u8], String)], rest: Option[fn(List[u8], Kind, List[u8], Call, fn(List[u8]) -> bool) -> Result[List[u8], List[u8]]] }
+type Api = { commands: List[Command], defs: types.Defs, once: List[String], many: List[String], raw: List[String], events: List[String], told: List[List[u8]], only: Option[List[List[u8]]], crashed: Option[fn(List[u8], String)], rest: Option[fn(List[u8], Kind, List[u8], Call, fn(List[u8]) -> bool) -> Result[List[u8], List[u8]]] }
 
-pub fn new() -> Api { Api(List.new(), types.defs(), List.new(), List.new(), List.new(), List.new(), List.new(), None, None, None) }
+fn new() -> Api { Api(List.new(), types.defs(), List.new(), List.new(), List.new(), List.new(), List.new(), None, None, None) }
 
 /// What a page may send at once. Larger data goes through `binary`.
-pub const LIMIT: u64 = 67108864
+const LIMIT: u64 = 67108864
 
-pub fn failure(kind: str, message: List[u8]) -> List[u8] {
+fn failure(kind: str, message: List[u8]) -> List[u8] {
     let mut out = "{{\"kind\":\"".bytes()
     out.extend(kind.bytes())
     out.extend("\",\"message\":".bytes())
@@ -72,7 +72,7 @@ pub fn failure(kind: str, message: List[u8]) -> List[u8] {
 }
 
 /// `value` as JSON, or the failure when JavaScript could not hold it.
-pub fn encode[T: serialization.Serialize + types.Typed](value: T) -> Result[List[u8], List[u8]] {
+fn encode[T: serialization.Serialize + types.Typed](value: T) -> Result[List[u8], List[u8]] {
     if !value.fits() { return Err(failure("crash", "an integer is beyond 2^53, which JavaScript cannot hold: send it as a String".bytes())) }
     match json.to_bytes(value) {
         Ok(b) => Ok(b)
@@ -80,7 +80,7 @@ pub fn encode[T: serialization.Serialize + types.Typed](value: T) -> Result[List
     }
 }
 
-fn decode[A: serialization.Deserialize](input: List[u8]) -> Result[A, List[u8]] {
+private fn decode[A: serialization.Deserialize](input: List[u8]) -> Result[A, List[u8]] {
     let r: Result[A, serialization.Error] = json.from_bytes_with(input, json.Limits(LIMIT, 64, LIMIT, 10000000, false))
     match r {
         Ok(a) => Ok(a)
@@ -88,7 +88,7 @@ fn decode[A: serialization.Deserialize](input: List[u8]) -> Result[A, List[u8]] 
     }
 }
 
-fn refused[E: serialization.Serialize + types.Typed](e: E) -> List[u8] {
+private fn refused[E: serialization.Serialize + types.Typed](e: E) -> List[u8] {
     match encode(e) {
         Ok(b) => refusal(b)
         Err(why) => why
@@ -96,7 +96,7 @@ fn refused[E: serialization.Serialize + types.Typed](e: E) -> List[u8] {
 }
 
 /// What a handler has returned as its error, as JSON.
-pub fn refusal(data: List[u8]) -> List[u8] {
+fn refusal(data: List[u8]) -> List[u8] {
     let mut out = "{{\"kind\":\"error\",\"data\":".bytes()
     out.extend(data)
     out.push(125)
@@ -230,4 +230,4 @@ impl Api {
     }
 }
 
-pub fn busy() -> List[u8] { failure("busy", "alloy: too many calls at once".bytes()) }
+fn busy() -> List[u8] { failure("busy", "alloy: too many calls at once".bytes()) }

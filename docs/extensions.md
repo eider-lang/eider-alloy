@@ -6,7 +6,7 @@ An extension is an ordinary Eider package with a function that takes the app. Th
 ```eider
 import alloy
 
-pub fn add(inout app: alloy.App) {
+fn add(inout app: alloy.App) {
     let system = app.system()
     let changed: alloy.Event[Entry] = app.event("store.changed")
     app.command("store.get", |key: String| -> Result[Option[String], String] { .. })

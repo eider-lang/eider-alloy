@@ -12,10 +12,10 @@ import alloy_tool.build
 import alloy_tool.run
 import alloy_tool.win
 
-const VERSION: str = "0.0.18"
+private const VERSION: str = "0.0.18"
 
 /// The release for this machine, and its SHA-256.
-fn release() -> Option[(str, str)] {
+private fn release() -> Option[(str, str)] {
     let arm = sys.ARCH == "aarch64"
     if sys.OS == "linux" { return Some(if arm { ("bao-linux-aarch64", "b3d0a2f99999374997f3f2aec08c0d22304447a7c7a85488a27c31480baf006b") } else { ("bao-linux-x86_64", "a2bffb81ef2329b37e607e0901043add6531bb2ce62658ac0130d03fe581d1d9") }) }
     if sys.OS == "macos" && arm { return Some(("bao-macos-aarch64", "4169ce24b40fa85dfb7e968345e2441e0c205fba8644e8a272ee8f4480b199e8")) }
@@ -24,7 +24,7 @@ fn release() -> Option[(str, str)] {
 }
 
 /// Where bao is, with its licences beside it. The first time it is downloaded; ALLOY_BAO names another one.
-pub fn file() -> Result[String, error.Failure] uses io, fs, net {
+fn file() -> Result[String, error.Failure] uses io, fs, net {
     let own = build.variable("ALLOY_BAO")
     if own.len() > 0 { return if fs.exists(own.bytes()) { Ok(own) } else { error.fail("ALLOY_BAO: there is no {own}") } }
     let (name, hash) = match release() {
@@ -49,7 +49,7 @@ pub fn file() -> Result[String, error.Failure] uses io, fs, net {
     if fs.exists(bao.bytes()) { Ok(bao) } else { error.fail("bao {VERSION} could not be put into {dir}") }
 }
 
-fn fetched(name: str, hash: str, dir: String) -> Result[bool, error.Failure] uses io, fs, net {
+private fn fetched(name: str, hash: str, dir: String) -> Result[bool, error.Failure] uses io, fs, net {
     let url = "https://github.com/eider-lang/eider-bao/releases/download/v{VERSION}/{name}.tar.gz"
     let (to, log) = ("{dir}/bao.tar.gz", "{dir}/log")
     // Named from within: one of the two programs called tar that Windows may have takes C: for another computer.
@@ -64,7 +64,7 @@ fn fetched(name: str, hash: str, dir: String) -> Result[bool, error.Failure] use
 }
 
 /// The texts that go with a copy of bao: their names below its directory.
-pub fn licences(bao: String) -> List[String] uses fs {
+fn licences(bao: String) -> List[String] uses fs {
     let dir = utf8.lossy(fs.dirname(bao.bytes()))
     let mut out: List[String] = List.new()
     for f in List["LICENSE", "NOTICE.md"] { if fs.exists("{dir}/{f}".bytes()) { out.push(String.from(f)) } }
@@ -76,7 +76,7 @@ pub fn licences(bao: String) -> List[String] uses fs {
 }
 
 /// Copies them below `to`.
-pub fn put_licences(bao: String, to: String) -> Result[bool, error.Failure] uses fs {
+fn put_licences(bao: String, to: String) -> Result[bool, error.Failure] uses fs {
     let dir = utf8.lossy(fs.dirname(bao.bytes()))
     for f in licences(bao) {
         let at = "{to}/{f}"
@@ -87,11 +87,11 @@ pub fn put_licences(bao: String, to: String) -> Result[bool, error.Failure] uses
 }
 
 /// The script that the app runs, in its development build and its release.
-pub fn script(a: build.App) -> String { "{a.out}/backend.js" }
+fn script(a: build.App) -> String { "{a.out}/backend.js" }
 
 /// Makes it: the backend with all that it imports, and the end of Alloy's conversation with it (js/backend.ts). That one is also written
 /// beside the backend, as `alloy.ts`, for it to import.
-pub fn bundle(a: build.App) -> Result[bool, error.Failure] uses io, fs, net {
+fn bundle(a: build.App) -> Result[bool, error.Failure] uses io, fs, net {
     if a.about.backend.len() == 0 { return Ok(false) }
     let main = "{a.dir}/{a.about.backend}"
     if !fs.exists(main.bytes()) { return error.fail("alloy.toml: `backend`: there is no {main}") }
@@ -110,13 +110,13 @@ pub fn bundle(a: build.App) -> Result[bool, error.Failure] uses io, fs, net {
 }
 
 /// The path of a module, for JavaScript.
-fn spelled(path: String) -> String {
+private fn spelled(path: String) -> String {
     let p = strings.replace(strings.replace(path, "\\", "\\\\"), "'", "\\'")
     "'{p}'"
 }
 
 /// What the page knows of the backend's commands, streams and events: what TypeScript finds in its source.
-pub fn types(a: build.App) -> String {
+fn types(a: build.App) -> String {
     if a.about.backend.len() == 0 { return String.from("") }
     let mut from = a.about.backend.copy()
     for end in List[".tsx", ".ts", ".mts", ".mjs", ".js"] {
