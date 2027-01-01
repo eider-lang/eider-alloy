@@ -1,0 +1,8 @@
+[package]
+name = "encrypt0r"
+version = "0.1.0"
+eider = "0.13"
+
+[deps.alloy]
+path = "../.."
+uses = ["ffi", "threads"]

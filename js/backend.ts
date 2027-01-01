@@ -2,6 +2,8 @@
 //
 // What the app's backend is made of: `export default backend({ commands: { .. } })` in the file that alloy.toml names as `backend`.
 
+import { Readable, Writable } from 'node:stream'
+
 export interface Context {
   /** Aborted when the page has cancelled the call, was left, or the app ends. */
   signal: AbortSignal
@@ -314,6 +316,24 @@ type Found = { id: string; name: string; path: string }
 const plain = (data: string | Data) => (typeof data === 'string' ? Buffer.from(data) : data instanceof Uint8Array ? Buffer.from(data.buffer, data.byteOffset, data.byteLength) : Buffer.from(data)).toString('base64')
 const bytes = async (text: Promise<string>) => new Uint8Array(Buffer.from(await text, 'base64'))
 
+/** A file that the app has open, to be read or written in parts. */
+class Flow {
+  readonly id: Promise<string>
+  #last: Promise<unknown>
+  constructor(file: string, what: 'read' | 'write', at: number) {
+    this.#last = this.id = ask<string>('ask', 'part', { id: file, what, at, data: '' })
+    this.id.catch(() => {}) // the first who asks for more hears of it
+  }
+  async ask(what: string, data?: Data): Promise<string> {
+    const answer = this.id.then((id) => ask<string>('ask', 'part', { id, what, at: 0, data: data ? plain(data) : '' }))
+    this.#last = answer.catch(() => {})
+    return answer
+  }
+  end(error: Error | null, done: (error: Error | null) => void) {
+    this.#last.catch(() => {}).then(() => this.ask('drop')).then(() => done(error), () => done(error))
+  }
+}
+
 /**
  * A file that the user has chosen. The app reads and writes it: the backend needs no grant for it, and `node:fs` cannot open it without one.
  */
@@ -328,6 +348,37 @@ export class PickedFile {
   async text(): Promise<string> { return new TextDecoder().decode(await this.bytes()) }
   /** The file then has all of this, or what it had. */
   write(data: string | Data) { return this.#touch<void>('write', plain(data)) }
+  /** How many bytes it has. */
+  size(): Promise<number> { return ask('ask', 'part', { id: this.#id, what: 'size', at: 0, data: '' }) }
+  /** In the place of `createReadStream(path, ..)`, for files of any size. `end` is the last byte, as there. */
+  reader({ start = 0, end = Infinity }: { start?: number; end?: number } = {}): Readable {
+    const flow = new Flow(this.#id, 'read', start)
+    let left = end - start + 1
+    return new Readable({
+      read() {
+        if (left <= 0) return void this.push(null)
+        flow.ask('next').then((text) => {
+          const part = Buffer.from(text, 'base64').subarray(0, left)
+          left -= part.length
+          this.push(part.length ? part : null)
+        }, (error) => this.destroy(error))
+      },
+      destroy: (error, done) => flow.end(error, done),
+    })
+  }
+  /** In the place of `createWriteStream(path)`. Once it has finished, the file has all that was written. Until then, and if it is destroyed, it has what it had. */
+  writer(): Writable {
+    const flow = new Flow(this.#id, 'write', 0)
+    return new Writable({
+      decodeStrings: true,
+      highWaterMark: 1 << 20,
+      construct: (done) => void flow.id.then(() => done(), done),
+      write: (part, _, done) => void flow.ask('add', part).then(() => done(), done),
+      writev: (parts, done) => void flow.ask('add', Buffer.concat(parts.map((p) => p.chunk as Buffer))).then(() => done(), done),
+      final: (done) => void flow.ask('keep').then(() => done(), done),
+      destroy: (error, done) => flow.end(error, done),
+    })
+  }
   /** From here on the app may not use it either. */
   forget() { return this.#touch<void>('forget') }
 }

@@ -38,6 +38,8 @@ The sources for what is said about the others are in [research.md](research.md);
 
 ## Moving an app
 
+**From Electron, with the code for Node in TypeScript: [from-electron.md](from-electron.md).** With a core in Eider, or from Tauri:
+
 1. Take the page as it is. `alloy new` with its framework shows where the files go; a page that needs a server has to be exported first: [web.md](web.md).
 2. Replace `ipcRenderer.invoke('x', a, b)` by `alloy.invoke('x', { a, b })`: a command takes one value.
 3. Write each handler again in Eider. This is the work, and nothing does it for you.

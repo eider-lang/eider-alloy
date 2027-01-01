@@ -458,6 +458,7 @@ impl App {
 
 /// Says when the backend in TypeScript does not fit the rest of the app; the build cannot know its commands.
 fn compare(app: App, names: List[String]) uses ffi {
+    app.far.drop_flows() // it has started, perhaps again
     for n in names { if app.api.has(n.bytes()) { host.complain("alloy: {n} is in main.ei and in the backend: the one in main.ei is used") } }
     for (window, granted) in app.grants { app.complain(window, granted, names) }
     app.far.names.set(names)
@@ -569,6 +570,35 @@ fn desk(link: Link, far: remote.Far, own: system.System, what: String, input: Li
         f.write(data(t.data)?)?
         return Ok(none)
     }
+    if is("part") {
+        let p: remote.Part = asked_for(input)?
+        let to = |name: str| -> bool { p.what == String.from(name) }
+        if to("size") { return written(far.files.get(p.id)?.size()?) }
+        if to("read") || to("write") {
+            let f = far.files.get(p.id)?
+            let flow = if to("read") { f.reader(p.at)? } else { f.writer()? }
+            let id = utf8.lossy(bytes.hex(clib.random(16)))
+            far.flows.modify(|inout all: Map[String, scope.Flow]| -> () { all.insert(id, flow) })
+            return written(id)
+        }
+        let more = data(p.data)?
+        let end = to("keep") || to("drop")
+        // Within the lock, so that nobody closes the file in between.
+        let got = far.flows.modify(|inout all: Map[String, scope.Flow]| -> Result[List[u8], String] {
+            match all.get(p.id) {
+                Some(f) => {
+                    if end {
+                        all.remove(p.id)
+                        let done = f.keep(p.what == String.from("keep"))
+                        return if done || p.what == String.from("drop") { Ok(List.new()) } else { Err(String.from("cannot write the file")) }
+                    }
+                    if p.what == String.from("next") { f.next() } else if f.add(more) { Ok(List.new()) } else { Err(String.from("cannot write on: is the disk full?")) }
+                }
+                None => if p.what == String.from("drop") { Ok(List.new()) } else { Err(String.from("this file is closed")) }
+            }
+        })?
+        return written(encoding.base64(got))
+    }
     if is("folder") {
         let t: remote.Touch = asked_for(input)?
         let to = |name: str| -> bool { t.what == String.from(name) }
@@ -617,7 +647,7 @@ fn desk(link: Link, far: remote.Far, own: system.System, what: String, input: Li
         }
     }
     if is("copy") {
-        let all: List[remote.Part] = asked_for(input)?
+        let all: List[remote.Clip] = asked_for(input)?
         let mut parts: List[(String, List[u8])] = List.new()
         for p in all { parts.push((p.kind, data(p.data)?)) }
         link.tell(session.WriteClip(parts))
@@ -789,6 +819,7 @@ fn drive[E: engine.Engine](app: App, ui: E) uses threads, ffi {
     over.store(1, atomic.SeqCst)
     pause.close()
     report.end(state)
+    app.far.drop_flows()
     for i in 0..run.pages.len() { if run.pages[i].open { run.remember(ui, i) } }
     for (token, to) in run.asked { to.close() }
     for (token, to) in run.clips { to.close() }

@@ -76,6 +76,7 @@ await alloy.invoke('greet', 42)    // does not compile: the types come from the 
 | [compare.md](docs/compare.md) | coming from Tauri or Electron, and when to choose something else |
 | [commands.md](docs/commands.md) | commands, streams, events, cancelling, binary data |
 | [typescript.md](docs/typescript.md) | commands in TypeScript: what they may reach, and what they cost |
+| [from-electron.md](docs/from-electron.md) | moving an Electron app, with a real one as an example |
 | [web.md](docs/web.md) | web frameworks, hot reload, static exports of Next, Nuxt, SvelteKit, SolidStart and Astro |
 | [windows.md](docs/windows.md), [desktop.md](docs/desktop.md), [system.md](docs/system.md) | windows; menus, dialogs, the clipboard and files; notices, the tray, settings and secrets |
 | [security.md](docs/security.md) | what Alloy protects from what, and what it does not stop |

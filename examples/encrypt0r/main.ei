@@ -1,0 +1,10 @@
+import alloy
+
+const WEB: List[u8] = comptime embed_dir("dist")
+
+// The app's commands, menus and other windows are in backend/main.ts. Here is its first window, and there may be commands too.
+export fn app_main() uses threads {
+    let mut app = alloy.app("encrypt0r", WEB)
+    app.window.width = 600
+    app.run()
+}

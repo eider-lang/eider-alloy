@@ -9,12 +9,23 @@ import alloy.scope
 import alloy.types
 
 /// What the app remembers for its backend: the grants of the windows that it has opened, whether it is asked before one closes, all its names,
-/// and the files and folders that the user has chosen for it.
-pub type Far = { grants: Mutex[List[(String, List[List[u8]])]], closing: atomic.Atomic, names: Mutex[List[String]], files: scope.Choices, folders: sync.Lock[Map[String, scope.Scope]] }
+/// the files and folders that the user has chosen for it, and those of them that it reads or writes in parts.
+pub type Far = { grants: Mutex[List[(String, List[List[u8]])]], closing: atomic.Atomic, names: Mutex[List[String]], files: scope.Choices, folders: sync.Lock[Map[String, scope.Scope]], flows: sync.Lock[Map[String, scope.Flow]] }
 
 pub fn far() -> Far {
     let none: Map[String, scope.Scope] = Map.new()
-    Far(Mutex.new(List.new()), atomic.new(0), Mutex.new(List.new()), scope.choices(), sync.lock(none))
+    let still: Map[String, scope.Flow] = Map.new()
+    Far(Mutex.new(List.new()), atomic.new(0), Mutex.new(List.new()), scope.choices(), sync.lock(none), sync.lock(still))
+}
+
+impl Far {
+    /// Ends what the backend has read or written and not finished: it has ended itself.
+    fn drop_flows(self) uses ffi {
+        self.flows.modify(|inout all: Map[String, scope.Flow]| -> () {
+            for (id, f) in all { let done = f.keep(false) }
+            all = Map.new()
+        })
+    }
 }
 
 /// An entry of a menu. Those of a menu in it follow it, and are one deeper.
@@ -46,6 +57,10 @@ pub type Show = { window: String, text: String, detail: String, buttons: List[St
 @[derive(Serialize, Deserialize, Typed)]
 pub type Touch = { id: String, what: String, name: String, data: String }
 
+/// A file in parts: `id` is the file for `read`, `write` and `size`, and otherwise what those gave. `at` is where to begin.
+@[derive(Serialize, Deserialize, Typed)]
+pub type Part = { id: String, what: String, at: i64, data: String }
+
 @[derive(Serialize, Deserialize, Typed)]
 pub type Picked = { id: String, name: String, path: String }
 
@@ -67,7 +82,7 @@ pub type Clicked = { number: i64, action: String }
 
 /// What is on the clipboard as one kind, in base64.
 @[derive(Serialize, Deserialize, Typed)]
-pub type Part = { kind: String, data: String }
+pub type Clip = { kind: String, data: String }
 
 @[derive(Serialize, Deserialize, Typed)]
 pub type Icon = { icon: String, items: List[Row] }

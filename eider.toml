@@ -1,6 +1,6 @@
 [package]
 name = "alloy"
-version = "0.13.1"
+version = "0.13.2"
 eider = "0.13"
 description = "Desktop apps for Linux, macOS and Windows with a web UI in the system's webview and a native Eider core"
 
@@ -516,6 +516,7 @@ symbols = [
     "jsc_value_to_string",
     "kill",
     "link",
+    "lseek",
     "lstrlenW",
     "memcpy",
     "memcpy_s",

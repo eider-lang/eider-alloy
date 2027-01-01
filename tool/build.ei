@@ -333,6 +333,11 @@ pub fn build(a: App, what: What) -> Result[String, error.Failure] uses io, fs, n
     let compiled = compile(a, what)?
     let ready = prepare(a)?
     let to = "{a.dir}/src/alloy"
+    // An app with a backend in TypeScript wants the types in its page too, also one that came from elsewhere.
+    if what != Types && a.about.backend.len() > 0 && fs.exists("{a.dir}/tsconfig.json".bytes()) && fs.is_dir("{a.dir}/src".bytes()) && !fs.exists("{to}/alloy.d.ts".bytes()) {
+        let made = fs.mkdir_all(to.bytes())?
+        let wrote = fs.write("{to}/alloy.d.ts".bytes(), fs.read("{library(a)?}/js/alloy.d.ts".bytes())?)?
+    }
     if what == Types || fs.is_dir(to.bytes()) {
         let text = types(a)?
         if what == Types { return Ok(text) }

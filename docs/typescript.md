@@ -146,8 +146,16 @@ for (const name of await folder?.list() ?? []) ..          // and text, bytes, w
 const button = await dialog.message({ text: 'Throw it away?', detail: 'It is not saved.', buttons: ['Discard', 'Keep'] })
 ```
 
-**What the user has chosen is what the backend may use**, without a line in `backend_allow`: a file has `text()`, `bytes()` and `write()`, and the app itself reads and writes it. `node:fs` cannot open
-its `path`. A folder gives what is in it by names like `sub/a.txt`, and nothing outside. The choice is good until the app ends, or until the backend calls `forget()`.
+**What the user has chosen is what the backend may use**, without a line in `backend_allow`: a file has `text()`, `bytes()`, `write()` and `size()`, and the app itself reads and writes it. `node:fs` cannot open
+its `path`. For large files it has streams of Node:
+
+```ts
+await pipeline(file.reader(), createGzip(), to.writer())   // from node:stream/promises; reader({ start, end }) is a part of it
+```
+
+What is written is there when the stream has finished. If it fails, the file is what it was.
+
+A folder gives what is in it by names like `sub/a.txt`, and nothing outside. The choice is good until the app ends, or until the backend calls `forget()`.
 
 If the backend starts again, all this is asked again by its code: a menu is set once more, and a window that is open comes to the front.
 
@@ -222,8 +230,8 @@ would allow it. bao, which runs the backend, refuses these calls by itself; wher
 
 ## What it costs
 
-Measured on Linux, x86-64, with bao 0.0.16: 82 MB on the disk and about 30 MB in a `.deb`, about 66 MB of memory, and 25 to 35 ms until it answers. A call takes about 1 ms, where one to Eider takes 0.6 ms.
-A stream gives about 40,000 small values a second. Binary data of 10 MB takes about 0.6 s there and back; for large files let the page name the file instead, or use `app.binary` in `main.ei`.
+Measured on Linux, x86-64, with bao 0.0.16 (0.0.18 comes with Alloy now): 82 MB on the disk and about 30 MB in a `.deb`, about 66 MB of memory, and 25 to 35 ms until it answers. A call takes about 1 ms, where one to Eider takes 0.6 ms.
+A stream gives about 40,000 small values a second. Binary data of 10 MB takes about 0.6 s there and back; for large files use `reader` and `writer`, with which compressing and encrypting 300 MB took 9.7 s, or use `app.binary` in `main.ei`.
 An app without a backend in TypeScript has none of that.
 
 ## Not there yet

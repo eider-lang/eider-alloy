@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.13.2 (2027-01-01)
+
+- [From Electron](docs/from-electron.md): how to move an app, what becomes what, and a real one as an example, [encrypt0r](examples/encrypt0r) (#43).
+- Files that the user has picked, dropped or opened can be read and written as streams of Node, of any size: `file.reader()` and `file.writer()`, and `file.size()`. A write that fails leaves the old file. In Eider: `scope.File.reader` and `writer`.
+- The build writes the types for the page, `src/alloy`, also in an app that was not made with `alloy new`.
+- A backend in TypeScript runs on bao 0.0.18.
+
 ## 0.13.1 (2027-01-01)
 
 - Notices, the tray, the clipboard and links from TypeScript (#43): `notify`, `tray`, `clipboard` and `openLink` in `backend/alloy.ts`. Each button and each entry has its function beside it (docs/typescript.md).

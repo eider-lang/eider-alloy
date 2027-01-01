@@ -1,0 +1,6 @@
+# What the system has to know about the app (docs/tools.md). Never change the id of an app that people use.
+id = "org.example.encrypt0r"
+name = "encrypt0r"
+description = "A simple way to encrypt and decrypt your files"
+license = "MIT"
+backend = "backend/main.ts"

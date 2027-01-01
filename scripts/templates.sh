@@ -44,6 +44,9 @@ typescript() {
   line=$(grep -n 'crash: ' "$app/backend/main.ts" | cut -d: -f1)
   sh "$here/scripts/alloy.sh" crash "$app" --all --log="$log" > "$T/crash.txt" && cat "$T/crash.txt"
   grep -q "^  backend/main.ts:$line\$" "$T/crash.txt" && grep -q "backend_allow = \"read:<path>\"" "$T/crash.txt" && grep -q "^It came from the command \"crash\" of the backend" "$T/crash.txt" || { echo "alloy crash does not say where"; return 1; }
+  # An app that comes from Electron. Its test encrypts the README and decrypts it again.
+  port=$here/examples/encrypt0r
+  mkdir -p "$port/target" && rm -f "$port/target/README.md" && sh "$here/scripts/alloy.sh" test "$port" && cmp "$port/README.md" "$port/target/README.md" || return 1
   [ "$(uname)" = Darwin ] || return 0
   # With the signature that it has in an app, bao may make machine code: a function that runs often needs it.
   sh "$here/scripts/alloy.sh" package app "$app" || return 1

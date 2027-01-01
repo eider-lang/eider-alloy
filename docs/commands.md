@@ -115,6 +115,6 @@ The bytes go through the engine's request path as they are, without JSON. A comm
 
 ## The TypeScript
 
-A build writes `src/alloy/commands.d.ts` when the app has a `src/alloy`; `alloy types` prints it. For it the
+A build writes `src/alloy/commands.d.ts` when the app has a `src/alloy`, which it makes itself for an app with a backend in TypeScript; `alloy types` prints it. For it the
 build runs your `app_main` up to `app.run()`: open files and start work in handlers or after a check, not before `run`, if a build
 must not do it. Commit the file, so that editors know the types in a fresh checkout.

@@ -34,6 +34,7 @@ extern "c" fn fdopendir(file: i32) -> u64
 extern "c" fn readdir(dir: u64) -> u64
 extern "c" fn closedir(dir: u64) -> i32
 extern "c" fn mkstempsat_np(dir: i32, name: u64, end: i32) -> i32 // macOS
+extern "c" fn lseek(file: i32, at: i64, from: i32) -> i64
 extern "c" fn fsync(file: i32) -> i32
 extern "c" fn renameat(from: i32, old: u64, to: i32, new: u64) -> i32
 extern "c" fn unlinkat(dir: i32, name: u64, flags: i32) -> i32
@@ -223,30 +224,34 @@ impl Scope {
     /// `shared`: a document of the user's, with the rights that it had, and not for this user alone.
     fn put(self, name: String, data: List[u8], shared: bool) -> Result[(), String] uses ffi {
         comptime if sys.OS == "windows" { return if winscope.write(self.root, name, data) { Ok(()) } else { Err("cannot write {name}") } }
-        let failed: Result[(), String] = Err("cannot write {name}")
+        let f = self.writer(name, shared)?
+        if f.keep(f.add(data)) { Ok(()) } else { Err("cannot write {name}") }
+    }
+
+    /// A file to read in parts, from byte `at` on. Not on Windows.
+    fn reader(self, name: String, at: i64) -> Result[Flow, String] uses ffi {
+        comptime if sys.OS == "windows" { return Err("cannot read {name} in parts") }
+        let file = self.open(name, 0)?
+        let moved = unsafe { lseek(file, at, 0) }
+        if moved < 0 {
+            close_it(file)
+            return Err("cannot read {name}")
+        }
+        Ok(Flow(-1, file, 0, 0))
+    }
+
+    /// As `put`, in parts: `keep` puts it in the place of the old one. Not on Windows.
+    fn writer(self, name: String, shared: bool) -> Result[Flow, String] uses ffi {
+        comptime if sys.OS == "windows" { return Err("cannot write {name} in parts") }
         let (dir, last) = self.parent(name)?
         let mut fresh = ".alloy-".bytes()
         comptime if sys.OS == "macos" { fresh.extend("XXXXXXXX".bytes()) } else { for b in clib.random(8) { fresh.push(97 + b % 26) } }
         let new = unsafe { g_strndup(fresh) }
         let old = unsafe { g_strndup(last) }
-        let file = new_file(dir, new)
-        let mut ok = file >= 0 && (!shared || like(dir, old, file))
-        let mut from: usize = 0
-        while ok && from < data.len() {
-            let to = if data.len() - from > 1048576 { from + 1048576 } else { data.len() }
-            let n = unsafe { write(file, bytes.slice(data, from, to)) }
-            if n <= 0 { ok = false } else { from = from + n as usize }
-        }
-        if file >= 0 {
-            if ok { ok = unsafe { fsync(file) == 0 } }
-            close_it(file)
-            if ok { ok = unsafe { renameat(dir, new, dir, old) == 0 } }
-            if !ok { let gone = unsafe { unlinkat(dir, new, 0) } }
-        }
-        unsafe { g_free(new) }
-        unsafe { g_free(old) }
-        close_it(dir)
-        if ok { Ok(()) } else { failed }
+        let out = Flow(dir, new_file(dir, new), new, old)
+        if out.file >= 0 && (!shared || like(dir, old, out.file)) { return Ok(out) }
+        let gone = out.keep(false)
+        Err("cannot write {name}")
     }
 
     /// Removes a file, or an empty directory. A link goes, not what it leads to.
@@ -310,6 +315,57 @@ impl Scope {
     }
 }
 
+/// A file that is read or written in parts. `dir` is -1 for one that is read; `new` and `old` are the names in it.
+pub type Flow = { dir: i32, file: i32, new: u64, old: u64 }
+
+impl Flow {
+    /// The next part, of up to a megabyte. Empty at the end.
+    fn next(self) -> Result[List[u8], String] uses ffi {
+        let mut out: List[u8] = List.new()
+        let mut some: List[u8] = List.new()
+        for i in 0..65536 { some.push(0) }
+        while out.len() < 1048576 {
+            let n = take(self.file, inout some)
+            if n < 0 { return Err(String.from("cannot read on")) }
+            if n == 0 { break }
+            out.extend(if n == 65536 { some } else { bytes.slice(some, 0, n as usize) })
+        }
+        Ok(out)
+    }
+
+    fn add(self, data: List[u8]) -> bool uses ffi {
+        let mut from: usize = 0
+        comptime if sys.OS != "windows" {
+            while from < data.len() {
+                let to = if data.len() - from > 1048576 { from + 1048576 } else { data.len() }
+                let n = unsafe { write(self.file, bytes.slice(data, from, to)) }
+                if n <= 0 { return false }
+                from = from + n as usize
+            }
+        }
+        true
+    }
+
+    /// Ends it, once. What was written is then the file, all of it, or with `ok` false it is gone. Whether the file is now the new one.
+    fn keep(self, ok: bool) -> bool uses ffi {
+        comptime if sys.OS == "windows" { false } else {
+            if self.dir < 0 {
+                close_it(self.file)
+                return ok
+            }
+            let mut done = ok && self.file >= 0
+            if done { done = unsafe { fsync(self.file) == 0 } }
+            if self.file >= 0 { close_it(self.file) }
+            if done { done = unsafe { renameat(self.dir, self.new, self.dir, self.old) == 0 } }
+            if !done && self.file >= 0 { let gone = unsafe { unlinkat(self.dir, self.new, 0) } }
+            unsafe { g_free(self.new) }
+            unsafe { g_free(self.old) }
+            close_it(self.dir)
+            done
+        }
+    }
+}
+
 /// One file that the user has chosen: `Window.pick` gives it, or `file` makes it of a path from `on_files` and `on_opened`. It is that
 /// file and nothing beside it.
 pub type File = {
@@ -341,6 +397,20 @@ impl File {
 
     /// It has what it had or all of `data`, never a part. It keeps its rights, and is not written when they forbid it.
     fn write(self, data: List[u8]) -> Result[(), String] uses ffi { said(self.dir.put(self.real, data, true), "cannot write {self.name}") }
+
+    /// Its content in parts, from byte `at` on.
+    fn reader(self, at: i64) -> Result[Flow, String] uses ffi { said(self.dir.reader(self.real, at), "cannot read {self.name}") }
+
+    /// As `write`, in parts.
+    fn writer(self) -> Result[Flow, String] uses ffi { said(self.dir.writer(self.real, true), "cannot write {self.name}") }
+
+    /// How many bytes it has.
+    fn size(self) -> Result[i64, String] uses ffi {
+        let f = self.reader(0)?
+        let n = comptime if sys.OS == "windows" { -1 as i64 } else { unsafe { lseek(f.file, 0, 2) } }
+        let done = f.keep(true)
+        if n < 0 { Err("cannot read {self.name}") } else { Ok(n) }
+    }
 
     /// The file as an answer of `App.provide`, or None.
     fn give(self) -> Option[assets.Answer] uses ffi { self.dir.give(self.real) }
