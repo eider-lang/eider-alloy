@@ -34,4 +34,3 @@ Planned, not built; the reasons and sources are in [research.md](research.md).
 - **The backend has limits too.** `alloy build` stops when a package has come to reach files, the network or C.
   Still to come: limits while the app runs. Tauri and Electron leave the backend unrestricted.
 - **A pinned engine as an option** that renders the same everywhere, behind the interface that the system's engines use already.
-- **Backends in TypeScript on Windows**, the system.

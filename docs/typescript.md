@@ -4,8 +4,8 @@
 alloy new react notes --typescript    # or html, vue, solid, svelte, preact, lit
 ```
 
-The app's commands, streams and events are then in `backend/main.ts`, and so are windows, menus, dialogs, notices and the tray. `main.ei` has the first window. This runs on **Linux and
-on macOS with Apple silicon, not on Windows yet**.
+The app's commands, streams and events are then in `backend/main.ts`, and so are windows, menus, dialogs, notices and the tray. `main.ei` has the first window. This runs on **Linux,
+on macOS with Apple silicon and on Windows on x64**.
 
 ```ts
 import { readFileSync, writeFileSync } from 'node:fs'
@@ -236,5 +236,5 @@ An app without a backend in TypeScript has none of that.
 
 ## Not there yet
 
-Windows, the system ([#43](https://github.com/eider-lang/eider-alloy/issues/43)). Settings of the system, shortcuts that work in other apps, secrets, files dragged out of a page and updates are in `main.ei`
+Windows on ARM. And ([#43](https://github.com/eider-lang/eider-alloy/issues/43)) settings of the system, shortcuts that work in other apps, secrets, files dragged out of a page and updates are in `main.ei`
 ([system.md](system.md)).

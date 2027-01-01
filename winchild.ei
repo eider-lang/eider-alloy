@@ -22,6 +22,7 @@ extern "c" fn connect(socket: u64, name: u64, size: i32) -> i32
 extern "c" fn accept(socket: u64, name: u64, size: u64) -> u64
 extern "c" fn recv(socket: u64, inout into: List[u8], flags: i32) -> i32
 extern "c" fn closesocket(socket: u64) -> i32
+extern "c" fn GetTempPathW(most: u32, into: u64) -> u32
 extern "c" fn CancelIoEx(file: u64, which: u64) -> i32
 pub extern "c" fn CreatePipe(from: u64, to: u64, security: u64, size: u32) -> i32
 pub extern "c" fn SetHandleInformation(handle: u64, which: u32, to: u32) -> i32
@@ -55,9 +56,11 @@ pub fn pair() -> Option[(i32, i32)] uses ffi {
     let about = win32.room(512)
     let begun = unsafe { WSAStartup(514, about) } // as often as one likes
     win32.free(about)
-    let dir = win32.slashes(host.variable("TEMP"))
-    let mut name = "{dir}/alloy-".bytes()
-    for b in clib.random(8) { name.extend("{b}-".bytes()) }
+    let place = win32.room(524) // MAX_PATH and more, in UTF-16
+    let size = unsafe { GetTempPathW(261, place) }
+    let mut name = "{win32.slashes(win32.narrow(place, size as i32))}alloy-".bytes()
+    win32.free(place)
+    for b in clib.random(12) { name.push(97 + b % 26) }
     if name.len() > 107 { return None }
     let at = win32.room(110) // sockaddr_un
     let mut text: List[u8] = List[UNIX as u8, 0]

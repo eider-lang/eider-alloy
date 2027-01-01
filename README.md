@@ -89,7 +89,7 @@ await alloy.invoke('greet', 42)    // does not compile: the types come from the 
 - **The backend is not confined while the app runs.** `alloy build` stops when a package has come to reach files, the network or C; limits at
   run time are planned. [What Alloy does not stop](docs/security.md#what-alloy-does-not-stop) has the rest.
 - **The page looks as the system's engine shows it.** A pinned engine that renders the same everywhere is planned, not built.
-- **The core is Eider.** Commands and most of the desktop can be in TypeScript, but not the first window, secrets and updates, and nothing of it on Windows yet. That adds about 30 MB to a package.
+- **The core is Eider.** Commands and most of the desktop can be in TypeScript, but not the first window, secrets and updates, and nothing of it on Windows on ARM. That adds about 30 MB to a package.
 - [When not to choose Alloy](docs/compare.md#when-not-to-choose-alloy) is the honest list for a decision.
 
 ## Development

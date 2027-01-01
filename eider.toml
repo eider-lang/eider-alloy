@@ -104,6 +104,7 @@ symbols = [
     "GetStockObject",
     "GetSystemMetrics",
     "GetSystemPowerStatus",
+    "GetTempPathW",
     "GetUserDefaultLocaleName",
     "GetWindowLongPtrW",
     "GetWindowPlacement",

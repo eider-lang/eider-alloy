@@ -25,7 +25,7 @@ All of it is Eider, except the few lines of JavaScript that the page sees. There
 | `webkitgtk.ei` | WebKitGTK on GTK 4 and GTK 3, and the choice between them |
 | `gtk.ei` | Menus, dialogs, the clipboard and dropped files on both |
 | `update.ei`, `patch.ei`, `updater.ei` | New versions: the signed list, patches, and putting one in place or back |
-| `backend.ei` | Commands in TypeScript: runs bao, talks to it, and starts it again. `js/backend.ts` is the other end, and `tool/bao.ei` makes the script |
+| `backend.ei` | Commands in TypeScript: runs bao, talks to it, and starts it again. `winchild.ei` is what it does on Windows, `js/backend.ts` the other end, and `tool/bao.ei` makes the script |
 | `report.ei` | What went wrong, in a file |
 | `scope.ei` | Files below one directory, by names from a page |
 | `clib.ei` | What those that call C share; `scripts/symbols.sh` lists what they call in `eider.toml` |

@@ -1,7 +1,7 @@
 # From Electron
 
-An Electron app keeps its page and most of its code for Node. What is written anew is what calls `electron`: the main process, the preload script and the IPC. This works on **Linux and on macOS with Apple
-silicon**; on Windows a backend in TypeScript does not run yet.
+An Electron app keeps its page and most of its code for Node. What is written anew is what calls `electron`: the main process, the preload script and the IPC. This works on **Linux, on macOS with Apple
+silicon and on Windows on x64**.
 
 [examples/encrypt0r](../examples/encrypt0r) is a real one: [encrypt0r](https://github.com/kunalnagar/encrypt0r), which encrypts files with a passphrase. Its page, its styles and its code for encryption are
 nearly as they were. `main.ts` and the adapter for the IPC are new, and a file is one that the user has dropped or chosen instead of a path.
