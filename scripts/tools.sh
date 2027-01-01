@@ -155,6 +155,7 @@ for e in $engine; do
   heard "overlay main.ei" "$e: an error shows over the page"
   word 'str = "three"'
   heard "word three 0.3.7" "$e: and is gone with the next change"
+  word 'str = "three"'; sleep 0.8 # the same again is not a change
   kill "$(cat "$T/dev.pid")"
   wait $window; code=$?
   grep "built again" "$T/$e/err"

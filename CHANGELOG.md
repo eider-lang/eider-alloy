@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.12.5 (not released)
+
+- `alloy dev` builds when the content of a file has changed, and not when it was only saved again or touched.
+- A backend in TypeScript runs on bao 0.0.15. `backend_allow` can name a directory that is not there yet, and bao itself names the lines of the source in errors.
+
 ## 0.12.4 (2027-01-01)
 
 - Streams, events and binary data in TypeScript (#43): `streams`, `events` and `binary` beside `commands` in `backend/main.ts`. A stream is a generator, which waits while the page is slow and ends when the page leaves the loop. `const saved = event<Note>()` makes an event, and `saved.emit(note)` tells the windows. The page gets the types of all of them from the source (docs/typescript.md).

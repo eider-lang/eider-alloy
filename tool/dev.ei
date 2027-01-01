@@ -36,15 +36,28 @@ fn answers(url: String) -> bool uses net, io {
     false
 }
 
-/// All sources and when they changed, as one text.
-fn sources(a: build.App, page: bool) -> String uses io, fs, net {
+/// A number for what is in a file (FNV-1a).
+fn content(file: List[u8]) -> u64 uses fs {
+    let mut h: u64 = 2166136261
+    for b in fs.read(file).unwrap_or(List.new()) { h = ((h ^ (b as u64)) * 16777619) % 4294967296 }
+    h
+}
+
+/// All sources and when they changed, as one text; with `read`, what is in them instead.
+fn sources(a: build.App, page: bool, read: bool) -> String uses io, fs, net {
     let mut out = String.from("")
     let scripts = utf8.lossy(fs.dirname(a.about.backend.bytes()))
     for f in fs.walk(a.dir.bytes(), List["node_modules".bytes(), "target".bytes(), "dist".bytes(), ".git".bytes(), "src".bytes()]).unwrap_or(List.new()) {
         let name = utf8.lossy(f)
         if !page && !strings.ends_with(name, ".ei") && !strings.ends_with(name, ".toml") { continue }
         if a.about.backend.len() > 0 && strings.starts_with(name, "{scripts}/") && !strings.ends_with(name, ".ei") { continue } // `scripts`
-        if let Ok(s) = fs.stat(fs.join(a.dir.bytes(), f)) { if s.kind != 2 { out.append("{name} {s.size} {s.mtime_ns}\n") } }
+        let at = fs.join(a.dir.bytes(), f)
+        if let Ok(s) = fs.stat(at) {
+            if s.kind != 2 {
+                let is = if read { content(at) as i64 } else { s.mtime_ns as i64 }
+                out.append("{name} {s.size} {is}\n")
+            }
+        }
     }
     for (name, from) in build.others(a).unwrap_or(List.new()) { if let Ok(s) = fs.stat(from.bytes()) { out.append("{from} {s.size} {s.mtime_ns}\n") } }
     out
@@ -168,7 +181,8 @@ fn follow(a: build.App, home: String) -> Result[i32, error.Failure] uses io, fs,
 
 fn watch(a: build.App, url: String, page: bool, display: String) -> Result[i32, error.Failure] uses io, fs, net, clock {
     let none = fs.write_text("{a.out}/error.txt".bytes(), "")
-    let mut seen = sources(a, page)
+    let mut seen = sources(a, page, false)
+    let mut built = sources(a, page, true)
     let mut acts = scripts(a)
     let mut wrong = false
     let log = crash.log_of(a)
@@ -212,16 +226,20 @@ fn watch(a: build.App, url: String, page: bool, display: String) -> Result[i32, 
                 }
             }
         }
-        let mut now = sources(a, page)
+        let mut now = sources(a, page, false)
         if now == seen { continue }
         // A file is often emptied and then written: what is seen in between would be built, and the rest of it taken for another change.
         while true {
             time.sleep_ms(100)
-            let later = sources(a, page)
+            let later = sources(a, page, false)
             if later == now { break }
             now = later
         }
         seen = now
+        // Saved without a change, or touched: the app is already made of this.
+        let whole = sources(a, page, true)
+        if whole == built { continue }
+        built = whole
         let from = time.mono_ms()
         match build.build(a, build.Dev) {
             Ok(t) => {

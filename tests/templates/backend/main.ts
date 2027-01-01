@@ -40,7 +40,7 @@ export default backend({
       return readFileSync(`${dirs.data}/kept`, 'utf8')
     },
     granted(dir: string) {
-      for (const d of [dir, `${dir}/in/it`]) mkdirSync(d, { recursive: true }) // bao 0.0.15 refuses both in one
+      for (const d of [dir, `${dir}/in/it`]) mkdirSync(d, { recursive: true }) // Node refuses both in one
       writeFileSync(`${dir}/in/it/kept`, 'y')
       return readFileSync(`${dir}/in/it/kept`, 'utf8')
     },
