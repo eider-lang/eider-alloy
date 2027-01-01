@@ -1,0 +1,219 @@
+//! alloy.winchild: what alloy.backend does on Windows: a pair of sockets, and a program that gets one of them as its descriptor 3.
+//!
+//! Windows gives a program no descriptors but the three standard ones. Microsoft's C library hands further ones on in a field of
+//! STARTUPINFO that is its own (lpReserved2): a count, a byte of flags for each, and the handles. Node, and Eider's runtime, which bao
+//! is built on, find theirs there.
+//!
+//! A socket, a pipe and a process are an i32 here, as in alloy.backend: Windows uses 32 bits of a handle.
+
+import std.bytes
+import std.strings
+import std.utf8
+import alloy.clib
+import alloy.host
+import alloy.win32
+import alloy.winscope
+
+extern "c" fn WSAStartup(version: u16, into: u64) -> i32
+extern "c" fn WSASocketW(family: i32, kind: i32, protocol: i32, info: u64, group: u32, flags: u32) -> u64
+extern "c" fn bind(socket: u64, name: u64, size: i32) -> i32
+extern "c" fn listen(socket: u64, most: i32) -> i32
+extern "c" fn connect(socket: u64, name: u64, size: i32) -> i32
+extern "c" fn accept(socket: u64, name: u64, size: u64) -> u64
+extern "c" fn recv(socket: u64, inout into: List[u8], flags: i32) -> i32
+extern "c" fn closesocket(socket: u64) -> i32
+extern "c" fn CancelIoEx(file: u64, which: u64) -> i32
+pub extern "c" fn CreatePipe(from: u64, to: u64, security: u64, size: u32) -> i32
+pub extern "c" fn SetHandleInformation(handle: u64, which: u32, to: u32) -> i32
+extern "c" fn DuplicateHandle(of: u64, handle: u64, to: u64, out: u64, access: u32, inherit: i32, how: u32) -> i32
+extern "c" fn GetStdHandle(which: u32) -> u64
+extern "c" fn GetConsoleWindow() -> u64
+extern "c" fn GetEnvironmentStringsW() -> u64
+extern "c" fn FreeEnvironmentStringsW(all: u64) -> i32
+extern "c" fn InitializeProcThreadAttributeList(list: u64, count: u32, flags: u32, size: u64) -> i32
+extern "c" fn UpdateProcThreadAttribute(list: u64, flags: u32, which: u64, value: u64, size: u64, before: u64, was: u64) -> i32
+extern "c" fn DeleteProcThreadAttributeList(list: u64)
+extern "c" fn WaitForSingleObject(what: u64, time: u32) -> u32
+extern "c" fn TerminateProcess(process: u64, code: u32) -> i32
+
+const NONE: u64 = 0xffffffffffffffff
+const SELF: u64 = 0xffffffffffffffff // GetCurrentProcess()
+const UNIX: i32 = 1
+const SOCKET: u32 = 0x81       // WSA_FLAG_OVERLAPPED and WSA_FLAG_NO_HANDLE_INHERIT
+const PIPED: u8 = 9            // FOPEN and FPIPE, of Microsoft's C library
+const HANDLES: u64 = 0x20002   // PROC_THREAD_ATTRIBUTE_HANDLE_LIST
+const NEW: u32 = 0x80400       // EXTENDED_STARTUPINFO_PRESENT and CREATE_UNICODE_ENVIRONMENT
+const UNSEEN: u32 = 0x8000000  // CREATE_NO_WINDOW
+
+fn socket() -> u64 uses ffi { unsafe { WSASocketW(UNIX, 1, 0, 0, 0, SOCKET) } }
+
+fn unsafe_bound(door: u64, at: u64) -> bool uses ffi { unsafe { bind(door, at, 110) == 0 } }
+fn unsafe_called(door: u64, from: u64, at: u64) -> bool uses ffi { unsafe { listen(door, 1) == 0 && connect(from, at, 110) == 0 } }
+
+/// Two ends of a stream: a socket whose name is a file in the user's own temporary directory, which is gone again at once.
+pub fn pair() -> Option[(i32, i32)] uses ffi {
+    let about = win32.room(512)
+    let begun = unsafe { WSAStartup(514, about) } // as often as one likes
+    win32.free(about)
+    let dir = win32.slashes(host.variable("TEMP"))
+    let mut name = "{dir}/alloy-".bytes()
+    for b in clib.random(8) { name.extend("{b}-".bytes()) }
+    if name.len() > 107 { return None }
+    let at = win32.room(110) // sockaddr_un
+    let mut text: List[u8] = List[UNIX as u8, 0]
+    text.extend(name)
+    let same = unsafe { memcpy(at, text) }
+    let door = socket()
+    let ours = socket()
+    let mut theirs = NONE
+    if door != NONE && ours != NONE && unsafe_bound(door, at) {
+        if unsafe_called(door, ours, at) { theirs = unsafe { accept(door, 0, 0) } }
+        let file = win32.path(utf8.lossy(name))
+        let gone = unsafe { DeleteFileW(file) }
+        win32.free(file)
+    }
+    win32.free(at)
+    if door != NONE { let c = unsafe { closesocket(door) } }
+    if theirs == NONE {
+        if ours != NONE { let c = unsafe { closesocket(ours) } }
+        return None
+    }
+    Some((ours as i32, theirs as i32))
+}
+
+/// The ends of a pipe: where to write, and where to read.
+pub fn pipe() -> Option[(i32, i32)] uses ffi {
+    let ends = win32.room(16)
+    let made = unsafe { CreatePipe(ends, ends + 8, 0, 0) }
+    let (from, to) = (win32.get(ends), win32.get(ends + 8))
+    win32.free(ends)
+    if made == 0 { None } else { Some((to as i32, from as i32)) }
+}
+
+/// Writes all of it into a pipe; false when nobody reads there.
+pub fn fed(to: i32, text: List[u8]) -> bool uses ffi {
+    let count = win32.room(8)
+    let mut from: usize = 0
+    while from < text.len() {
+        let end = if text.len() - from > 65536 { from + 65536 } else { text.len() }
+        let ok = unsafe { WriteFile(to as u64, bytes.slice(text, from, end), count, 0) }
+        if ok == 0 { break }
+        from = from + win32.get_int(count) as usize
+    }
+    win32.free(count)
+    from == text.len()
+}
+
+/// What has come: how much of `into` it filled; 0 at the end, or less.
+pub fn take(socket: i32, inout into: List[u8]) -> i64 uses ffi { unsafe { recv(socket as u64, inout into, 0) as i64 } }
+
+/// Ends a `take` that waits. Unlike elsewhere, closing one's own side does not.
+pub fn wake(socket: i32) uses ffi { let ended = unsafe { CancelIoEx(socket as u64, 0) } }
+
+pub fn close(socket: i32) uses ffi { let done = unsafe { closesocket(socket as u64) } }
+
+/// A word of a command line, as Microsoft's C library takes it apart.
+pub fn quoted(word: String) -> String {
+    let mut out: List[u8] = List[34]
+    let mut slashes = 0
+    for c in word.bytes() {
+        if c == 34 { for i in 0..slashes + 1 { out.push(92) } }
+        slashes = if c == 92 { slashes + 1 } else { 0 }
+        out.push(c)
+    }
+    for i in 0..slashes { out.push(92) }
+    out.push(34)
+    utf8.lossy(out)
+}
+
+/// This program's environment.
+pub fn surroundings() -> List[String] uses ffi {
+    let mut out: List[String] = List.new()
+    let all = unsafe { GetEnvironmentStringsW() }
+    let mut at = all
+    while at != 0 {
+        let size = unsafe { lstrlenW(at) }
+        if size == 0 { break }
+        out.push(utf8.lossy(win32.narrow(at, size)))
+        at = at + size as u64 * 2 + 2
+    }
+    if all != 0 { let freed = unsafe { FreeEnvironmentStringsW(all) } }
+    out
+}
+
+/// A handle of this program's for the new one: what this one prints to, or nothing at all.
+fn stream(which: u32) -> u64 uses ffi {
+    let out = win32.room(8)
+    let own = unsafe { GetStdHandle(which) }
+    if own != 0 && own != NONE { let copied = unsafe { DuplicateHandle(SELF, own, SELF, out, 0, 1, 2) } }
+    let mut handle = win32.get(out)
+    win32.free(out)
+    if handle == 0 { // an app without a console
+        let nul = win32.wide("NUL".bytes())
+        handle = unsafe { CreateFileW(nul, 0x40000000, 3, 0, 3, 0, 0) }
+        win32.free(nul)
+        let given = unsafe { SetHandleInformation(handle, 1, 1) }
+    }
+    handle
+}
+
+/// Starts a program with the pipe `input` as its standard input and the socket `channel` as its descriptor 3. Its process, or 0. It gets no
+/// other handle of this program's.
+pub fn start(program: String, args: List[String], env: List[String], input: i32, channel: i32) -> i32 uses ffi {
+    let mut line = quoted(program)
+    for a in args { line.append(" {quoted(a)}") }
+    let mut all: List[u8] = List.new()
+    for e in env {
+        all.extend(e.bytes())
+        all.push(0)
+    }
+    let (at, l, around) = (win32.path(program), win32.wide(line.bytes()), win32.wide(all))
+    let (input, channel) = (input as u64, channel as u64)
+    for h in List[input, channel] { let given = unsafe { SetHandleInformation(h, 1, 1) } }
+    let (out, err) = (stream(0xfffffff5), stream(0xfffffff4))
+
+    let mut more: List[u8] = List[4, 0, 0, 0, 0, 0, 0, PIPED] // four descriptors, of which the first three are the standard ones
+    for h in List[NONE, NONE, NONE, channel] { more.extend(win32.low(h, 8)) }
+    let further = win32.room(more.len())
+    let same = unsafe { memcpy(further, more) }
+    let handles = clib.numbers(List[input, out, err, channel])
+    let size = win32.room(8)
+    let asked = unsafe { InitializeProcThreadAttributeList(0, 1, 0, size) }
+    let list = win32.room(win32.get(size) as usize)
+    let listed = unsafe { InitializeProcThreadAttributeList(list, 1, 0, size) != 0 && UpdateProcThreadAttribute(list, 0, HANDLES, handles, 32, 0, 0) != 0 }
+
+    let how = win32.room(112) // STARTUPINFOEXW
+    win32.put(how, 112)
+    win32.put_int(how + 60, 256) // it has streams
+    win32.put(how + 64, more.len() as u64 * 65536) // cbReserved2, at 66
+    win32.put(how + 72, further)
+    win32.put(how + 80, input)
+    win32.put(how + 88, out)
+    win32.put(how + 96, err)
+    win32.put(how + 104, list)
+    let made = win32.room(24)
+    // Without a console of this app's, it would open a window for its own.
+    let console = unsafe { GetConsoleWindow() }
+    let flags = if console == 0 { NEW + UNSEEN } else { NEW }
+    let ok = unsafe { listed && CreateProcessW(at, l, 0, 0, 1, flags, around, 0, how, made) != 0 }
+    let process = if ok { win32.get(made) } else { 0 }
+    if ok { let closed = unsafe { CloseHandle(win32.get(made + 8)) } }
+    unsafe { DeleteProcThreadAttributeList(list) }
+    for h in List[out, err] { let closed = unsafe { CloseHandle(h) } }
+    for m in List[at, l, around, further, handles, size, list, how, made] { win32.free(m) }
+    process as i32
+}
+
+/// How a process has ended, in words; None while it runs. Then it is closed.
+pub fn ended(process: i32, wait: bool) -> Option[String] uses ffi {
+    let waits = unsafe { WaitForSingleObject(process as u64, if wait { 0xffffffff } else { 0 }) }
+    if waits != 0 { return None }
+    let out = win32.room(8)
+    let got = unsafe { GetExitCodeProcess(process as u64, out) }
+    let code = win32.get_int(out)
+    win32.free(out)
+    let closed = unsafe { CloseHandle(process as u64) }
+    Some("it ended with {code}")
+}
+
+pub fn kill(process: i32) uses ffi { let sure = unsafe { TerminateProcess(process as u64, 1) } }

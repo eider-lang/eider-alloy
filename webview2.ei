@@ -418,6 +418,7 @@ fn give_one(value: u64, count: u64, out: u64) uses ffi {
 // ---- the engine
 
 const SHIM: List[u8] = comptime embed("js/webview2.js")
+const FILES: List[u8] = comptime embed("js/webview2.files.js")
 
 pub type WebView2 = { program: String, data: String, forgets: bool, queue: u64 }
 
@@ -770,7 +771,7 @@ impl engine.Engine for WebView2 {
         let mut script = "if (window === window.top) {{\n".bytes()
         script.extend(SHIM)
         script.extend(";\n".bytes())
-        if options.files { script.extend("give_files();\n".bytes()) }
+        if options.files { script.extend(FILES) }
         script.extend(bridge)
         script.extend("\n}}".bytes())
         note_text(window, BRIDGE, script)
@@ -929,8 +930,20 @@ impl engine.Engine for WebView2 {
         self.show_page(window)
     }
 
-    /// Only a backend in TypeScript needs it, which Windows does not have yet.
-    fn take_files(self, window: u64) {}
+    fn take_files(self, window: u64) uses ffi {
+        let mut script = "if (window === window.top) {{\n".bytes()
+        script.extend(FILES)
+        script.extend("\n}}".bytes())
+        // For a view that is made later, for the next page, and for the one that is there.
+        let mut all = clib.text(has(window, BRIDGE))
+        all.push(10)
+        all.extend(script)
+        note_text(window, BRIDGE, all)
+        if has(window, VIEW) == 0 { return }
+        let text = win32.wide(script)
+        for how in List[VIEW_ADD_SCRIPT, VIEW_EXECUTE] { win32.tell(has(window, VIEW), how, List[text, 0]) }
+        win32.free(text)
+    }
 
     fn evaluate(self, window: u64, script: List[u8]) uses ffi {
         let text = win32.wide(script)

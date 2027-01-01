@@ -18,8 +18,9 @@ pub extern "c" fn CreateFileW(path: u64, access: u32, share: u32, security: u64,
 extern "c" fn FlushFileBuffers(file: u64) -> i32
 extern "c" fn GetFileInformationByHandleEx(file: u64, what: i32, data: u64, size: u32) -> i32
 pub extern "c" fn ReadFile(file: u64, inout into: List[u8], got: u64, later: u64) -> i32
+extern "c" fn SetFilePointerEx(file: u64, to: i64, now: u64, how: u32) -> i32
 extern "c" fn SetFileInformationByHandle(file: u64, what: i32, data: u64, size: u32) -> i32
-extern "c" fn WriteFile(file: u64, data: List[u8], wrote: u64, later: u64) -> i32
+pub extern "c" fn WriteFile(file: u64, data: List[u8], wrote: u64, later: u64) -> i32
 
 const READ: u32 = 0x80100000    // GENERIC_READ and SYNCHRONIZE
 const WRITE: u32 = 0x40110000   // GENERIC_WRITE, DELETE and SYNCHRONIZE
@@ -148,24 +149,37 @@ pub fn open(from: String, name: String, held: bool) -> u64 uses ffi {
     file
 }
 
+/// Reads on in an open file: how much of `into` it filled; 0 at the end, -1 when it cannot.
+pub fn part(file: u64, inout into: List[u8]) -> i64 uses ffi {
+    let got = win32.room(8)
+    let ok = unsafe { ReadFile(file, inout into, got, 0) }
+    let n = win32.get_int(got)
+    win32.free(got)
+    if ok == 0 { -1 } else { n as i64 }
+}
+
+/// Goes to a place in an open file, counted from its start (`how` 0) or its end (2). Where that is, or -1.
+pub fn seek(file: u64, to: i64, how: u32) -> i64 uses ffi {
+    let now = win32.room(8)
+    let ok = unsafe { SetFilePointerEx(file, to, now, how) }
+    let at = win32.get(now) as i64
+    win32.free(now)
+    if ok == 0 { -1 } else { at }
+}
+
 pub fn read(from: String, name: String) -> Result[List[u8], String] uses ffi {
     let file = open(from, name, false)
     if file == 0 { return Err("cannot open {name}") }
     let mut out: List[u8] = List.new()
     let mut some: List[u8] = List.new()
     for i in 0..65536 { some.push(0) }
-    let got = win32.room(8)
-    let mut ok = true
-    while true {
-        win32.put(got, 0)
-        ok = unsafe { ReadFile(file, inout some, got, 0) != 0 }
-        let n = win32.get_int(got)
-        if !ok || n <= 0 { break }
-        out.extend(if n == 65536 { some } else { bytes.slice(some, 0, n as usize) })
+    let mut n: i64 = 1
+    while n > 0 {
+        n = part(file, inout some)
+        if n > 0 { out.extend(if n == 65536 { some } else { bytes.slice(some, 0, n as usize) }) }
     }
-    win32.free(got)
     close(file)
-    if ok { Ok(out) } else { Err("cannot read {name}") }
+    if n == 0 { Ok(out) } else { Err("cannot read {name}") }
 }
 
 /// Gives an open file another name in the same directory, in place of what has it.
@@ -206,29 +220,39 @@ fn removed(file: u64) -> bool uses ffi {
     ok != 0
 }
 
-pub fn write(from: String, name: String, data: List[u8]) -> bool uses ffi {
+/// Makes a new file beside the one that it is to be: its directory, itself and the last part of `name`. A handle is 0 when it cannot.
+pub fn begin(from: String, name: String) -> (u64, u64, List[u8]) uses ffi {
     let (dir, last) = above(from, name)
-    if dir == 0 { return false }
+    if dir == 0 { return (0, 0, last) }
     let mut fresh = ".alloy-".bytes()
     for b in clib.random(8) { fresh.push(97 + b % 26) }
-    let file = at(dir, fresh, WRITE, 0, CREATE, FILE)
-    let mut ok = file != 0
+    (dir, at(dir, fresh, WRITE, 0, CREATE, FILE), last)
+}
+
+pub fn add(file: u64, data: List[u8]) -> bool uses ffi {
     let wrote = win32.room(8)
     let mut start: usize = 0
-    while ok && start < data.len() {
+    while start < data.len() {
         let end = if data.len() - start > 1048576 { start + 1048576 } else { data.len() }
-        ok = unsafe { WriteFile(file, bytes.slice(data, start, end), wrote, 0) != 0 }
+        let ok = unsafe { WriteFile(file, bytes.slice(data, start, end), wrote, 0) }
         let n = win32.get_int(wrote)
-        if n <= 0 { ok = false } else { start = start + n as usize }
+        if ok == 0 || n <= 0 { break }
+        start = start + n as usize
     }
     win32.free(wrote)
+    start == data.len()
+}
+
+/// Ends what `begin` has begun: with `keep` it is the file `last` now, and otherwise it is gone. Whether it is.
+pub fn finish(dir: u64, file: u64, last: List[u8], keep: bool) -> bool uses ffi {
+    let mut ok = keep && file != 0
     if file != 0 {
         if ok { ok = unsafe { FlushFileBuffers(file) != 0 } }
         if ok { ok = renamed(file, dir, last) }
         if !ok { let gone = removed(file) }
         close(file)
     }
-    close(dir)
+    if dir != 0 { close(dir) }
     ok
 }
 

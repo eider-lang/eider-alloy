@@ -19,19 +19,19 @@ build)
   printf '#include <stdio.h>\nint main(void) { puts("it helps"); return 0; }\n' > "$here/target/parcel/helper.c"
   out=$here/target/parcel/parcel-helper; ! command -v cygpath > /dev/null || out=$out.exe
   ${CC:-clang} "$here/target/parcel/helper.c" -o "$out" || die "no C compiler"
+  # With a backend in TypeScript too
+  app=$here/target/parcel-app at=$here; ! command -v cygpath > /dev/null || at=$(cygpath -m "$here")
+  rm -rf "$app" && cp -r "$here/tests/alloy-parcel" "$app" && echo 'backend = "backend/main.ts"' >> "$app/alloy.toml" && sed "s,\.\./\.\.\",$at\"," "$app/eider.toml" > "$app/new" && mv "$app/new" "$app/eider.toml" || exit 1
   mkdir -p "$2" && ALLOY_OUT=$(cd "$2" && pwd -P) && export ALLOY_OUT || exit 1
   if command -v cygpath > /dev/null; then
     ALLOY_OUT=$(cygpath -m "$ALLOY_OUT")
     signed=$ALLOY_OUT/signed.txt; rm -f "$signed"
     # Nobody's signature: it only says which files it was asked for.
-    ALLOY_SIGN="echo %1>> \"$(cygpath -w "$signed")\"" sh "$here/scripts/alloy.sh" package exe "$here/tests/alloy-parcel" || die "exe"
-    [ "$(grep -c '^".*"' "$signed")" = 4 ] || die "the program, the one beside it, uninstaller and installer are signed: $(cat "$signed")"
-    echo "ok   the program, the one beside it, its uninstaller and the installer are signed"
+    ALLOY_SIGN="echo %1>> \"$(cygpath -w "$signed")\"" sh "$here/scripts/alloy.sh" package exe "$app" || die "exe"
+    [ "$(grep -c '^".*"' "$signed")" = 5 ] || die "the program, the two beside it, uninstaller and installer are signed: $(cat "$signed")"
+    echo "ok   the program, the two beside it, its uninstaller and the installer are signed"
     exit
   fi
-  # Here with a backend in TypeScript too.
-  app=$here/target/parcel-app
-  rm -rf "$app" && cp -r "$here/tests/alloy-parcel" "$app" && echo 'backend = "backend/main.ts"' >> "$app/alloy.toml" && sed "s,\.\./\.\.\",$here\"," "$app/eider.toml" > "$app/new" && mv "$app/new" "$app/eider.toml" || exit 1
   sh "$here/scripts/alloy.sh" package deb "$app" || die "deb"
   # The .rpm is of the same app with a PNG alone, which is larger than any that menus look for.
   app=$here/target/parcel-png
@@ -62,6 +62,7 @@ try)
       got=$(timeout 60 "$program" 2>&1)
       case $got in *"parcel 0.4.2 runs"*) echo "ok   $1" ;; *) die "$1: $got" ;; esac
       helps "$got"
+      case $got in *"the backend runs"*) echo "ok   and its backend" ;; *) die "its backend: $got" ;; esac
     }
     works "it runs"
     # Another program in its place, which runs for a while

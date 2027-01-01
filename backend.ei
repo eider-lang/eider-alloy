@@ -34,8 +34,10 @@ import alloy.command
 import alloy.host
 import alloy.scope
 import alloy.system
+import alloy.win32
+import alloy.winchild
 
-// Linux and macOS
+// Linux and macOS; Windows has alloy.winchild, and of these `send` and `shutdown`
 extern "c" fn socketpair(domain: i32, kind: i32, protocol: i32, out: u64) -> i32
 extern "c" fn send(to: i32, text: List[u8], flags: i32) -> i64
 extern "c" fn setsockopt(of: i32, level: i32, name: i32, value: u64, size: u32) -> i32 // macOS
@@ -137,22 +139,32 @@ fn freed(all: u64, count: usize) uses ffi {
 /// This program's environment, with `more` in place of what has the same names.
 fn surroundings(more: List[(str, String)]) -> List[String] uses ffi {
     let mut out: List[String] = List.new()
-    let at = comptime if sys.OS == "macos" { unsafe { _NSGetEnviron() } } else { clib.address("environ") }
-    let mut all: u64 = if at == 0 { 0 } else { clib.pointer(at, 0) }
-    let mut i: u64 = 0
-    while all != 0 && clib.pointer(all, i) != 0 {
-        let line = utf8.lossy(clib.text(clib.pointer(all, i)))
+    let mut lines: List[String] = List.new()
+    comptime if sys.OS == "windows" { lines = winchild.surroundings() } else { lines = all_around() }
+    for line in lines {
         let mut ours = false
         for (name, value) in more { ours = ours || strings.starts_with(line, "{name}=") }
         if !ours { out.push(line) }
-        i = i + 1
     }
     for (name, value) in more { out.push("{name}={value}") }
     out
 }
 
+fn all_around() -> List[String] uses ffi {
+    let mut out: List[String] = List.new()
+    let at = comptime if sys.OS == "macos" { unsafe { _NSGetEnviron() } } else { clib.address("environ") }
+    let mut all: u64 = if at == 0 { 0 } else { clib.pointer(at, 0) }
+    let mut i: u64 = 0
+    while all != 0 && clib.pointer(all, i) != 0 {
+        out.push(utf8.lossy(clib.text(clib.pointer(all, i))))
+        i = i + 1
+    }
+    out
+}
+
 /// Two ends of a socket. No program that is started gets them, unless it is given one.
 fn pair() -> Option[(i32, i32)] uses ffi {
+    comptime if sys.OS == "windows" { return winchild.pair() }
     let out = unsafe { g_malloc0(8) }
     let failed = unsafe { socketpair(1, if sys.OS == "linux" { 524289 } else { 1 }, 0, out) } // SOCK_STREAM and SOCK_CLOEXEC; macOS: `start`
     let both = (clib.int(out), clib.int(out + 4))
@@ -166,13 +178,16 @@ fn pair() -> Option[(i32, i32)] uses ffi {
     Some(both)
 }
 
+/// Where the script goes, and where its program reads it. Windows gives standard input only what it can read as a file.
+fn script_pipe() -> Option[(i32, i32)] uses ffi { comptime if sys.OS == "windows" { winchild.pipe() } else { pair() } }
+
 /// Writes all of it; false when nobody is at the other end.
 fn sent(to: i32, text: List[u8]) -> bool uses ffi {
     let mut from: usize = 0
     while from < text.len() {
         let end = if text.len() - from > 65536 { from + 65536 } else { text.len() }
         let n = unsafe { send(to, bytes.slice(text, from, end), if sys.OS == "linux" { 16384 } else { 0 }) } // MSG_NOSIGNAL
-        if n <= 0 { return false }
+        if n <= 0 || (sys.OS == "windows" && win32.signed(n as u64) <= 0) { return false }
         from = from + n as usize
     }
     true
@@ -204,6 +219,7 @@ fn answered(id: u64, answer: Result[List[u8], String]) -> List[u8] {
 
 /// Starts a program with `input` and `channel` as its descriptors 0 and `number`. Its process, or 0.
 fn start(program: String, args: List[String], env: List[String], input: i32, channel: i32, number: i32) -> i32 uses ffi {
+    comptime if sys.OS == "windows" { return winchild.start(program, args, env, input, channel) }
     let mut all = List[program]
     all.extend(args)
     let (argv, envp) = (words(all), words(env))
@@ -225,10 +241,18 @@ fn start(program: String, args: List[String], env: List[String], input: i32, cha
     if failed == 0 { pid } else { 0 }
 }
 
-fn closed(file: i32) uses ffi { if file >= 0 { scope.close_it(file) } }
+/// A socket of `pair`.
+fn closed(socket: i32) uses ffi { if socket >= 0 { comptime if sys.OS == "windows" { winchild.close(socket) } else { scope.close_it(socket) } } }
+
+/// Ends the conversation: who waits for more of it gets the end.
+fn hung_up(socket: i32) uses ffi {
+    let end = unsafe { shutdown(socket, 2) }
+    comptime if sys.OS == "windows" { winchild.wake(socket) }
+}
 
 /// How a process has ended, in words; None while it runs.
 fn ended(pid: i32, wait: bool) -> Option[String] uses ffi {
+    comptime if sys.OS == "windows" { return winchild.ended(pid, wait) }
     let out = unsafe { g_malloc0(8) }
     let got = unsafe { waitpid(pid, out, if wait { 0 } else { 1 }) }
     let code = clib.int(out)
@@ -244,7 +268,7 @@ fn buried(pid: i32) -> String uses threads, ffi {
         if let Some(how) = ended(pid, false) { return how }
         let nothing = pause.recv_timeout(10)
     }
-    let sure = unsafe { kill(pid, 9) }
+    comptime if sys.OS == "windows" { winchild.kill(pid) } else { let sure = unsafe { kill(pid, 9) } }
     ended(pid, true).unwrap_or(String.from(""))
 }
 
@@ -329,7 +353,7 @@ impl Backend {
     fn stop(self) uses ffi {
         self.over.store(1, atomic.SeqCst)
         let socket = self.now.get().socket
-        if socket >= 0 { let end = unsafe { shutdown(socket, 2) } }
+        if socket >= 0 { hung_up(socket) }
     }
 
     fn tell(self, place: String, text: String) uses ffi {
@@ -438,14 +462,14 @@ impl Backend {
         let d = self.system.dirs()
         let own = List[d.data, d.config, d.cache, d.state]
         for dir in own { let made = host.folder(dir) }
-        let mut args = rights(self.grants, own, utf8.lossy(host.variable("HOME")))
+        let mut args = rights(self.grants, own, if sys.OS == "windows" { win32.slashes(host.variable("USERPROFILE")) } else { utf8.lossy(host.variable("HOME")) })
         args.push(String.from("--stdin-filename=/app/backend.js")) // the places in its stacks begin with /app/
         args.push(String.from("-"))
         let (ours, theirs) = match pair() {
             Some(p) => p
             None => { return None }
         }
-        let (into, from) = match pair() {
+        let (into, from) = match script_pipe() {
             Some(p) => p
             None => {
                 closed(ours)
@@ -457,15 +481,15 @@ impl Backend {
         let env = surroundings(List[("NODE_CHANNEL_FD", "{number}"), ("NODE_CHANNEL_SERIALIZATION_MODE", String.from("json")), ("ALLOY_DATA", d.data), ("ALLOY_CONFIG", d.config), ("ALLOY_CACHE", d.cache), ("ALLOY_STATE", d.state)])
         let pid = start(self.bao, args, env, from, theirs, number)
         closed(theirs)
-        closed(from)
+        scope.close_it(from)
         if pid == 0 {
             closed(ours)
-            closed(into)
+            scope.close_it(into)
             return None
         }
         self.now.update(|n: Now| -> Now { Now(n.number + 1, ours, false, String.from(""), n.calls) })
-        let given = sent(into, code)
-        closed(into)
+        let given = comptime if sys.OS == "windows" { winchild.fed(into, code) } else { sent(into, code) }
+        scope.close_it(into)
         Some((ours, pid))
     }
 
@@ -479,19 +503,19 @@ impl Backend {
                     let now = current()
                     if now.len() > 0 && now != code {
                         changed.store(1, atomic.SeqCst)
-                        let end = unsafe { shutdown(socket, 2) }
+                        hung_up(socket)
                     }
                 }
             }))
         }
         // `stop` may have come before there was a socket.
-        if self.over.load(atomic.SeqCst) != 0 { let end = unsafe { shutdown(socket, 2) } }
+        if self.over.load(atomic.SeqCst) != 0 { hung_up(socket) }
         let mut told = false
         let mut rest: List[u8] = List.new()
         let mut some: List[u8] = List.new()
         for i in 0..65536 { some.push(0) }
         while true {
-            let n = scope.take(socket, inout some)
+            let n = comptime if sys.OS == "windows" { winchild.take(socket, inout some) } else { scope.take(socket, inout some) }
             if n <= 0 { break }
             let mut look = rest.len()
             rest.extend(bytes.slice(some, 0, n as usize))

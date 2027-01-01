@@ -748,7 +748,7 @@ fn drive[E: engine.Engine](app: App, ui: E) uses threads, ffi {
     let over = atomic.new(0)
     let pause: Chan[bool] = Chan.new()
     let dev = utf8.lossy(host.variable("ALLOY_DEV_ERROR"))
-    let ears = if host.marked("alloy_dev") && dev.len() > 0 { Some(spawn(|| -> () { listen(dev, notes, over, pause) })) } else { None }
+    let ears = if host.marked("alloy_dev") && dev.len() > 0 { Some(spawn(|| -> () { take_notes(dev, notes, over, pause) })) } else { None }
     let mut on = true
     let mut began = host.now()
     while on {
@@ -828,7 +828,7 @@ fn drive[E: engine.Engine](app: App, ui: E) uses threads, ffi {
 
 /// In a development build: waits for what `alloy page` asks, in a file beside that of `alloy dev`, and on macOS, where a
 /// signal would end the app at once, for news in that one and for the file that asks it to end.
-fn listen(at: String, notes: Chan[session.Note], over: atomic.Atomic, pause: Chan[bool]) uses ffi {
+fn take_notes(at: String, notes: Chan[session.Note], over: atomic.Atomic, pause: Chan[bool]) uses ffi {
     let mut before = host.file(at)
     while over.load(atomic.SeqCst) == 0 {
         let nothing = pause.recv_timeout(100)

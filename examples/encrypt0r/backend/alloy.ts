@@ -460,10 +460,10 @@ export const dirs = {
 
 type Call = { id: number; kind: 'once' | 'many' | 'raw' | 'on'; name: string; input: string; window: string }
 
-/** An error and its stack, with the files as they are below the app's directory: backend.ei calls the script /app/backend.js. */
+/** An error and its stack, with the files as they are below the app's directory: backend.ei calls the script /app/backend.js, which is on a drive in Windows. */
 function told(error: unknown): [message: string, stack: string] {
   if (!(error instanceof Error)) return [String(error), '']
-  return [`${error.name}: ${error.message}`, (error.stack ?? '').replaceAll(/(^|[@( ])\/app\//gm, '$1')]
+  return [`${error.name}: ${error.message}`, (error.stack ?? '').replaceAll(/(^|[@( ])(?:[A-Za-z]:)?\/app\//gm, '$1')]
 }
 
 function send(kind: string, id: number, text: string, stack = '') {

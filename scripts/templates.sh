@@ -9,8 +9,7 @@
 # Needs Node and npm, and what scripts/window.sh needs. ALLOY_JOBS: how many at a time (default 4).
 here=$(cd "$(dirname "$0")/.." && pwd -P)
 . "$here/scripts/window.sh"
-typescript=typescript; [ -z "$exe" ] || typescript= # not on Windows yet
-all=${*:-html react vue solid svelte preact lit $typescript}
+all=${*:-html react vue solid svelte preact lit typescript}
 have=
 for e in $engines; do has_engine "$e" && have="$have $e"; done
 engines=$have
@@ -33,11 +32,12 @@ live() { # beside the template's own page, a component that uses the helpers for
   sed "s#</body>#<script type=\"module\" src=\"/src/$part\"></script></body>#" "$T/new-$1/index.html" > "$T/$1.html" && cat "$T/$1.html" > "$T/new-$1/index.html"
 }
 typescript() {
+  at=$T; [ -z "$exe" ] || at=$(cygpath -ml "$T") # for what stands in files
   app=$T/new-typescript out=${ALLOY_OUT:-$T/new-typescript/target}
   sh "$here/scripts/alloy.sh" new react "$app" --typescript &&
   sed 's/^    app.run()$/    app.grant("main", List["greet", "when", "nothing", "echo", "older", "refused", "wait", "stopped", "keep", "granted", "outside", "program", "pid", "end", "crash", "toString", "made", "tell", "count", "letters", "turned", "broken", "told", "chosen", "able", "context", "pick", "folder", "question", "second", "looks", "away", "release", "copy", "remind", "enough", "browse", "icon", "has"])\n    app.run()/' "$app/main.ei" > "$T/ts.ei" && cat "$T/ts.ei" > "$app/main.ei" &&
-  cp "$here/tests/templates/backend/main.ts" "$app/backend/" && cp "$here/tests/templates/backend/types.ts" "$app/src/" && mkdir -p "$app/public" && cp "$here"/tests/templates/backend/second.* "$app/public/" && mkdir "$T/chosen" && printf "of a" > "$T/chosen/a.txt" && sed "s#GRANTED#$T/granted#; s#CHOSEN#$T/chosen#g" "$here/tests/templates/backend/backend.test.js" > "$app/tests/backend.test.js" &&
-  sed -i.old "s#^backend = .*#&\\nbackend_allow = \"write:$T/granted\"#" "$app/alloy.toml" &&
+  cp "$here/tests/templates/backend/main.ts" "$app/backend/" && cp "$here/tests/templates/backend/types.ts" "$app/src/" && mkdir -p "$app/public" && cp "$here"/tests/templates/backend/second.* "$app/public/" && mkdir "$T/chosen" && printf "of a" > "$T/chosen/a.txt" && sed "s#GRANTED#$at/granted#; s#CHOSEN#$at/chosen#g" "$here/tests/templates/backend/backend.test.js" > "$app/tests/backend.test.js" &&
+  sed -i.old "s#^backend = .*#&\\nbackend_allow = \"write:$at/granted\"#" "$app/alloy.toml" &&
   sh "$here/scripts/alloy.sh" test "$app" || return 1
   # `backend.test.js` ran last of the two, and its last report is that of a command which has thrown.
   log=$(find "$out/new-typescript.build/test.home" -name reports.log)

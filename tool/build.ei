@@ -38,7 +38,7 @@ pub fn find(dir: String) -> Result[App, error.Failure] uses io, fs {
 /// The programs that go beside the app (`programs` of alloy.toml, and bao for a backend): the name of each, and its file.
 pub fn others(a: App) -> Result[List[(String, String)], error.Failure] uses io, fs, net {
     let mut out: List[(String, String)] = List.new()
-    if a.about.backend.len() > 0 { out.push((String.from("bao"), bao.file()?)) }
+    if a.about.backend.len() > 0 { out.push((win.program(String.from("bao")), bao.file()?)) }
     for word in strings.fields(a.about.programs) {
         let absolute = strings.starts_with(word, "/") || (word.len() > 1 && word.bytes()[1] == 58)
         let mut from = if absolute { word } else { "{a.dir}/{word}" }
@@ -194,7 +194,8 @@ fn known(a: App, build: String) -> String {
 fn scripted(a: App) -> String {
     if a.about.backend.len() == 0 { return String.from("") }
     let name = if sys.OS == "macos" { "_alloy_backend" } else { "alloy_backend" }
-    ".globl {name}\n{name}:\n.incbin \"backend.js\"\n.byte 0\n"
+    let place = if win.on() { ".section .drectve,\"yn\"\n.ascii \" -export:alloy_backend,data\"\n.section .rdata,\"dr\"\n" } else { "" }
+    "{place}.globl {name}\n{name}:\n.incbin \"backend.js\"\n.byte 0\n"
 }
 
 /// The engine's functions are found while the program runs. The linker has to be told that they will be there: a library with their

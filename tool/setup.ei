@@ -7,6 +7,7 @@ import std.error
 import std.fs
 import std.io
 import std.strings
+import alloy_tool.bao
 import alloy_tool.build
 import alloy_tool.manifest
 import alloy_tool.package
@@ -36,8 +37,8 @@ pub fn title(name: String) -> String {
 }
 
 /// What the script is made of. `program` is the file that is installed as `<name>.exe`; `sign` is a batch file, or nothing;
-/// `others` are the programs beside it, each with its name and file.
-pub type Parts = { name: String, program: String, icon: String, to: String, sign: String, arch: String, size: u64, others: List[(String, String)] }
+/// `others` are the programs beside it, each with its name and file, and `texts` a directory with the licences of bao, or nothing.
+pub type Parts = { name: String, program: String, icon: String, to: String, sign: String, arch: String, size: u64, others: List[(String, String)], texts: String }
 
 const WEBVIEW2: str = "Microsoft\\EdgeUpdate\\Clients\\{{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}}"
 
@@ -76,6 +77,8 @@ pub fn script(about: manifest.Manifest, p: Parts) -> String {
         out.append("MessageBox MB_ICONSTOP \"{one} is running. Close the app, and start this again.\" /SD IDOK\nSetErrorLevel 2\nAbort\nfree{i}:\n")
         out.append("Delete \"$INSTDIR\\{one}.old\"\nDelete \"$INSTDIR\\{one}.update\"\nClearErrors\nFile \"/oname={one}\" {quoted(file)}\nIfErrors 0 written{i}\nSetErrorLevel 2\nAbort\nwritten{i}:\n")
     }
+    let texts = quoted("{p.texts}\\*")
+    if p.texts.len() > 0 { out.append("RMDir /r \"$INSTDIR\\bao\"\nSetOutPath \"$INSTDIR\\bao\"\nFile /r {texts}\nSetOutPath $INSTDIR\n") }
     if about.replaces.len() > 0 { for e in List["", ".gone", ".old", ".update"] { out.append("Delete \"$INSTDIR\\{about.replaces}.exe{e}\"\n") } }
     out.append("WriteUninstaller \"$INSTDIR\\uninstall.exe\"\nCreateShortcut \"$SMPROGRAMS\\{name}.lnk\" \"$INSTDIR\\{exe}\" \"\" \"$INSTDIR\\{exe}\" 0 SW_SHOWNORMAL \"\" {quoted(package.plain(about.description))}\n")
     for (key, value) in List[("DisplayName", shown), ("DisplayVersion", quoted(about.version)), ("Publisher", quoted(maker)), ("URLInfoAbout", quoted(package.plain(about.homepage))), ("DisplayIcon", "\"$INSTDIR\\{exe}\""), ("InstallLocation", String.from("$INSTDIR")), ("UninstallString", String.from("'\"$INSTDIR\\uninstall.exe\"'")), ("QuietUninstallString", String.from("'\"$INSTDIR\\uninstall.exe\" /S'"))] {
@@ -108,6 +111,7 @@ pub fn script(about: manifest.Manifest, p: Parts) -> String {
         out.append("again{i}:\nDelete \"$INSTDIR\\{one}\"\nIfFileExists \"$INSTDIR\\{one}\" 0 closed{i}\nMessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION \"{one} is running. Close the app, and try again.\" /SD IDCANCEL IDRETRY again{i}\nSetErrorLevel 2\nAbort\nclosed{i}:\n")
         for e in List[".gone", ".old", ".update"] { out.append("Delete \"$INSTDIR\\{one}{e}\"\n") }
     }
+    if p.texts.len() > 0 { out.push_str("RMDir /r \"$INSTDIR\\bao\"\n") }
     out.append("Delete \"$INSTDIR\\uninstall.exe\"\nRMDir $INSTDIR\nDelete \"$SMPROGRAMS\\{name}.lnk\"\n")
     let links = strings.fields(about.links)
     for i in 0..links.len() { // unless another app has it now
@@ -193,7 +197,14 @@ pub fn pack(a: build.App, name: String) -> Result[String, error.Failure] uses io
         size = size + ((fs.stat(file.bytes())?.size + 1023) / 1024) as u64
         others.push((one, backward(file)))
     }
-    let text = script(a.about, Parts(a.name, backward(program), icon, backward(to), signer(a.out)?, arch, size, others))
+    let mut texts = String.from("")
+    if a.about.backend.len() > 0 {
+        texts = "{a.out}/setup/bao"
+        let gone = fs.remove_all(texts.bytes())
+        let put = bao.put_licences(bao.file()?, texts)?
+        texts = backward(texts)
+    }
+    let text = script(a.about, Parts(a.name, backward(program), icon, backward(to), signer(a.out)?, arch, size, others, texts))
     let file = "{a.out}/setup.nsi"
     let wrote = fs.write_text(file.bytes(), text)?
     let made = package.step(List[make.bytes(), "-V2".bytes(), "-INPUTCHARSET".bytes(), "UTF8".bytes(), backward(file).bytes()])?

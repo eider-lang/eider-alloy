@@ -20,11 +20,11 @@ extern "c" fn _write(file: i32, text: List[u8]) -> i32
 extern "c" fn _commit(file: i32) -> i32
 pub extern "c" fn CloseHandle(handle: u64) -> i32
 extern "c" fn CommandLineToArgvW(line: u64, count: u64) -> u64
-extern "c" fn CreateProcessW(program: u64, line: u64, process: u64, thread: u64, inherit: i32, flags: u32, env: u64, dir: u64, how: u64, out: u64) -> i32
+pub extern "c" fn CreateProcessW(program: u64, line: u64, process: u64, thread: u64, inherit: i32, flags: u32, env: u64, dir: u64, how: u64, out: u64) -> i32
 pub extern "c" fn DestroyWindow(window: u64) -> i32
 extern "c" fn GetCommandLineW() -> u64
 extern "c" fn GetCurrentProcessId() -> u32
-extern "c" fn GetExitCodeProcess(process: u64, code: u64) -> i32
+pub extern "c" fn GetExitCodeProcess(process: u64, code: u64) -> i32
 extern "c" fn GetFileAttributesW(path: u64) -> u32
 extern "c" fn GetFullPathNameW(path: u64, most: u32, into: u64, name: u64) -> u32
 extern "c" fn GetModuleFileNameW(library: u64, into: u64, most: u32) -> u32
@@ -37,7 +37,7 @@ extern "c" fn QueryPerformanceFrequency(into: u64) -> i32
 extern "c" fn SHCreateDirectoryExW(window: u64, path: u64, security: u64) -> i32
 extern "c" fn SetProcessDpiAwarenessContext(how: u64) -> i32
 extern "c" fn SetEvent(event: u64) -> i32
-extern "c" fn DeleteFileW(path: u64) -> i32
+pub extern "c" fn DeleteFileW(path: u64) -> i32
 extern "c" fn execv(path: u64, words: u64) -> i32
 extern "c" fn fflush(stream: u64) -> i32
 extern "c" fn g_canonicalize_filename(name: u64, from: u64) -> u64

@@ -22,6 +22,7 @@ import alloy.patch
 import alloy.scope
 import alloy.update
 import alloy.win32
+import alloy.winchild
 import alloy.winscope
 
 // libsoup comes with WebKitGTK.
@@ -36,9 +37,7 @@ extern "c" fn rename(from: u64, to: u64) -> i32
 extern "c" fn access(path: u64, how: i32) -> i32
 extern "c" fn gethostuuid(out: u64, wait: u64) -> i32 // macOS
 // Windows
-extern "c" fn CreatePipe(from: u64, to: u64, security: u64, size: u32) -> i32
 extern "c" fn SetErrorMode(mode: u32) -> u32
-extern "c" fn SetHandleInformation(handle: u64, which: u32, to: u32) -> i32
 extern "c" fn WinHttpCloseHandle(handle: u64) -> i32
 extern "c" fn WinHttpConnect(session: u64, host: u64, port: u32, none: u32) -> u64
 extern "c" fn WinHttpCrackUrl(url: u64, size: u32, how: u32, out: u64) -> i32

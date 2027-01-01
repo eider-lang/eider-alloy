@@ -69,7 +69,10 @@ pub fn of_file(path: String) -> (Scope, String) {
 pub fn close_it(file: i32) uses ffi { comptime if sys.OS == "windows" { winscope.close(file as u64) } else { let done = unsafe { close(file) } } }
 
 /// What there is to read of an open file, a socket or a pipe: how much of `into` it filled; 0 at its end.
-pub fn take(file: i32, inout into: List[u8]) -> i64 uses ffi { comptime if sys.OS == "windows" { 0 } else { unsafe { read(file, inout into) } } }
+pub fn take(file: i32, inout into: List[u8]) -> i64 uses ffi { comptime if sys.OS == "windows" { winscope.part(file as u64, inout into) } else { unsafe { read(file, inout into) } } }
+
+/// Goes to a place in an open file, counted from its start (`how` 0) or its end (2). Where that is, or -1.
+fn sought(file: i32, to: i64, how: i32) -> i64 uses ffi { comptime if sys.OS == "windows" { winscope.seek(file as u64, to, how as u32) } else { unsafe { lseek(file, to, how) } } }
 
 fn cloexec() -> i32 { comptime if sys.OS == "macos" { 16777216 } else { CLOEXEC } }
 
@@ -223,16 +226,15 @@ impl Scope {
 
     /// `shared`: a document of the user's, with the rights that it had, and not for this user alone.
     fn put(self, name: String, data: List[u8], shared: bool) -> Result[(), String] uses ffi {
-        comptime if sys.OS == "windows" { return if winscope.write(self.root, name, data) { Ok(()) } else { Err("cannot write {name}") } }
         let f = self.writer(name, shared)?
         if f.keep(f.add(data)) { Ok(()) } else { Err("cannot write {name}") }
     }
 
-    /// A file to read in parts, from byte `at` on. Not on Windows.
+    /// A file to read in parts, from byte `at` on.
     fn reader(self, name: String, at: i64) -> Result[Flow, String] uses ffi {
-        comptime if sys.OS == "windows" { return Err("cannot read {name} in parts") }
-        let file = self.open(name, 0)?
-        let moved = unsafe { lseek(file, at, 0) }
+        let file = comptime if sys.OS == "windows" { winscope.open(self.root, name, false) as i32 } else { self.open(name, 0)? }
+        if sys.OS == "windows" && file == 0 { return Err("cannot open {name}") }
+        let moved = sought(file, at, 0)
         if moved < 0 {
             close_it(file)
             return Err("cannot read {name}")
@@ -240,9 +242,16 @@ impl Scope {
         Ok(Flow(-1, file, 0, 0))
     }
 
-    /// As `put`, in parts: `keep` puts it in the place of the old one. Not on Windows.
+    /// As `put`, in parts: `keep` puts it in the place of the old one.
     fn writer(self, name: String, shared: bool) -> Result[Flow, String] uses ffi {
-        comptime if sys.OS == "windows" { return Err("cannot write {name} in parts") }
+        comptime if sys.OS == "windows" {
+            let (dir, file, last) = winscope.begin(self.root, name)
+            let old = unsafe { g_strndup(last) }
+            let out = Flow(dir as i32, file as i32, 0, old)
+            if file != 0 { return Ok(out) }
+            let gone = out.keep(false)
+            return Err("cannot write {name}")
+        }
         let (dir, last) = self.parent(name)?
         let mut fresh = ".alloy-".bytes()
         comptime if sys.OS == "macos" { fresh.extend("XXXXXXXX".bytes()) } else { for b in clib.random(8) { fresh.push(97 + b % 26) } }
@@ -335,7 +344,7 @@ impl Flow {
 
     fn add(self, data: List[u8]) -> bool uses ffi {
         let mut from: usize = 0
-        comptime if sys.OS != "windows" {
+        comptime if sys.OS == "windows" { return winscope.add(self.file as u64, data) } else {
             while from < data.len() {
                 let to = if data.len() - from > 1048576 { from + 1048576 } else { data.len() }
                 let n = unsafe { write(self.file, bytes.slice(data, from, to)) }
@@ -348,11 +357,15 @@ impl Flow {
 
     /// Ends it, once. What was written is then the file, all of it, or with `ok` false it is gone. Whether the file is now the new one.
     fn keep(self, ok: bool) -> bool uses ffi {
-        comptime if sys.OS == "windows" { false } else {
-            if self.dir < 0 {
-                close_it(self.file)
-                return ok
-            }
+        if self.dir < 0 {
+            close_it(self.file)
+            return ok
+        }
+        comptime if sys.OS == "windows" {
+            let done = winscope.finish(self.dir as u64, self.file as u64, clib.text(self.old), ok)
+            unsafe { g_free(self.old) }
+            done
+        } else {
             let mut done = ok && self.file >= 0
             if done { done = unsafe { fsync(self.file) == 0 } }
             if self.file >= 0 { close_it(self.file) }
@@ -407,7 +420,7 @@ impl File {
     /// How many bytes it has.
     fn size(self) -> Result[i64, String] uses ffi {
         let f = self.reader(0)?
-        let n = comptime if sys.OS == "windows" { -1 as i64 } else { unsafe { lseek(f.file, 0, 2) } }
+        let n = sought(f.file, 0, 2)
         let done = f.keep(true)
         if n < 0 { Err("cannot read {self.name}") } else { Ok(n) }
     }
