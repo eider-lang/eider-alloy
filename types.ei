@@ -14,18 +14,18 @@ import core.sys
 import std.serialization
 
 /// `name`: the name of the type in TypeScript.
-pub attr ts { name: str = "" }
+attr ts { name: str = "" }
 
 /// The named types met so far, each once.
-pub type Defs = { names: List[str], bodies: List[String], depth: i32 }
+type Defs = { names: List[str], bodies: List[String], depth: i32 }
 
-pub fn defs() -> Defs { Defs(List.new(), List.new(), 0) }
+fn defs() -> Defs { Defs(List.new(), List.new(), 0) }
 
 /// JavaScript has one kind of number, exact for integers up to this. A larger one is refused, not rounded.
-const SAFE: u64 = 9007199254740991
+private const SAFE: u64 = 9007199254740991
 
 @[derive]
-pub trait Typed {
+trait Typed {
     /// The type as TypeScript.
     fn ts(inout into: Defs) -> String {
         comptime if attr[ts](Self).name == "" {
@@ -69,18 +69,18 @@ pub trait Typed {
     }
 }
 
-pub fn of[T: Typed](inout into: Defs) -> String { T.ts(inout into) }
+fn of[T: Typed](inout into: Defs) -> String { T.ts(inout into) }
 
-fn may_miss[T: Typed]() -> bool { T.optional() }
+private fn may_miss[T: Typed]() -> bool { T.optional() }
 
-fn quoted(name: List[u8]) -> String {
+private fn quoted(name: List[u8]) -> String {
     let mut out = String.from("'")
     out.append(sys.to_string(name))
     out.push_str("'")
     out
 }
 
-fn body[T](inout into: Defs) -> String {
+private fn body[T](inout into: Defs) -> String {
     let rule = serialization.pick("json", attr[serialization](T).rename_all, attr[json](T).rename_all, "")
     let mut out = String.from("")
     comptime if is_enum_type[T] {
@@ -221,7 +221,7 @@ impl[T: Typed] Typed for Box[T] {
 }
 
 /// For a command without an argument or without an answer: `Ok(types.Nothing)`.
-pub type Empty = | Nothing
+type Empty = | Nothing
 
 impl serialization.Serialize for Empty {
     fn serialize[S: serialization.Serializer](self, inout s: S) -> Result[(), serialization.Error] { s.none() }

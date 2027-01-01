@@ -19,10 +19,10 @@ import alloy_tool.fault
 import alloy_tool.run
 import alloy_tool.win
 
-fn say(what: String) uses io { io.errln("alloy: {what}".bytes()) }
+private fn say(what: String) uses io { io.errln("alloy: {what}".bytes()) }
 
 /// Whether something listens at an address like http://localhost:5173/.
-fn answers(url: String) -> bool uses net, io {
+private fn answers(url: String) -> bool uses net, io {
     let rest = strings.trim_prefix(strings.trim_prefix(url, "http://"), "https://")
     let host = strings.split(rest, "/")[0]
     let (name, port) = strings.split_once(host, ":").unwrap_or((host, String.from("80")))
@@ -37,14 +37,14 @@ fn answers(url: String) -> bool uses net, io {
 }
 
 /// A number for what is in a file (FNV-1a).
-fn content(file: List[u8]) -> u64 uses fs {
+private fn content(file: List[u8]) -> u64 uses fs {
     let mut h: u64 = 2166136261
     for b in fs.read(file).unwrap_or(List.new()) { h = ((h ^ (b as u64)) * 16777619) % 4294967296 }
     h
 }
 
 /// All sources and when they changed, as one text; with `read`, what is in them instead.
-fn sources(a: build.App, page: bool, read: bool) -> String uses io, fs, net {
+private fn sources(a: build.App, page: bool, read: bool) -> String uses io, fs, net {
     let mut out = String.from("")
     let scripts = utf8.lossy(fs.dirname(a.about.backend.bytes()))
     for f in fs.walk(a.dir.bytes(), List["node_modules".bytes(), "target".bytes(), "dist".bytes(), ".git".bytes(), "src".bytes()]).unwrap_or(List.new()) {
@@ -64,7 +64,7 @@ fn sources(a: build.App, page: bool, read: bool) -> String uses io, fs, net {
 }
 
 /// Whether a file has nothing in it now that had something before.
-fn emptied(before: String, now: String) -> bool {
+private fn emptied(before: String, now: String) -> bool {
     for line in strings.lines(now) {
         let words = strings.split(line, " ")
         if words.len() < 3 || words[words.len() - 2] != String.from("0") { continue }
@@ -75,7 +75,7 @@ fn emptied(before: String, now: String) -> bool {
 }
 
 /// The same for what the backend may be made of: it can import from anywhere in the app.
-fn scripts(a: build.App) -> String uses fs {
+private fn scripts(a: build.App) -> String uses fs {
     let mut out = String.from("")
     if a.about.backend.len() == 0 { return out }
     for f in fs.walk(a.dir.bytes(), List["node_modules".bytes(), "target".bytes(), "dist".bytes(), ".git".bytes()]).unwrap_or(List.new()) {
@@ -88,7 +88,7 @@ fn scripts(a: build.App) -> String uses fs {
 }
 
 /// Where there is no display, one that nobody sees: `alloy page` can look at it. Its number, or "" when there is a display.
-fn display(a: build.App, inout made: List[child.Child]) -> Result[String, error.Failure] uses io, fs, net, clock {
+private fn display(a: build.App, inout made: List[child.Child]) -> Result[String, error.Failure] uses io, fs, net, clock {
     if sys.OS != "linux" || build.variable("DISPLAY").len() > 0 || build.variable("WAYLAND_DISPLAY").len() > 0 { return Ok(String.from("")) }
     if !run.has("Xvfb") { return error.fail("there is no display here, and no Xvfb, which makes one") }
     let said = "{a.out}/display"
@@ -108,7 +108,7 @@ fn display(a: build.App, inout made: List[child.Child]) -> Result[String, error.
     error.fail("Xvfb did not start")
 }
 
-fn start(a: build.App, url: String, display: String) -> Result[child.Child, error.Failure] uses io, fs, net {
+private fn start(a: build.App, url: String, display: String) -> Result[child.Child, error.Failure] uses io, fs, net {
     let gone = fs.remove_all("{a.out}/error.txt.stop".bytes())
     let mut o = child.options().with_cwd(a.dir.bytes()).with_env("ALLOY_DEV_URL".bytes(), url.bytes()).with_env("ALLOY_DEV_ERROR".bytes(), "{a.out}/error.txt".bytes()).with_env("ALLOY_DEV_BACKEND".bytes(), bao.script(a).bytes())
     if display.len() > 0 { o = o.with_env("DISPLAY".bytes(), display.bytes()) }
@@ -117,7 +117,7 @@ fn start(a: build.App, url: String, display: String) -> Result[child.Child, erro
 
 /// Ends the app. Windows has no signal for it, and on macOS one ends it on the spot, so there the app looks for a file (alloy/shell.ei, and `listen` in
 /// alloy.ei), and has three seconds.
-fn stop(a: build.App, app: child.Child) uses io, fs, net, clock {
+private fn stop(a: build.App, app: child.Child) uses io, fs, net, clock {
     if sys.OS != "linux" {
         let wrote = fs.write_text("{a.out}/error.txt.stop".bytes(), "")
         for i in 0..60 {
@@ -130,21 +130,21 @@ fn stop(a: build.App, app: child.Child) uses io, fs, net, clock {
 }
 
 /// Tells the running app what is wrong with its new code, or that nothing is.
-fn show(a: build.App, app: child.Child, why: String) uses io, fs, net {
+private fn show(a: build.App, app: child.Child, why: String) uses io, fs, net {
     let wrote = fs.write_text("{a.out}/error.txt".bytes(), why)
     if sys.OS != "linux" { return } // it looks at the file itself
     let told = child.kill(app.pid, signal.HUP)
 }
 
 /// Whether `alloy dev` runs for this app: it may still be building.
-pub fn runs(a: build.App) -> bool uses io, fs, net {
+fn runs(a: build.App) -> bool uses io, fs, net {
     let pid = fs.read_text("{a.out}/error.txt.pid".bytes()).unwrap_or(String.from(""))
     if pid.len() == 0 { return false }
     if win.on() { return true } // it takes the file away when it ends
     child.kill(strings.parse_i64(pid).unwrap_or(2147483647) as i32, 0).is_ok()
 }
 
-pub fn run_it(a: build.App, home: String) -> Result[i32, error.Failure] uses io, fs, net, clock {
+fn run_it(a: build.App, home: String) -> Result[i32, error.Failure] uses io, fs, net, clock {
     let old = fs.remove_all("{a.out}/error.txt.ask".bytes())
     let wrote = fs.write_text("{a.out}/error.txt.pid".bytes(), "{child.id()}")
     let out = follow(a, home)
@@ -152,7 +152,7 @@ pub fn run_it(a: build.App, home: String) -> Result[i32, error.Failure] uses io,
     out
 }
 
-fn follow(a: build.App, home: String) -> Result[i32, error.Failure] uses io, fs, net, clock {
+private fn follow(a: build.App, home: String) -> Result[i32, error.Failure] uses io, fs, net, clock {
     for s in List[signal.INT, signal.TERM] { let w = signal.watch(s)? }
     let served = fs.exists("{a.dir}/package.json".bytes())
     let mut url = String.from("")
@@ -190,7 +190,7 @@ fn follow(a: build.App, home: String) -> Result[i32, error.Failure] uses io, fs,
     out
 }
 
-fn watch(a: build.App, url: String, page: bool, display: String) -> Result[i32, error.Failure] uses io, fs, net, clock {
+private fn watch(a: build.App, url: String, page: bool, display: String) -> Result[i32, error.Failure] uses io, fs, net, clock {
     let none = fs.write_text("{a.out}/error.txt".bytes(), "")
     let mut seen = sources(a, page, false)
     let mut built = sources(a, page, true)

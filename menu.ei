@@ -10,36 +10,36 @@
 
 import std.bytes
 
-pub type Item =
+type Item =
     | Entry(id: String, label: String, key: String, enabled: bool, checked: Option[bool])
     | Sub(label: String, items: List[Item])
     | Line
     | Standard(what: str)  // labelled by the system, and done by Alloy
 
 /// An entry. `key` is its shortcut or "": "CmdOrCtrl+Shift+S", "F5".
-pub fn item(id: str, label: str, key: str) -> Item { Entry(String.from(id), String.from(label), String.from(key), true, None) }
+fn item(id: str, label: str, key: str) -> Item { Entry(String.from(id), String.from(label), String.from(key), true, None) }
 
 /// An entry with a check mark. A click does not change it: the app does (`Menus.check`).
-pub fn check(id: str, label: str, key: str, on: bool) -> Item { Entry(String.from(id), String.from(label), String.from(key), true, Some(on)) }
+fn check(id: str, label: str, key: str, on: bool) -> Item { Entry(String.from(id), String.from(label), String.from(key), true, Some(on)) }
 
-pub fn sub(label: str, items: List[Item]) -> Item { Sub(String.from(label), items) }
-pub fn line() -> Item { Line }
-pub fn quit() -> Item { Standard("quit") }
-pub fn close() -> Item { Standard("close") }
-pub fn undo() -> Item { Standard("undo") }
-pub fn redo() -> Item { Standard("redo") }
-pub fn cut() -> Item { Standard("cut") }
-pub fn copy() -> Item { Standard("copy") }
-pub fn paste() -> Item { Standard("paste") }
-pub fn select_all() -> Item { Standard("select_all") }
+fn sub(label: str, items: List[Item]) -> Item { Sub(String.from(label), items) }
+fn line() -> Item { Line }
+fn quit() -> Item { Standard("quit") }
+fn close() -> Item { Standard("close") }
+fn undo() -> Item { Standard("undo") }
+fn redo() -> Item { Standard("redo") }
+fn cut() -> Item { Standard("cut") }
+fn copy() -> Item { Standard("copy") }
+fn paste() -> Item { Standard("paste") }
+fn select_all() -> Item { Standard("select_all") }
 
 /// The usual Edit menu. Text fields have these shortcuts without it, except on macOS.
-pub fn edit() -> Item {
+fn edit() -> Item {
     sub("Edit", List[undo(), redo(), line(), cut(), copy(), paste(), line(), select_all()])
 }
 
 /// The same menu with its entry `id` changed.
-pub fn marked(items: List[Item], id: String, enabled: Option[bool], checked: Option[bool]) -> List[Item] {
+fn marked(items: List[Item], id: String, enabled: Option[bool], checked: Option[bool]) -> List[Item] {
     let mut out: List[Item] = List.new()
     for item in items {
         out.push(match item {
@@ -52,7 +52,7 @@ pub fn marked(items: List[Item], id: String, enabled: Option[bool], checked: Opt
 }
 
 /// The name and the shortcut of a standard entry, as GTK has them, and WebKit's name for what it does.
-pub fn standard(what: str) -> (str, str, str) {
+fn standard(what: str) -> (str, str, str) {
     if what == "quit" { return ("_Quit", "CmdOrCtrl+Q", "") }
     if what == "close" { return ("_Close", "CmdOrCtrl+W", "") }
     if what == "undo" { return ("_Undo", "CmdOrCtrl+Z", "Undo") }
@@ -64,7 +64,7 @@ pub fn standard(what: str) -> (str, str, str) {
 }
 
 /// A shortcut as GTK writes it: "<Control><Shift>s". None when it is not one.
-pub fn gtk_key(key: List[u8]) -> Option[List[u8]] {
+fn gtk_key(key: List[u8]) -> Option[List[u8]] {
     let mut out: List[u8] = List.new()
     let words = bytes.split(key, 43)
     for i in 0..words.len() {
@@ -97,7 +97,7 @@ pub fn gtk_key(key: List[u8]) -> Option[List[u8]] {
 }
 
 /// A shortcut as AppKit takes it: a sign, and the keys that are held with it as a mask. None when it is not one.
-pub fn mac_key(key: List[u8]) -> Option[(List[u8], u64)] {
+fn mac_key(key: List[u8]) -> Option[(List[u8], u64)] {
     let words = bytes.split(key, 43)
     let mut held: u64 = 0
     for i in 0..words.len() {
@@ -116,7 +116,7 @@ pub fn mac_key(key: List[u8]) -> Option[(List[u8], u64)] {
     None
 }
 
-fn mac_named(w: List[u8]) -> Option[List[u8]] {
+private fn mac_named(w: List[u8]) -> Option[List[u8]] {
     for (name, sign) in List[("plus", 43 as u8), ("enter", 13), ("return", 13), ("escape", 27), ("esc", 27), ("tab", 9), ("space", 32), ("backspace", 8)] { if w == name.bytes() { return Some(List[sign]) } }
     // AppKit's signs for the others are U+F700 and on.
     for (name, at) in List[("up", 0 as u64), ("down", 1), ("left", 2), ("right", 3), ("insert", 39), ("delete", 40), ("home", 41), ("end", 43), ("pageup", 44), ("pagedown", 45)] { if w == name.bytes() { return Some(private(at)) } }
@@ -128,7 +128,7 @@ fn mac_named(w: List[u8]) -> Option[List[u8]] {
 
 /// A shortcut as macOS takes it for an app in the background: the number of the key by its place on a US keyboard, and those that are held with it, as
 /// Carbon has them. None when it is not one.
-pub fn mac_code(key: List[u8]) -> Option[(u32, u32)] {
+fn mac_code(key: List[u8]) -> Option[(u32, u32)] {
     let words = bytes.split(key, 43)
     let mut held: u32 = 0
     for i in 0..words.len() {
@@ -146,7 +146,7 @@ pub fn mac_code(key: List[u8]) -> Option[(u32, u32)] {
     None
 }
 
-fn mac_place(w: List[u8]) -> Option[u32] {
+private fn mac_place(w: List[u8]) -> Option[u32] {
     if w.len() == 1 && w[0] > 32 {
         let at = bytes.find_byte("asdfhgzxcv bqweryt123465=97-80]ou[ip lj'k;\\,/nm.".bytes(), w[0], 0)
         return match at {
@@ -165,7 +165,7 @@ fn mac_place(w: List[u8]) -> Option[u32] {
 
 /// A shortcut as Windows takes it: the number of the key, and those that are held with it as RegisterHotKey has them: 1 for Alt, 2 for Ctrl, 4 for
 /// Shift, 8 for the Windows key. None when it is not one.
-pub fn win_key(key: List[u8]) -> Option[(u32, u32)] {
+fn win_key(key: List[u8]) -> Option[(u32, u32)] {
     let words = bytes.split(key, 43)
     let mut held: u32 = 0
     for i in 0..words.len() {
@@ -183,7 +183,7 @@ pub fn win_key(key: List[u8]) -> Option[(u32, u32)] {
     None
 }
 
-fn win_named(w: List[u8]) -> Option[u32] {
+private fn win_named(w: List[u8]) -> Option[u32] {
     if w.len() == 1 {
         let c = w[0] as u32
         if c >= 97 && c <= 122 { return Some(c - 32) }
@@ -199,7 +199,7 @@ fn win_named(w: List[u8]) -> Option[u32] {
 }
 
 /// A shortcut as people read it in a menu on Windows: "Ctrl+Shift+S".
-pub fn win_label(key: List[u8]) -> List[u8] {
+fn win_label(key: List[u8]) -> List[u8] {
     let mut out: List[u8] = List.new()
     for word in bytes.split(key, 43) {
         if out.len() > 0 { out.push(43) }
@@ -212,15 +212,15 @@ pub fn win_label(key: List[u8]) -> List[u8] {
 }
 
 /// U+F700 + n in UTF-8.
-fn private(n: u64) -> List[u8] { List[239 as u8, 156, (128 + n) as u8] }
+private fn private(n: u64) -> List[u8] { List[239 as u8, 156, (128 + n) as u8] }
 
-fn lower(b: List[u8]) -> List[u8] {
+private fn lower(b: List[u8]) -> List[u8] {
     let mut out: List[u8] = List.new()
     for c in b { out.push(if c >= 65 && c <= 90 { c + 32 } else { c }) }
     out
 }
 
-fn sign(c: u8) -> Option[str] {
+private fn sign(c: u8) -> Option[str] {
     if c == 44 { return Some("comma") }
     if c == 45 { return Some("minus") }
     if c == 46 { return Some("period") }
@@ -229,7 +229,7 @@ fn sign(c: u8) -> Option[str] {
     None
 }
 
-fn named(w: List[u8]) -> Option[List[u8]] {
+private fn named(w: List[u8]) -> Option[List[u8]] {
     for (ours, theirs) in List[
         ("plus", "plus"), ("enter", "Return"), ("return", "Return"), ("escape", "Escape"), ("esc", "Escape"), ("tab", "Tab"),
         ("space", "space"), ("backspace", "BackSpace"), ("delete", "Delete"), ("insert", "Insert"), ("home", "Home"), ("end", "End"),

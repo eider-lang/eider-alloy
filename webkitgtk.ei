@@ -23,127 +23,127 @@ import alloy.gtk
 import alloy.host
 import alloy.menu
 
-extern "c" fn dlerror() -> u64
-extern "c" fn exit(code: i32)
+private extern "c" fn dlerror() -> u64
+private extern "c" fn exit(code: i32)
 
-extern "c" fn g_str_has_prefix(text: u64, prefix: u64) -> i32
-extern "c" fn g_main_context_iteration(context: u64, wait: i32) -> i32
-extern "c" fn g_object_ref(object: u64) -> u64
-extern "c" fn g_memory_input_stream_new_from_bytes(bytes: u64) -> u64
+private extern "c" fn g_str_has_prefix(text: u64, prefix: u64) -> i32
+private extern "c" fn g_main_context_iteration(context: u64, wait: i32) -> i32
+private extern "c" fn g_object_ref(object: u64) -> u64
+private extern "c" fn g_memory_input_stream_new_from_bytes(bytes: u64) -> u64
 
-extern "c" fn g_set_prgname(name: u64)
-extern "c" fn g_setenv(name: str, value: str, replace: i32) -> i32
-extern "c" fn g_unix_signal_add(signal: i32, call: u64, data: u64) -> u32
-extern "c" fn g_object_class_find_property(class: u64, name: u64) -> u64
-extern "c" fn g_value_set_int(value: u64, n: i32)
-extern "c" fn g_value_set_boolean(value: u64, on: i32)
+private extern "c" fn g_set_prgname(name: u64)
+private extern "c" fn g_setenv(name: str, value: str, replace: i32) -> i32
+private extern "c" fn g_unix_signal_add(signal: i32, call: u64, data: u64) -> u32
+private extern "c" fn g_object_class_find_property(class: u64, name: u64) -> u64
+private extern "c" fn g_value_set_int(value: u64, n: i32)
+private extern "c" fn g_value_set_boolean(value: u64, on: i32)
 
-extern "c" fn webkit_web_view_get_snapshot(view: u64, region: i32, options: i32, stop: u64, call: u64, data: u64)
-extern "c" fn webkit_web_view_get_snapshot_finish(view: u64, result: u64, error: u64) -> u64
-extern "c" fn gdk_texture_save_to_png(texture: u64, path: u64) -> i32 // GTK 4
-extern "c" fn cairo_surface_write_to_png(surface: u64, path: u64) -> i32 // GTK 3
-extern "c" fn cairo_surface_destroy(surface: u64) // GTK 3
-extern "c" fn gtk_settings_get_default() -> u64
-extern "c" fn gtk_init_check(argc: u64, argv: u64) -> i32
-extern "c" fn gtk_box_new(direction: i32, space: i32) -> u64
-extern "c" fn gtk_box_append(box: u64, child: u64) // GTK 4
-extern "c" fn gtk_widget_set_vexpand(widget: u64, on: i32)
-extern "c" fn gtk_widget_set_hexpand(widget: u64, on: i32)
-extern "c" fn gtk_widget_grab_focus(widget: u64)
-extern "c" fn gtk_window_new(kind: i32) -> u64
-extern "c" fn gtk_window_set_child(window: u64, child: u64) // GTK 4
-extern "c" fn gtk_container_add(window: u64, child: u64) // GTK 3
-extern "c" fn gtk_widget_show(widget: u64)
-extern "c" fn gtk_window_set_title(window: u64, title: u64)
-extern "c" fn gtk_window_set_default_size(window: u64, width: i32, height: i32)
-extern "c" fn gtk_widget_set_visible(widget: u64, on: i32)
-extern "c" fn gtk_widget_get_width(widget: u64) -> i32 // GTK 4
-extern "c" fn gtk_widget_get_height(widget: u64) -> i32 // GTK 4
-extern "c" fn gtk_widget_get_visible(widget: u64) -> i32
-extern "c" fn gtk_widget_set_size_request(widget: u64, width: i32, height: i32)
-extern "c" fn gtk_window_get_default_size(window: u64, width: u64, height: u64)
-extern "c" fn gtk_window_get_size(window: u64, width: u64, height: u64) // GTK 3
-extern "c" fn gtk_window_resize(window: u64, width: i32, height: i32) // GTK 3
-extern "c" fn gtk_window_set_resizable(window: u64, on: i32)
-extern "c" fn gtk_window_set_decorated(window: u64, on: i32)
-extern "c" fn gtk_window_set_modal(window: u64, on: i32)
-extern "c" fn gtk_window_set_transient_for(window: u64, parent: u64)
-extern "c" fn gtk_window_maximize(window: u64)
-extern "c" fn gtk_window_unmaximize(window: u64)
-extern "c" fn gtk_window_is_maximized(window: u64) -> i32
-extern "c" fn gtk_window_fullscreen(window: u64)
-extern "c" fn gtk_window_unfullscreen(window: u64)
-extern "c" fn gtk_window_is_fullscreen(window: u64) -> i32 // GTK 4
-extern "c" fn gtk_window_minimize(window: u64) // GTK 4
-extern "c" fn gtk_window_iconify(window: u64) // GTK 3
-extern "c" fn gtk_window_is_active(window: u64) -> i32
-extern "c" fn gdk_window_get_state(window: u64) -> i32 // GTK 3
-extern "c" fn gtk_window_set_keep_above(window: u64, on: i32) // GTK 3
-extern "c" fn webkit_web_view_set_background_color(view: u64, color: u64)
-extern "c" fn gtk_window_begin_move_drag(window: u64, button: i32, x: i32, y: i32, time: u32) // GTK 3
-extern "c" fn gtk_window_begin_resize_drag(window: u64, edge: i32, button: i32, x: i32, y: i32, time: u32) // GTK 3
-extern "c" fn gdk_display_get_monitors(display: u64) -> u64 // GTK 4
-extern "c" fn gdk_display_get_n_monitors(display: u64) -> i32 // GTK 3
-extern "c" fn gdk_display_get_monitor(display: u64, i: i32) -> u64 // GTK 3
-extern "c" fn gdk_monitor_get_geometry(monitor: u64, into: u64)
-extern "c" fn gdk_monitor_get_model(monitor: u64) -> u64
-extern "c" fn gdk_monitor_get_scale_factor(monitor: u64) -> i32
-extern "c" fn gdk_toplevel_begin_move(surface: u64, device: u64, button: i32, x: f64, y: f64, time: u32) // GTK 4
-extern "c" fn gdk_toplevel_begin_resize(surface: u64, edge: i32, device: u64, button: i32, x: f64, y: f64, time: u32) // GTK 4
+private extern "c" fn webkit_web_view_get_snapshot(view: u64, region: i32, options: i32, stop: u64, call: u64, data: u64)
+private extern "c" fn webkit_web_view_get_snapshot_finish(view: u64, result: u64, error: u64) -> u64
+private extern "c" fn gdk_texture_save_to_png(texture: u64, path: u64) -> i32 // GTK 4
+private extern "c" fn cairo_surface_write_to_png(surface: u64, path: u64) -> i32 // GTK 3
+private extern "c" fn cairo_surface_destroy(surface: u64) // GTK 3
+private extern "c" fn gtk_settings_get_default() -> u64
+private extern "c" fn gtk_init_check(argc: u64, argv: u64) -> i32
+private extern "c" fn gtk_box_new(direction: i32, space: i32) -> u64
+private extern "c" fn gtk_box_append(box: u64, child: u64) // GTK 4
+private extern "c" fn gtk_widget_set_vexpand(widget: u64, on: i32)
+private extern "c" fn gtk_widget_set_hexpand(widget: u64, on: i32)
+private extern "c" fn gtk_widget_grab_focus(widget: u64)
+private extern "c" fn gtk_window_new(kind: i32) -> u64
+private extern "c" fn gtk_window_set_child(window: u64, child: u64) // GTK 4
+private extern "c" fn gtk_container_add(window: u64, child: u64) // GTK 3
+private extern "c" fn gtk_widget_show(widget: u64)
+private extern "c" fn gtk_window_set_title(window: u64, title: u64)
+private extern "c" fn gtk_window_set_default_size(window: u64, width: i32, height: i32)
+private extern "c" fn gtk_widget_set_visible(widget: u64, on: i32)
+private extern "c" fn gtk_widget_get_width(widget: u64) -> i32 // GTK 4
+private extern "c" fn gtk_widget_get_height(widget: u64) -> i32 // GTK 4
+private extern "c" fn gtk_widget_get_visible(widget: u64) -> i32
+private extern "c" fn gtk_widget_set_size_request(widget: u64, width: i32, height: i32)
+private extern "c" fn gtk_window_get_default_size(window: u64, width: u64, height: u64)
+private extern "c" fn gtk_window_get_size(window: u64, width: u64, height: u64) // GTK 3
+private extern "c" fn gtk_window_resize(window: u64, width: i32, height: i32) // GTK 3
+private extern "c" fn gtk_window_set_resizable(window: u64, on: i32)
+private extern "c" fn gtk_window_set_decorated(window: u64, on: i32)
+private extern "c" fn gtk_window_set_modal(window: u64, on: i32)
+private extern "c" fn gtk_window_set_transient_for(window: u64, parent: u64)
+private extern "c" fn gtk_window_maximize(window: u64)
+private extern "c" fn gtk_window_unmaximize(window: u64)
+private extern "c" fn gtk_window_is_maximized(window: u64) -> i32
+private extern "c" fn gtk_window_fullscreen(window: u64)
+private extern "c" fn gtk_window_unfullscreen(window: u64)
+private extern "c" fn gtk_window_is_fullscreen(window: u64) -> i32 // GTK 4
+private extern "c" fn gtk_window_minimize(window: u64) // GTK 4
+private extern "c" fn gtk_window_iconify(window: u64) // GTK 3
+private extern "c" fn gtk_window_is_active(window: u64) -> i32
+private extern "c" fn gdk_window_get_state(window: u64) -> i32 // GTK 3
+private extern "c" fn gtk_window_set_keep_above(window: u64, on: i32) // GTK 3
+private extern "c" fn webkit_web_view_set_background_color(view: u64, color: u64)
+private extern "c" fn gtk_window_begin_move_drag(window: u64, button: i32, x: i32, y: i32, time: u32) // GTK 3
+private extern "c" fn gtk_window_begin_resize_drag(window: u64, edge: i32, button: i32, x: i32, y: i32, time: u32) // GTK 3
+private extern "c" fn gdk_display_get_monitors(display: u64) -> u64 // GTK 4
+private extern "c" fn gdk_display_get_n_monitors(display: u64) -> i32 // GTK 3
+private extern "c" fn gdk_display_get_monitor(display: u64, i: i32) -> u64 // GTK 3
+private extern "c" fn gdk_monitor_get_geometry(monitor: u64, into: u64)
+private extern "c" fn gdk_monitor_get_model(monitor: u64) -> u64
+private extern "c" fn gdk_monitor_get_scale_factor(monitor: u64) -> i32
+private extern "c" fn gdk_toplevel_begin_move(surface: u64, device: u64, button: i32, x: f64, y: f64, time: u32) // GTK 4
+private extern "c" fn gdk_toplevel_begin_resize(surface: u64, edge: i32, device: u64, button: i32, x: f64, y: f64, time: u32) // GTK 4
 
-extern "c" fn webkit_web_context_get_default() -> u64
-extern "c" fn webkit_web_context_register_uri_scheme(context: u64, scheme: str, call: u64, data: u64, free: u64)
-extern "c" fn webkit_web_context_get_security_manager(context: u64) -> u64
-extern "c" fn webkit_security_manager_register_uri_scheme_as_secure(manager: u64, scheme: str)
-extern "c" fn webkit_security_manager_register_uri_scheme_as_cors_enabled(manager: u64, scheme: str)
-extern "c" fn webkit_web_view_new() -> u64
-extern "c" fn webkit_web_view_get_type() -> u64
-extern "c" fn webkit_web_context_new_ephemeral() -> u64                    // GTK 3
-extern "c" fn webkit_web_view_new_with_context(context: u64) -> u64        // GTK 3
-extern "c" fn webkit_network_session_new_ephemeral() -> u64                // GTK 4
-extern "c" fn g_object_new_with_properties(kind: u64, count: u32, names: u64, values: u64) -> u64
-extern "c" fn g_value_set_object(value: u64, object: u64)
-extern "c" fn webkit_web_view_get_user_content_manager(view: u64) -> u64
-extern "c" fn webkit_web_view_get_settings(view: u64) -> u64
-extern "c" fn webkit_settings_set_enable_developer_extras(settings: u64, on: i32)
-extern "c" fn webkit_web_view_evaluate_javascript(view: u64, script: List[u8], world: u64, source: u64, stop: u64, call: u64, data: u64)
-extern "c" fn webkit_settings_set_hardware_acceleration_policy(settings: u64, policy: i32)
-extern "c" fn webkit_web_view_reload(view: u64)
-extern "c" fn webkit_web_view_execute_editing_command(view: u64, what: str)
-extern "c" fn webkit_web_view_load_uri(view: u64, uri: u64)
-extern "c" fn webkit_settings_set_enable_write_console_messages_to_stdout(settings: u64, on: i32)
-extern "c" fn webkit_user_script_new(source: u64, frames: i32, time: i32, allow: u64, block: u64) -> u64
-extern "c" fn webkit_user_script_unref(script: u64)
-extern "c" fn webkit_user_content_manager_add_script(manager: u64, script: u64)
-extern "c" fn webkit_user_content_manager_register_script_message_handler_with_reply(manager: u64, name: str, world: u64) -> i32
-extern "c" fn webkit_script_message_reply_ref(reply: u64) -> u64
-extern "c" fn webkit_script_message_reply_unref(reply: u64)
-extern "c" fn webkit_script_message_reply_return_value(reply: u64, value: u64)
-extern "c" fn webkit_script_message_reply_return_error_message(reply: u64, text: u64)
-extern "c" fn webkit_uri_scheme_request_get_web_view(request: u64) -> u64
-extern "c" fn webkit_uri_scheme_request_get_path(request: u64) -> u64
-extern "c" fn webkit_uri_scheme_request_get_http_headers(request: u64) -> u64
-extern "c" fn soup_message_headers_get_one(headers: u64, name: str) -> u64
-extern "c" fn g_mapped_file_new(path: u64, writable: i32, error: u64) -> u64
-extern "c" fn g_mapped_file_new_from_fd(file: i32, writable: i32, error: u64) -> u64
-extern "c" fn g_mapped_file_get_bytes(file: u64) -> u64
-extern "c" fn g_mapped_file_unref(file: u64)
-extern "c" fn g_bytes_new_from_bytes(bytes: u64, from: usize, size: usize) -> u64
-extern "c" fn webkit_uri_scheme_request_get_http_body(request: u64) -> u64
-extern "c" fn webkit_uri_scheme_request_finish_with_response(request: u64, response: u64)
-extern "c" fn webkit_uri_scheme_response_new(stream: u64, size: i64) -> u64
-extern "c" fn webkit_uri_scheme_response_set_status(response: u64, status: i32, reason: u64)
-extern "c" fn webkit_uri_scheme_response_set_content_type(response: u64, kind: str)
-extern "c" fn webkit_uri_scheme_response_set_http_headers(response: u64, headers: u64)
-extern "c" fn webkit_navigation_policy_decision_get_navigation_action(decision: u64) -> u64
-extern "c" fn webkit_navigation_action_get_request(action: u64) -> u64
-extern "c" fn webkit_uri_request_get_uri(request: u64) -> u64
-extern "c" fn webkit_policy_decision_ignore(decision: u64)
-extern "c" fn soup_message_headers_new(kind: i32) -> u64
-extern "c" fn soup_message_headers_append(headers: u64, name: str, value: u64)
-extern "c" fn jsc_value_to_string(value: u64) -> u64
-extern "c" fn jsc_context_new() -> u64
-extern "c" fn jsc_value_new_string(context: u64, text: u64) -> u64
+private extern "c" fn webkit_web_context_get_default() -> u64
+private extern "c" fn webkit_web_context_register_uri_scheme(context: u64, scheme: str, call: u64, data: u64, free: u64)
+private extern "c" fn webkit_web_context_get_security_manager(context: u64) -> u64
+private extern "c" fn webkit_security_manager_register_uri_scheme_as_secure(manager: u64, scheme: str)
+private extern "c" fn webkit_security_manager_register_uri_scheme_as_cors_enabled(manager: u64, scheme: str)
+private extern "c" fn webkit_web_view_new() -> u64
+private extern "c" fn webkit_web_view_get_type() -> u64
+private extern "c" fn webkit_web_context_new_ephemeral() -> u64                    // GTK 3
+private extern "c" fn webkit_web_view_new_with_context(context: u64) -> u64        // GTK 3
+private extern "c" fn webkit_network_session_new_ephemeral() -> u64                // GTK 4
+private extern "c" fn g_object_new_with_properties(kind: u64, count: u32, names: u64, values: u64) -> u64
+private extern "c" fn g_value_set_object(value: u64, object: u64)
+private extern "c" fn webkit_web_view_get_user_content_manager(view: u64) -> u64
+private extern "c" fn webkit_web_view_get_settings(view: u64) -> u64
+private extern "c" fn webkit_settings_set_enable_developer_extras(settings: u64, on: i32)
+private extern "c" fn webkit_web_view_evaluate_javascript(view: u64, script: List[u8], world: u64, source: u64, stop: u64, call: u64, data: u64)
+private extern "c" fn webkit_settings_set_hardware_acceleration_policy(settings: u64, policy: i32)
+private extern "c" fn webkit_web_view_reload(view: u64)
+private extern "c" fn webkit_web_view_execute_editing_command(view: u64, what: str)
+private extern "c" fn webkit_web_view_load_uri(view: u64, uri: u64)
+private extern "c" fn webkit_settings_set_enable_write_console_messages_to_stdout(settings: u64, on: i32)
+private extern "c" fn webkit_user_script_new(source: u64, frames: i32, time: i32, allow: u64, block: u64) -> u64
+private extern "c" fn webkit_user_script_unref(script: u64)
+private extern "c" fn webkit_user_content_manager_add_script(manager: u64, script: u64)
+private extern "c" fn webkit_user_content_manager_register_script_message_handler_with_reply(manager: u64, name: str, world: u64) -> i32
+private extern "c" fn webkit_script_message_reply_ref(reply: u64) -> u64
+private extern "c" fn webkit_script_message_reply_unref(reply: u64)
+private extern "c" fn webkit_script_message_reply_return_value(reply: u64, value: u64)
+private extern "c" fn webkit_script_message_reply_return_error_message(reply: u64, text: u64)
+private extern "c" fn webkit_uri_scheme_request_get_web_view(request: u64) -> u64
+private extern "c" fn webkit_uri_scheme_request_get_path(request: u64) -> u64
+private extern "c" fn webkit_uri_scheme_request_get_http_headers(request: u64) -> u64
+private extern "c" fn soup_message_headers_get_one(headers: u64, name: str) -> u64
+private extern "c" fn g_mapped_file_new(path: u64, writable: i32, error: u64) -> u64
+private extern "c" fn g_mapped_file_new_from_fd(file: i32, writable: i32, error: u64) -> u64
+private extern "c" fn g_mapped_file_get_bytes(file: u64) -> u64
+private extern "c" fn g_mapped_file_unref(file: u64)
+private extern "c" fn g_bytes_new_from_bytes(bytes: u64, from: usize, size: usize) -> u64
+private extern "c" fn webkit_uri_scheme_request_get_http_body(request: u64) -> u64
+private extern "c" fn webkit_uri_scheme_request_finish_with_response(request: u64, response: u64)
+private extern "c" fn webkit_uri_scheme_response_new(stream: u64, size: i64) -> u64
+private extern "c" fn webkit_uri_scheme_response_set_status(response: u64, status: i32, reason: u64)
+private extern "c" fn webkit_uri_scheme_response_set_content_type(response: u64, kind: str)
+private extern "c" fn webkit_uri_scheme_response_set_http_headers(response: u64, headers: u64)
+private extern "c" fn webkit_navigation_policy_decision_get_navigation_action(decision: u64) -> u64
+private extern "c" fn webkit_navigation_action_get_request(action: u64) -> u64
+private extern "c" fn webkit_uri_request_get_uri(request: u64) -> u64
+private extern "c" fn webkit_policy_decision_ignore(decision: u64)
+private extern "c" fn soup_message_headers_new(kind: i32) -> u64
+private extern "c" fn soup_message_headers_append(headers: u64, name: str, value: u64)
+private extern "c" fn jsc_value_to_string(value: u64) -> u64
+private extern "c" fn jsc_context_new() -> u64
+private extern "c" fn jsc_value_new_string(context: u64, text: u64) -> u64
 
 // ---- called by GTK
 
@@ -212,14 +212,14 @@ export fn on_policy(view: u64, decision: u64, kind: i32, origin: u64) -> i32 use
 
 // ---- the engine
 
-pub type WebKitGtk = { gtk4: bool, queue: u64, storage: u64 }
+type WebKitGtk = { gtk4: bool, queue: u64, storage: u64 }
 
-type Library = { name: str, file: str, gtk4: bool }
+private type Library = { name: str, file: str, gtk4: bool }
 
 /// The first form that this system has, ready to open a window, or the end of the program with what is missing.
 /// ALLOY_ENGINE=<name> takes that one or none; ALLOY_ENGINE_LOG=1 says what was tried. `id` is the app's: WebKit keeps
 /// what the pages store under it, and the desktop knows the windows by it.
-pub fn load(id: String, program: String, forgets: bool) -> WebKitGtk uses ffi {
+fn load(id: String, program: String, forgets: bool) -> WebKitGtk uses ffi {
     let name = unsafe { g_strndup(id.bytes()) } // GLib before 2.72 keeps this very text
     unsafe { g_set_prgname(name) }
     host.mark("alloy-program", unsafe { g_strndup(program.bytes()) })
@@ -262,7 +262,7 @@ pub fn load(id: String, program: String, forgets: bool) -> WebKitGtk uses ffi {
 /// With NVIDIA's driver WebKitGTK shows an empty window under X11, and is thrown out by the compositor under Wayland
 /// (https://bugs.webkit.org/show_bug.cgi?id=280210, https://v2.tauri.app/develop/debug/linux-graphics/). For each there is a
 /// variable that turns off the part that fails. One that the user has set wins.
-fn nvidia() uses ffi {
+private fn nvidia() uses ffi {
     let at = unsafe { g_strndup("/proc/driver/nvidia/version".bytes()) }
     let there = unsafe { g_file_test(at, 16) }
     unsafe { g_free(at) }
@@ -271,12 +271,12 @@ fn nvidia() uses ffi {
     let set = unsafe { g_setenv(if wayland { "__NV_DISABLE_EXPLICIT_SYNC" } else { "WEBKIT_DISABLE_DMABUF_RENDERER" }, "1", 0) }
 }
 
-fn fail(why: List[u8]) uses ffi {
+private fn fail(why: List[u8]) uses ffi {
     clib.say(why)
     unsafe { exit(1) }
 }
 
-fn start(l: Library, forgets: bool) -> WebKitGtk uses ffi {
+private fn start(l: Library, forgets: bool) -> WebKitGtk uses ffi {
     let ready = unsafe { gtk_init_check(0, 0) }
     if ready == 0 {
         let mut out = "alloy: ".bytes()
@@ -300,7 +300,7 @@ fn start(l: Library, forgets: bool) -> WebKitGtk uses ffi {
 }
 
 /// GTK's word for no least size is -1.
-fn at_least(size: i32) -> i32 { if size > 0 { size } else { 0 - 1 } }
+private fn at_least(size: i32) -> i32 { if size > 0 { size } else { 0 - 1 } }
 
 impl WebKitGtk {
     /// Without the graphics card. The numbers of "never" differ between the two forms.
@@ -315,7 +315,7 @@ impl WebKitGtk {
     }
 }
 
-fn bytes_of(pointer: u64) -> List[u8] {
+private fn bytes_of(pointer: u64) -> List[u8] {
     let mut out: List[u8] = List.new()
     let mut n = pointer
     for i in 0..8 {
@@ -666,7 +666,7 @@ impl engine.Engine for WebKitGtk {
 }
 
 /// `data` is a GBytes that this frees.
-fn serve_bytes(file: u64, status: i32, kind: str, headers: List[(str, List[u8])], data: u64) uses ffi {
+private fn serve_bytes(file: u64, status: i32, kind: str, headers: List[(str, List[u8])], data: u64) uses ffi {
     let size = unsafe { g_bytes_get_size(data) }
     let stream = unsafe { g_memory_input_stream_new_from_bytes(data) }
     let response = unsafe { webkit_uri_scheme_response_new(stream, size as i64) }

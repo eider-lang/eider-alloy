@@ -10,23 +10,23 @@ import alloy.host
 import alloy.menu
 import alloy.objc
 
-extern "c" fn GetEventDispatcherTarget() -> u64
-extern "c" fn GetEventParameter(event: u64, name: u32, kind: u32, kind_out: u64, size: usize, size_out: u64, into: u64) -> i32
-extern "c" fn InstallEventHandler(target: u64, call: u64, count: usize, kinds: u64, data: u64, out: u64) -> i32
-extern "c" fn IOPMAssertionCreateWithName(kind: u64, level: u32, name: u64, out: u64) -> i32
-extern "c" fn IOPMAssertionRelease(number: u32) -> i32
-extern "c" fn IOPSCopyPowerSourcesInfo() -> u64
-extern "c" fn IOPSCopyPowerSourcesList(info: u64) -> u64
-extern "c" fn IOPSGetPowerSourceDescription(info: u64, source: u64) -> u64
-extern "c" fn RegisterEventHotKey(code: u32, held: u32, id: u64, target: u64, options: u32, out: u64) -> i32
-extern "c" fn SecCopyErrorMessageString(status: i32, none: u64) -> u64
-extern "c" fn SecItemAdd(item: u64, out: u64) -> i32
-extern "c" fn SecItemCopyMatching(query: u64, out: u64) -> i32
-extern "c" fn SecItemDelete(query: u64) -> i32
-extern "c" fn SecItemUpdate(query: u64, changes: u64) -> i32
+private extern "c" fn GetEventDispatcherTarget() -> u64
+private extern "c" fn GetEventParameter(event: u64, name: u32, kind: u32, kind_out: u64, size: usize, size_out: u64, into: u64) -> i32
+private extern "c" fn InstallEventHandler(target: u64, call: u64, count: usize, kinds: u64, data: u64, out: u64) -> i32
+private extern "c" fn IOPMAssertionCreateWithName(kind: u64, level: u32, name: u64, out: u64) -> i32
+private extern "c" fn IOPMAssertionRelease(number: u32) -> i32
+private extern "c" fn IOPSCopyPowerSourcesInfo() -> u64
+private extern "c" fn IOPSCopyPowerSourcesList(info: u64) -> u64
+private extern "c" fn IOPSGetPowerSourceDescription(info: u64, source: u64) -> u64
+private extern "c" fn RegisterEventHotKey(code: u32, held: u32, id: u64, target: u64, options: u32, out: u64) -> i32
+private extern "c" fn SecCopyErrorMessageString(status: i32, none: u64) -> u64
+private extern "c" fn SecItemAdd(item: u64, out: u64) -> i32
+private extern "c" fn SecItemCopyMatching(query: u64, out: u64) -> i32
+private extern "c" fn SecItemDelete(query: u64) -> i32
+private extern "c" fn SecItemUpdate(query: u64, changes: u64) -> i32
 
 /// What alloy.dock is told, from the main thread: a word, and what belongs to it.
-pub fn tell(word: str, rest: List[u8]) uses ffi {
+fn tell(word: str, rest: List[u8]) uses ffi {
     let mut all = word.bytes()
     all.push(10)
     all.extend(rest)
@@ -36,9 +36,9 @@ pub fn tell(word: str, rest: List[u8]) uses ffi {
 
 // ---- what the user has set
 
-fn workspace() -> u64 uses ffi { objc.get(objc.class("NSWorkspace"), "sharedWorkspace") }
+private fn workspace() -> u64 uses ffi { objc.get(objc.class("NSWorkspace"), "sharedWorkspace") }
 
-pub fn dark() -> bool uses ffi {
+fn dark() -> bool uses ffi {
     let pool = objc.pool()
     let set = objc.text(objc.send(objc.get(objc.class("NSUserDefaults"), "standardUserDefaults"), "stringForKey:", objc.string("AppleInterfaceStyle".bytes()), 0, 0, 0))
     objc.drained(pool)
@@ -46,7 +46,7 @@ pub fn dark() -> bool uses ffi {
 }
 
 /// The colour for what is chosen, as #rrggbb.
-pub fn accent() -> Option[String] uses ffi {
+fn accent() -> Option[String] uses ffi {
     let pool = objc.pool()
     let color = objc.send(objc.get(objc.class("NSColor"), "controlAccentColor"), "colorUsingColorSpace:", objc.get(objc.class("NSColorSpace"), "sRGBColorSpace"), 0, 0, 0)
     let at = clib.numbers(List[0, 0, 0, 0])
@@ -61,17 +61,17 @@ pub fn accent() -> Option[String] uses ffi {
     if color == 0 { None } else { Some("#{utf8.lossy(bytes.hex(out))}") }
 }
 
-pub fn contrast() -> bool uses ffi { asked("accessibilityDisplayShouldIncreaseContrast") }
-pub fn still() -> bool uses ffi { asked("accessibilityDisplayShouldReduceMotion") }
+fn contrast() -> bool uses ffi { asked("accessibilityDisplayShouldIncreaseContrast") }
+fn still() -> bool uses ffi { asked("accessibilityDisplayShouldReduceMotion") }
 
-fn asked(what: str) -> bool uses ffi {
+private fn asked(what: str) -> bool uses ffi {
     let pool = objc.pool()
     let out = objc.is(workspace(), what, 0)
     objc.drained(pool)
     out
 }
 
-pub fn language() -> String uses ffi {
+fn language() -> String uses ffi {
     let pool = objc.pool()
     let out = objc.text(objc.get(objc.get(objc.class("NSLocale"), "preferredLanguages"), "firstObject"))
     objc.drained(pool)
@@ -89,7 +89,7 @@ export fn on_news(self: u64, selector: u64, notice: u64) uses ffi {
 }
 
 /// From now on `tell` says "changed" and what: theme, sleep, wake, lock, unlock.
-pub fn hear_changes() uses ffi {
+fn hear_changes() uses ffi {
     let pool = objc.pool()
     let kind = objc.define("AlloyNews", "NSObject", List[("alloyNews:", "eider_macos__on_news", "v@:@")])
     let object = objc.new("AlloyNews")
@@ -106,9 +106,9 @@ pub fn hear_changes() uses ffi {
 
 // ---- power
 
-fn number(of: u64, key: str) -> i64 uses ffi { objc.get(objc.send(of, "objectForKey:", objc.string(key.bytes()), 0, 0, 0), "integerValue") as i64 }
+private fn number(of: u64, key: str) -> i64 uses ffi { objc.get(objc.send(of, "objectForKey:", objc.string(key.bytes()), 0, 0, 0), "integerValue") as i64 }
 
-pub fn battery() -> Result[(i64, bool), String] uses ffi {
+fn battery() -> Result[(i64, bool), String] uses ffi {
     comptime if sys.OS == "macos" {
         let pool = objc.pool()
         let info = objc.lent(unsafe { IOPSCopyPowerSourcesInfo() })
@@ -125,7 +125,7 @@ pub fn battery() -> Result[(i64, bool), String] uses ffi {
     } else { Err(String.from("")) }
 }
 
-pub fn stay_awake(why: String) -> Result[i64, String] uses ffi {
+fn stay_awake(why: String) -> Result[i64, String] uses ffi {
     comptime if sys.OS == "macos" {
         let pool = objc.pool()
         let at = clib.numbers(List[0])
@@ -137,12 +137,12 @@ pub fn stay_awake(why: String) -> Result[i64, String] uses ffi {
     } else { Err(String.from("")) }
 }
 
-pub fn rest(n: i64) uses ffi {
+fn rest(n: i64) uses ffi {
     comptime if sys.OS == "macos" { let gone = unsafe { IOPMAssertionRelease(n as u32) } }
 }
 
 /// Shows a file in the Finder.
-pub fn reveal(path: String) -> Result[(), String] uses ffi {
+fn reveal(path: String) -> Result[(), String] uses ffi {
     if !strings.starts_with(path, "/") { return Err("not a whole path: {path}") }
     let pool = objc.pool()
     let there = objc.is(objc.get(objc.class("NSFileManager"), "defaultManager"), "fileExistsAtPath:", objc.string(path.bytes()))
@@ -157,17 +157,17 @@ pub fn reveal(path: String) -> Result[(), String] uses ffi {
 // ---- the login
 
 /// The bundle that a program is in, or the program itself.
-pub fn unit(program: String) -> String {
+fn unit(program: String) -> String {
     match bytes.find(program.bytes(), ".app/Contents/MacOS/".bytes(), 0) {
         Some(i) => utf8.lossy(bytes.slice(program.bytes(), 0, i + 4))
         None => program
     }
 }
 
-fn escaped(text: String) -> String { strings.replace(strings.replace(strings.replace(text, "&", "&amp;"), "<", "&lt;"), ">", "&gt;") }
+private fn escaped(text: String) -> String { strings.replace(strings.replace(strings.replace(text, "&", "&amp;"), "<", "&lt;"), ">", "&gt;") }
 
 /// A file for launchd, which starts what it names when the user logs in. Apple's newer way needs macOS 13 and a certificate.
-pub fn autostart(id: String, program: String, on: bool) -> Result[(), String] uses ffi {
+fn autostart(id: String, program: String, on: bool) -> Result[(), String] uses ffi {
     let home = utf8.lossy(host.variable("HOME"))
     let dir = "{home}/Library/LaunchAgents"
     if !on {
@@ -184,12 +184,12 @@ pub fn autostart(id: String, program: String, on: bool) -> Result[(), String] us
 // ---- secrets, in the user's keychain
 
 /// A constant of the Security framework.
-fn constant(name: str) -> u64 uses ffi { clib.pointer(clib.address(name), 0) }
+private fn constant(name: str) -> u64 uses ffi { clib.pointer(clib.address(name), 0) }
 
-fn set(to: u64, key: str, value: u64) uses ffi { let nothing = objc.send(to, "setObject:forKey:", value, constant(key), 0, 0) }
+private fn set(to: u64, key: str, value: u64) uses ffi { let nothing = objc.send(to, "setObject:forKey:", value, constant(key), 0, 0) }
 
 /// What names one secret of the app, for as long as the pool.
-fn about(id: String, name: String) -> u64 uses ffi {
+private fn about(id: String, name: String) -> u64 uses ffi {
     let q = objc.lent(objc.new("NSMutableDictionary"))
     set(q, "kSecClass", constant("kSecClassGenericPassword"))
     set(q, "kSecAttrService", objc.string(id.bytes()))
@@ -197,10 +197,10 @@ fn about(id: String, name: String) -> u64 uses ffi {
     q
 }
 
-const NOT_THERE: i32 = -25300
-const THERE_ALREADY: i32 = -25299
+private const NOT_THERE: i32 = -25300
+private const THERE_ALREADY: i32 = -25299
 
-fn why(status: i32) -> String uses ffi {
+private fn why(status: i32) -> String uses ffi {
     comptime if sys.OS == "macos" {
         let pool = objc.pool()
         let said = utf8.lossy(objc.text(objc.lent(unsafe { SecCopyErrorMessageString(status, 0) })))
@@ -209,7 +209,7 @@ fn why(status: i32) -> String uses ffi {
     } else { String.from("") }
 }
 
-pub fn secret(id: String, name: String) -> Result[Option[List[u8]], String] uses ffi {
+fn secret(id: String, name: String) -> Result[Option[List[u8]], String] uses ffi {
     comptime if sys.OS == "macos" {
         let pool = objc.pool()
         let q = about(id, name)
@@ -225,7 +225,7 @@ pub fn secret(id: String, name: String) -> Result[Option[List[u8]], String] uses
 }
 
 /// `label` is what the user sees in the program Keychain Access.
-pub fn keep(id: String, label: String, name: String, secret: List[u8]) -> Result[(), String] uses ffi {
+fn keep(id: String, label: String, name: String, secret: List[u8]) -> Result[(), String] uses ffi {
     comptime if sys.OS == "macos" {
         let pool = objc.pool()
         let q = about(id, name)
@@ -242,7 +242,7 @@ pub fn keep(id: String, label: String, name: String, secret: List[u8]) -> Result
     } else { Err(String.from("")) }
 }
 
-pub fn forget(id: String, name: String) -> Result[(), String] uses ffi {
+fn forget(id: String, name: String) -> Result[(), String] uses ffi {
     comptime if sys.OS == "macos" {
         let pool = objc.pool()
         let status = unsafe { SecItemDelete(about(id, name)) }
@@ -253,7 +253,7 @@ pub fn forget(id: String, name: String) -> Result[(), String] uses ffi {
 
 // ---- shortcuts
 
-const SIGN: u64 = 1097624687 // "Allo"
+private const SIGN: u64 = 1097624687 // "Allo"
 
 /// The keys of a shortcut were pressed: Carbon's event has its number.
 export fn on_keys(next: u64, event: u64, data: u64) -> i32 uses ffi {
@@ -269,7 +269,7 @@ export fn on_keys(next: u64, event: u64, data: u64) -> i32 uses ffi {
 }
 
 /// Takes the keys of each shortcut, from the main thread. `tell` says "pressed" and which.
-pub fn take_keys(all: List[String]) uses ffi {
+fn take_keys(all: List[String]) uses ffi {
     comptime if sys.OS == "macos" {
         if all.len() == 0 { return }
         let target = unsafe { GetEventDispatcherTarget() }

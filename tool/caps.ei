@@ -9,10 +9,10 @@ import std.utf8
 import alloy_tool.build
 
 /// One package that can do one thing, and the first function that does it.
-pub type Use = { package: String, cap: String, function: String, file: String, line: String }
+type Use = { package: String, cap: String, function: String, file: String, line: String }
 
 /// The value of `"name":` in a line of the compiler, which writes no space there.
-fn field(line: String, name: str) -> String {
+private fn field(line: String, name: str) -> String {
     match strings.split_once(line, "\"{name}\":") {
         Some((before, rest)) => {
             if strings.starts_with(rest, "\"") { return strings.split(rest, "\"")[1] }
@@ -22,7 +22,7 @@ fn field(line: String, name: str) -> String {
     }
 }
 
-pub fn all_of(a: build.App) -> Result[List[Use], error.Failure] uses io, fs, net {
+fn all_of(a: build.App) -> Result[List[Use], error.Failure] uses io, fs, net {
     let main = "{a.dir}/main.ei"
     let fetched = proc.output(List["eider".bytes(), "eider-pkg".bytes(), "-C".bytes(), a.dir.bytes(), "fetch".bytes()])?
     if fetched.code != 0 { return error.fail(utf8.lossy(fetched.err)) }
@@ -43,7 +43,7 @@ pub fn all_of(a: build.App) -> Result[List[Use], error.Failure] uses io, fs, net
 
 /// What alloy.caps has: `package cap`, one on each line. The language's own packages are not in it: `core` and `std` do only what
 /// their callers are allowed to.
-pub fn record(all: List[Use]) -> String {
+fn record(all: List[Use]) -> String {
     let mut lines: List[List[u8]] = List.new()
     for u in all { if u.package != String.from("core") && u.package != String.from("std") { lines.push("{u.package} {u.cap}".bytes()) } }
     let mut out = String.from("")
@@ -52,7 +52,7 @@ pub fn record(all: List[Use]) -> String {
 }
 
 /// What is in `now` and not in `before`.
-pub fn grown(before: String, now: String) -> List[String] {
+fn grown(before: String, now: String) -> List[String] {
     let old = strings.lines(before)
     let mut out: List[String] = List.new()
     for l in strings.lines(now) { if l.len() > 0 && !old.contains(l) { out.push(l) } }

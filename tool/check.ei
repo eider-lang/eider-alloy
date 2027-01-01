@@ -16,16 +16,16 @@ import alloy_tool.say
 import alloy_tool.win
 
 /// How the app ends when a test has failed, which its page has told. Alloy up to 0.10.7 ended with 1, as an app does that cannot start.
-const FAILED: i32 = 3
+private const FAILED: i32 = 3
 
-const SANDBOX: str = "WebKit's sandbox does not start in this container. For tests, and only there: export WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1"
+private const SANDBOX: str = "WebKit's sandbox does not start in this container. For tests, and only there: export WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1"
 
 /// Runs a program on a display of its own. Its number comes from that of the process: left to choose, two that start or end at the same time can
 /// take each other's.
-const DISPLAY: str = "d=$ALLOY_TEST_HOME/display; for t in 1 2; do rm -f \"$d\"; Xvfb :$((100 + ($$ + t * 7919) % 20000)) -displayfd 3 -screen 0 1280x800x24 3> \"$d\" 2> \"$d.log\" & x=$!; for i in $(seq 40); do [ -s \"$d\" ] && break 2; kill -0 $x 2> /dev/null || break; sleep 0.25; done; kill $x 2> /dev/null; done; if [ ! -s \"$d\" ]; then echo 'Xvfb did not start' >&2; cat \"$d.log\" >&2; exit 4; fi; DISPLAY=:$(cat \"$d\") \"$@\"; code=$?; kill -0 $x 2> /dev/null || {{ echo \"Xvfb, the display :$(cat \"$d\") of this test, ended before the test did\" >&2; cat \"$d.log\" >&2; }}; kill $x 2> /dev/null; wait $x 2> /dev/null; exit $code"
+private const DISPLAY: str = "d=$ALLOY_TEST_HOME/display; for t in 1 2; do rm -f \"$d\"; Xvfb :$((100 + ($$ + t * 7919) % 20000)) -displayfd 3 -screen 0 1280x800x24 3> \"$d\" 2> \"$d.log\" & x=$!; for i in $(seq 40); do [ -s \"$d\" ] && break 2; kill -0 $x 2> /dev/null || break; sleep 0.25; done; kill $x 2> /dev/null; done; if [ ! -s \"$d\" ]; then echo 'Xvfb did not start' >&2; cat \"$d.log\" >&2; exit 4; fi; DISPLAY=:$(cat \"$d\") \"$@\"; code=$?; kill -0 $x 2> /dev/null || {{ echo \"Xvfb, the display :$(cat \"$d\") of this test, ended before the test did\" >&2; cat \"$d.log\" >&2; }}; kill $x 2> /dev/null; wait $x 2> /dev/null; exit $code"
 
 /// Whether all went well, and with `json` what came of each test.
-pub fn run_all(a: build.App, home: String, json: bool) -> Result[(bool, String), error.Failure] uses io, fs, net {
+fn run_all(a: build.App, home: String, json: bool) -> Result[(bool, String), error.Failure] uses io, fs, net {
     let mut files: List[String] = List.new()
     if fs.is_dir("{a.dir}/tests".bytes()) {
         for f in fs.sort(fs.list("{a.dir}/tests".bytes())?) { if strings.ends_with(utf8.lossy(f), ".test.js") { files.push(utf8.lossy(f)) } }

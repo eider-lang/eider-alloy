@@ -15,10 +15,10 @@ import alloy.variant
 import alloy.winui
 
 /// What the app wants to hear of. `shortcuts` are an id, what it does, and the keys that are proposed, for each.
-pub type Wants = { notices: bool, changes: bool, shortcuts: List[(String, String, String)], tray: bool }
+type Wants = { notices: bool, changes: bool, shortcuts: List[(String, String, String)], tray: bool }
 
 /// What the desktop has told.
-pub type What =
+type What =
     | Opened(List[String])      // the app was started again, for these
     | Noticed(i64, String)      // a notice was clicked: its number, and the id of the button
     | Changed(system.Change)
@@ -26,21 +26,21 @@ pub type What =
     | Chosen(String)            // in the tray: "tray" for the icon itself, or the id of an entry
     | Work(fn())                // to be done in a task: it waits for an answer
 
-const ONCE: str = "org.freedesktop.Application"
-const ONCE_XML: str = "<node><interface name='org.freedesktop.Application'><method name='Activate'><arg type='a{{sv}}' direction='in'/></method><method name='Open'><arg type='as' direction='in'/><arg type='a{{sv}}' direction='in'/></method><method name='ActivateAction'><arg type='s' direction='in'/><arg type='av' direction='in'/><arg type='a{{sv}}' direction='in'/></method></interface></node>"
-const WATCHER: str = "org.kde.StatusNotifierWatcher"
-const DBUS: str = "org.freedesktop.DBus"
-const PORTAL: str = "org.freedesktop.portal.Desktop"
+private const ONCE: str = "org.freedesktop.Application"
+private const ONCE_XML: str = "<node><interface name='org.freedesktop.Application'><method name='Activate'><arg type='a{{sv}}' direction='in'/></method><method name='Open'><arg type='as' direction='in'/><arg type='a{{sv}}' direction='in'/></method><method name='ActivateAction'><arg type='s' direction='in'/><arg type='av' direction='in'/><arg type='a{{sv}}' direction='in'/></method></interface></node>"
+private const WATCHER: str = "org.kde.StatusNotifierWatcher"
+private const DBUS: str = "org.freedesktop.DBus"
+private const PORTAL: str = "org.freedesktop.portal.Desktop"
 
 /// Where an app is on D-Bus: `/org/example/notes`.
-fn place(id: String) -> String {
+private fn place(id: String) -> String {
     let mut out = "/".bytes()
     for c in id.bytes() { out.push(if c == 46 { 47 } else if c == 45 { 95 } else { c }) }
     utf8.lossy(out)
 }
 
 /// Whether the app runs already, and has been told what this start was for: `words`. `queue` is the engine's (`Engine.outside`).
-pub fn handed_over(id: String, words: List[String], queue: u64) -> bool uses ffi {
+fn handed_over(id: String, words: List[String], queue: u64) -> bool uses ffi {
     comptime if sys.OS == "windows" { return shell.handed_over(id, words) }
     let b = bus.session()
     // First the object, then the name: who finds the name can call.
@@ -60,7 +60,7 @@ pub fn handed_over(id: String, words: List[String], queue: u64) -> bool uses ffi
 }
 
 /// Makes the app known to the desktop. What it gives is to be done in a task.
-pub fn begin(s: system.System, wants: Wants, queue: u64) -> List[fn()] uses ffi {
+fn begin(s: system.System, wants: Wants, queue: u64) -> List[fn()] uses ffi {
     let mut work: List[fn()] = List.new()
     comptime if sys.OS == "windows" {
         if wants.changes { shell.hear_changes() }
@@ -89,7 +89,7 @@ pub fn begin(s: system.System, wants: Wants, queue: u64) -> List[fn()] uses ffi 
 }
 
 /// Makes the icon and its menu known, once. What it gives is to be done in a task.
-pub fn take_tray(queue: u64) -> fn() uses ffi {
+fn take_tray(queue: u64) -> fn() uses ffi {
     let b = bus.session()
     b.listen(DBUS, DBUS, "NameOwnerChanged", WATCHER, queue)
     let item = b.offer(String.from(tray.ITEM), tray.ITEM_XML, "org.kde.StatusNotifierItem", queue)
@@ -97,7 +97,7 @@ pub fn take_tray(queue: u64) -> fn() uses ffi {
     enter_tray()
 }
 
-fn enter_tray() -> fn() uses ffi {
+private fn enter_tray() -> fn() uses ffi {
     let b = bus.session()
     || -> () {
         // Without a tray this fails, and is done again when there is one.
@@ -106,7 +106,7 @@ fn enter_tray() -> fn() uses ffi {
 }
 
 /// The tray's icon or menu is another one now, for the time `revision`.
-pub fn renew_tray(revision: u64) uses ffi {
+fn renew_tray(revision: u64) uses ffi {
     comptime if sys.OS == "windows" {
         shell.renew_tray()
         return
@@ -115,10 +115,10 @@ pub fn renew_tray(revision: u64) uses ffi {
     bus.session().emit(tray.MENU, "com.canonical.dbusmenu", "LayoutUpdated", "(ui)", "({revision}, 0)")
 }
 
-const SIGNS: str = "com.canonical.Unity"
+private const SIGNS: str = "com.canonical.Unity"
 
 /// Whether a dock or a taskbar shows what `sign` says. Those of KDE and Ubuntu, and Dash to Dock, have this name on D-Bus.
-pub fn has_signs() -> bool uses ffi {
+fn has_signs() -> bool uses ffi {
     comptime if sys.OS == "windows" { return true }
     match bus.session().call(DBUS, String.from("/org/freedesktop/DBus"), String.from(DBUS), String.from("NameHasOwner"), "(s)", "('{SIGNS}',)") {
         Ok(v) => v == String.from("(true,)")
@@ -127,7 +127,7 @@ pub fn has_signs() -> bool uses ffi {
 }
 
 /// A badge or progress on the app's icon, which the dock knows by the .desktop file.
-pub fn sign(id: String, what: engine.Sign) uses ffi {
+fn sign(id: String, what: engine.Sign) uses ffi {
     comptime if sys.OS == "windows" {
         shell.sign(what)
         return
@@ -146,7 +146,7 @@ pub fn sign(id: String, what: engine.Sign) uses ffi {
 }
 
 /// What a call or a signal means, after a call has been answered. `icon` is the app's in the tray, for the time `revision`.
-pub fn heard(s: system.System, wants: Wants, icon: Option[tray.Tray], revision: u64, said: engine.Said) -> Option[What] uses ffi {
+fn heard(s: system.System, wants: Wants, icon: Option[tray.Tray], revision: u64, said: engine.Said) -> Option[What] uses ffi {
     comptime if sys.OS == "windows" { return from_windows(wants, icon, said) }
     let args = variant.parse(said.args.bytes()).unwrap_or(variant.Items(List.new()))
     let first = args.part(0).unwrap_or(variant.Int(0))
@@ -174,7 +174,7 @@ pub fn heard(s: system.System, wants: Wants, icon: Option[tray.Tray], revision: 
 }
 
 /// What alloy.shell has said.
-fn from_windows(wants: Wants, icon: Option[tray.Tray], said: engine.Said) -> Option[What] uses ffi {
+private fn from_windows(wants: Wants, icon: Option[tray.Tray], said: engine.Said) -> Option[What] uses ffi {
     let member = said.member
     if member == String.from(shell.OPENED) {
         let mut words: List[String] = List.new()
@@ -201,7 +201,7 @@ fn from_windows(wants: Wants, icon: Option[tray.Tray], said: engine.Said) -> Opt
     None
 }
 
-fn signal(s: system.System, wants: Wants, said: engine.Said, args: variant.Value, first: variant.Value) -> Option[What] uses ffi {
+private fn signal(s: system.System, wants: Wants, said: engine.Said, args: variant.Value, first: variant.Value) -> Option[What] uses ffi {
     let member = said.member
     let on = first == variant.Bool(true)
     if member == String.from("ActionInvoked") { return Some(Noticed(first.int().unwrap_or(0), args.part(1).unwrap_or(first).text().unwrap_or(String.from("")))) }

@@ -8,7 +8,7 @@ import std.time
 const WEB: List[u8] = comptime embed_dir("dist")
 
 @[derive(Serialize, Deserialize, Typed), types.ts(name = "Step")]
-pub type Step = { at: u32, note: Option[String] }
+type Step = { at: u32, note: Option[String] }
 
 export fn app_main() uses threads, clock {
     let mut app = alloy.app("live", WEB)

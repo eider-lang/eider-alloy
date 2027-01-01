@@ -7,17 +7,17 @@
 import std.bytes
 import std.embed
 
-pub type File = { status: i32, kind: str, body: List[u8] }
+type File = { status: i32, kind: str, body: List[u8] }
 
 /// What the app gives for a path of its own (`app.provide`): bytes with their media type, or a file of the disk, whose
 /// name says the type (`Scope.give` has it open already: `Held`). A file is not read into memory; it must not be cut shorter while a page reads it.
-pub type Answer = | Bytes(kind: str, body: List[u8]) | Disk(path: String) | Held(file: i32, name: String)
+type Answer = | Bytes(kind: str, body: List[u8]) | Disk(path: String) | Held(file: i32, name: String)
 
 /// The part of `size` bytes that a request asks for, from `Part.start` to before `Part.end`.
-pub type Range = | Whole | Part(start: u64, end: u64) | Beyond
+type Range = | Whole | Part(start: u64, end: u64) | Beyond
 
 /// Reads a `Range` header. Several ranges, and what is no range of bytes, count as none, which HTTP allows.
-pub fn range(header: List[u8], size: u64) -> Range {
+fn range(header: List[u8], size: u64) -> Range {
     if !bytes.starts_with(header, "bytes=".bytes()) { return Whole }
     let ends = bytes.split(bytes.slice(header, 6, header.len()), 45)
     if ends.len() != 2 { return Whole }
@@ -40,12 +40,12 @@ pub fn range(header: List[u8], size: u64) -> Range {
     }
 }
 
-const SLASH: u8 = 47
-const DOT: u8 = 46
-const PERCENT: u8 = 37
+private const SLASH: u8 = 47
+private const DOT: u8 = 46
+private const PERCENT: u8 = 37
 
 /// The answer for `path`, as it stands in the address (`/assets/app.js`, percent-encoded).
-pub fn find(web: List[u8], path: List[u8]) -> File {
+fn find(web: List[u8], path: List[u8]) -> File {
     let mut name = decode(path)
     while name.len() > 0 && name[0] == SLASH { name = bytes.slice(name, 1, name.len()) }
     while name.len() > 0 && name[name.len() - 1] == SLASH { name = bytes.slice(name, 0, name.len() - 1) }
@@ -62,7 +62,7 @@ pub fn find(web: List[u8], path: List[u8]) -> File {
     File(404, "text/plain; charset=utf-8", "not found".bytes())
 }
 
-fn hex(c: u8) -> Option[u8] {
+private fn hex(c: u8) -> Option[u8] {
     if c >= 48 && c <= 57 { return Some(c - 48) }
     if c >= 65 && c <= 70 { return Some(c - 55) }
     if c >= 97 && c <= 102 { return Some(c - 87) }
@@ -70,7 +70,7 @@ fn hex(c: u8) -> Option[u8] {
 }
 
 /// `%20` as a space; a `%` that begins no byte stays as it is.
-pub fn decode(s: List[u8]) -> List[u8] {
+fn decode(s: List[u8]) -> List[u8] {
     let mut out: List[u8] = List.new()
     let mut i: usize = 0
     while i < s.len() {
@@ -90,7 +90,7 @@ pub fn decode(s: List[u8]) -> List[u8] {
 }
 
 /// What follows the last dot of the last part, in lower case, or nothing.
-fn extension(name: List[u8]) -> List[u8] {
+private fn extension(name: List[u8]) -> List[u8] {
     let mut out: List[u8] = List.new()
     let mut seen = false
     for c in name {
@@ -104,10 +104,10 @@ fn extension(name: List[u8]) -> List[u8] {
     out
 }
 
-pub const HTML: str = "text/html; charset=utf-8"
+const HTML: str = "text/html; charset=utf-8"
 
 /// Browsers refuse a module script or a WebAssembly module that comes with the wrong type.
-pub fn content_type(name: List[u8]) -> str {
+fn content_type(name: List[u8]) -> str {
     let e = extension(name)
     for (ends, kind) in List[
         ("html", HTML), ("htm", HTML),

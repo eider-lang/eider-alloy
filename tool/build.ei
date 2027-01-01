@@ -19,11 +19,11 @@ import alloy_tool.run
 import alloy_tool.win
 
 /// Where an app is, and where what is built of it goes.
-pub type App = { dir: String, name: String, out: String, program: String, about: manifest.Manifest }
+type App = { dir: String, name: String, out: String, program: String, about: manifest.Manifest }
 
-pub fn variable(name: str) -> String uses io { utf8.lossy(env.get(name.bytes()).unwrap_or(List.new())) }
+fn variable(name: str) -> String uses io { utf8.lossy(env.get(name.bytes()).unwrap_or(List.new())) }
 
-pub fn find(dir: String) -> Result[App, error.Failure] uses io, fs {
+fn find(dir: String) -> Result[App, error.Failure] uses io, fs {
     if !fs.exists("{dir}/main.ei".bytes()) || !fs.exists("{dir}/eider.toml".bytes()) { return error.fail("{dir} is no app: it has no main.ei with an eider.toml") }
     let at = utf8.lossy(fs.canonical(dir.bytes())?)
     let about = manifest.read(at)?
@@ -36,7 +36,7 @@ pub fn find(dir: String) -> Result[App, error.Failure] uses io, fs {
 }
 
 /// The programs that go beside the app (`programs` of alloy.toml, and bao for a backend): the name of each, and its file.
-pub fn others(a: App) -> Result[List[(String, String)], error.Failure] uses io, fs, net {
+fn others(a: App) -> Result[List[(String, String)], error.Failure] uses io, fs, net {
     let mut out: List[(String, String)] = List.new()
     if a.about.backend.len() > 0 { out.push((String.from("bao"), bao.file()?)) }
     for word in strings.fields(a.about.programs) {
@@ -59,7 +59,7 @@ pub fn others(a: App) -> Result[List[(String, String)], error.Failure] uses io, 
 }
 
 /// Copies them into `dir`, where the program that was built finds them.
-fn beside(a: App, dir: String) -> Result[bool, error.Failure] uses io, fs, net {
+private fn beside(a: App, dir: String) -> Result[bool, error.Failure] uses io, fs, net {
     for (name, from) in others(a)? {
         let to = "{dir}/{name}"
         if same(from, to) { continue }
@@ -76,7 +76,7 @@ fn beside(a: App, dir: String) -> Result[bool, error.Failure] uses io, fs, net {
 }
 
 /// Whether a copy is as large as what it is of, and younger: then it is not read, for bao has 80 MB.
-fn same(from: String, to: String) -> bool uses fs {
+private fn same(from: String, to: String) -> bool uses fs {
     match (fs.stat(from.bytes()), fs.stat(to.bytes())) {
         (Ok(a), Ok(b)) => a.size == b.size && a.mtime_ns < b.mtime_ns
         _ => false
@@ -84,7 +84,7 @@ fn same(from: String, to: String) -> bool uses fs {
 }
 
 /// Runs a step, and gives what it said when it fails.
-pub fn step(argv: List[List[u8]], dir: String, log: String) -> Result[bool, error.Failure] uses io, fs, net {
+fn step(argv: List[List[u8]], dir: String, log: String) -> Result[bool, error.Failure] uses io, fs, net {
     match run.quiet(argv, dir, log, List.new()) {
         Ok(code) => {
             if code == 0 { return Ok(true) }
@@ -98,7 +98,7 @@ pub fn step(argv: List[List[u8]], dir: String, log: String) -> Result[bool, erro
 }
 
 /// `name = "value"` in one `[[package]]` of eider.lock.
-fn locked(lock: String, package: str, name: str) -> String {
+private fn locked(lock: String, package: str, name: str) -> String {
     let mut here = false
     for line in strings.lines(lock) {
         if let Some((k, v)) = strings.split_once(line, " = ") {
@@ -110,7 +110,7 @@ fn locked(lock: String, package: str, name: str) -> String {
 }
 
 /// The Alloy that the app uses: a directory, the package manager's copy of a release, or that in the app's `.vendor`.
-pub fn library(a: App) -> Result[String, error.Failure] uses io, fs {
+fn library(a: App) -> Result[String, error.Failure] uses io, fs {
     let lock = fs.read_text("{a.dir}/eider.lock".bytes())?
     let source = locked(lock, "alloy", "source")
     if source.len() == 0 { return error.fail("{a.dir} does not depend on alloy") }
@@ -127,7 +127,7 @@ pub fn library(a: App) -> Result[String, error.Failure] uses io, fs {
 }
 
 /// Not optimized for development, which is three times as fast to build.
-fn compile(a: App, what: What) -> Result[bool, error.Failure] uses io, fs, net {
+private fn compile(a: App, what: What) -> Result[bool, error.Failure] uses io, fs, net {
     let to = "{a.out}/app"
     let mut argv = List["eider".bytes(), "eiderc".bytes(), "build".bytes(), "--lib".bytes(), "main.ei".bytes(), "-o".bytes(), to.bytes()]
     // -g has the lines for `alloy crash`. It makes each build for development a third slower, and there crash.ei finds them by the functions' names.
@@ -136,7 +136,7 @@ fn compile(a: App, what: What) -> Result[bool, error.Failure] uses io, fs, net {
 }
 
 /// What the compiled app needs beside itself, in the compiler's words: Eider's own cryptography for TLS, and the C libraries of its packages.
-fn needs(a: App) -> List[List[u8]] uses fs {
+private fn needs(a: App) -> List[List[u8]] uses fs {
     let mut out: List[List[u8]] = List.new()
     for line in strings.lines(fs.read_text("{a.out}/build.log".bytes()).unwrap_or(String.from(""))) {
         if let Some(word) = strings.strip_prefix(strings.trim(line), "link with ") { out.push(word.bytes()) }
@@ -144,20 +144,20 @@ fn needs(a: App) -> List[List[u8]] uses fs {
     out
 }
 
-fn changed(path: String) -> i64 uses fs {
+private fn changed(path: String) -> i64 uses fs {
     match fs.stat(path.bytes()) {
         Ok(s) => s.mtime_ns
         Err(e) => 0
     }
 }
 
-fn cc() -> String uses io {
+private fn cc() -> String uses io {
     let c = variable("CC")
     if c.len() > 0 { c } else { String.from("clang") }
 }
 
 /// A text for the assembler.
-fn quoted(text: String) -> String {
+private fn quoted(text: String) -> String {
     let mut out = String.from("\"")
     for c in text.bytes() {
         if c == 34 || c == 92 { out.append("\\{utf8.lossy(List[c])}") } else if c == 10 { out.push_str("\\n") } else { out.append(utf8.lossy(List[c])) }
@@ -167,31 +167,31 @@ fn quoted(text: String) -> String {
 }
 
 /// Whether functions with this beginning are those of macOS.
-fn mac(start: str) -> bool { start == "objc_" || start == "class_" || start == "sel_" || start == "CF" }
+private fn mac(start: str) -> bool { start == "objc_" || start == "class_" || start == "sel_" || start == "CF" }
 
 /// Whether a function whose name begins with a capital is one of macOS.
-fn apple(name: String) -> bool {
+private fn apple(name: String) -> bool {
     for p in List["CC_", "CF", "IOP", "LS", "Sec"] { if strings.starts_with(name, p) { return true } }
     for own in List["GetEventDispatcherTarget", "GetEventParameter", "InstallEventHandler", "RegisterEventHotKey"] { if name == String.from(own) { return true } }
     false
 }
 
 /// Whether a function is one of Windows: its own begin with a capital, as elsewhere only those of macOS do that are named here, and the rest are of its C library.
-fn windows(name: String) -> bool {
+private fn windows(name: String) -> bool {
     for own in List["_close", "_commit", "_read", "_wgetenv", "_wopen", "_write", "lstrlenW", "memcpy_s"] { if name == String.from(own) { return true } }
     let b = name.bytes()
     b.len() > 0 && b[0] >= 65 && b[0] <= 90 && !apple(name)
 }
 
 /// What the program knows of itself (alloy/host.ei, `about`), for the assembler.
-fn known(a: App, build: String) -> String {
+private fn known(a: App, build: String) -> String {
     let may = strings.join(strings.fields(a.about.backend_allow), " ")
     let opens = if a.about.backend.len() > 0 && a.about.links.len() + a.about.files.len() > 0 { "opens" } else { "" }
     quoted("{a.about.id}\n{a.about.version}\n{a.about.name}\n{build}\n{may}\n{opens}")
 }
 
 /// The script of the backend (bao.ei), in the program. It stands where `about` does.
-fn scripted(a: App) -> String {
+private fn scripted(a: App) -> String {
     if a.about.backend.len() == 0 { return String.from("") }
     let name = if sys.OS == "macos" { "_alloy_backend" } else { "alloy_backend" }
     ".globl {name}\n{name}:\n.incbin \"backend.js\"\n.byte 0\n"
@@ -200,7 +200,7 @@ fn scripted(a: App) -> String {
 /// The engine's functions are found while the program runs. The linker has to be told that they will be there: a library with their
 /// names and nothing in them stands for them, and for what only Windows has: a build for development keeps the code that is for another
 /// system. The program then names libdl.so.2 for it, which every glibc has; `-z lazy` has each looked up at its first call. app.s is what the program knows about itself.
-fn prepare(a: App) -> Result[bool, error.Failure] uses io, fs, net {
+private fn prepare(a: App) -> Result[bool, error.Failure] uses io, fs, net {
     let from = library(a)?
     let build = fault.stamp(fs.read("{a.out}/libapp.a".bytes())?)
     let noted = fs.write_text("{a.out}/build.txt".bytes(), build)?
@@ -228,7 +228,7 @@ fn prepare(a: App) -> Result[bool, error.Failure] uses io, fs, net {
 
 /// macOS: what `prepare` and `link` are there. Its linker takes no name on trust, so the program has the names of the Linux engine in it; to call one
 /// would end it, and nothing does (alloy.host). Three of GLib's that all modules use are C's own there, in other words.
-fn prepare_mac(a: App, names: List[String], build: String, more: String) -> Result[bool, error.Failure] uses fs {
+private fn prepare_mac(a: App, names: List[String], build: String, more: String) -> Result[bool, error.Failure] uses fs {
     if sys.ARCH != "aarch64" { return error.fail("on macOS, Alloy is for Apple silicon only") }
     let mut text = String.from(".text\n.p2align 2\n.globl _g_free\n_g_free: b _free\n.globl _g_strndup\n_g_strndup: b _strndup\n.globl _g_malloc0\n_g_malloc0:\nmov x1, #1\nb _calloc\n")
     for n in names { if n != String.from("g_free") && n != String.from("g_strndup") && n != String.from("g_malloc0") { text.append(".globl _{n}\n_{n}:\n") } }
@@ -239,7 +239,7 @@ fn prepare_mac(a: App, names: List[String], build: String, more: String) -> Resu
     Ok(true)
 }
 
-fn prepare_win(a: App, from: String, names: List[String], build: String, more: String) -> Result[bool, error.Failure] uses io, fs, net {
+private fn prepare_win(a: App, from: String, names: List[String], build: String, more: String) -> Result[bool, error.Failure] uses io, fs, net {
     let about = known(a, build)
     let icon = if a.about.icon.len() > 0 { "{a.dir}/{a.about.icon}" } else { String.from("") }
     let made = win.prepare(a.out, from, names, about, win.About(a.about.name, a.about.version, a.about.publisher, icon), more)?
@@ -247,7 +247,7 @@ fn prepare_win(a: App, from: String, names: List[String], build: String, more: S
     step(List[if tool.len() > 0 { tool.bytes() } else { "windres".bytes() }, "-O".bytes(), "coff".bytes(), "app.rc".bytes(), "app.res".bytes()], a.out, "{a.out}/link.log")
 }
 
-fn link_win(a: App, to: String, mark: str) -> Result[bool, error.Failure] uses io, fs, net {
+private fn link_win(a: App, to: String, mark: str) -> Result[bool, error.Failure] uses io, fs, net {
     let mut argv = List[cc().bytes()]
     argv.extend(win.link(a.out, to, mark, mark.len() == 0, needs(a))?)
     for flag in strings.fields(variable("CFLAGS")) { argv.push(flag.bytes()) }
@@ -260,7 +260,7 @@ fn link_win(a: App, to: String, mark: str) -> Result[bool, error.Failure] uses i
     done
 }
 
-fn link_mac(a: App, to: String, mark: str) -> Result[bool, error.Failure] uses io, fs, net {
+private fn link_mac(a: App, to: String, mark: str) -> Result[bool, error.Failure] uses io, fs, net {
     let mut argv = List[cc().bytes(), "-mmacosx-version-min=11.0".bytes(), "-o".bytes(), to.bytes(), "-Wl,-e,_eider_alloy__start,-u,_eider_app_main,-u,_eider_alloy__start".bytes(), "libapp.a".bytes(), "app.s".bytes(), "engine.s".bytes()]
     for flag in strings.fields(variable("CFLAGS")) { argv.push(flag.bytes()) }
     if mark.len() > 0 { argv.push("-Wl,-alias,_eider_app_main,_{mark}".bytes()) }
@@ -273,7 +273,7 @@ fn link_mac(a: App, to: String, mark: str) -> Result[bool, error.Failure] uses i
 }
 
 /// `mark` is a name that the program finds in itself (webkitgtk.marked).
-fn link(a: App, to: String, mark: str) -> Result[bool, error.Failure] uses io, fs, net {
+private fn link(a: App, to: String, mark: str) -> Result[bool, error.Failure] uses io, fs, net {
     if sys.OS == "macos" { return link_mac(a, to, mark) }
     if win.on() { return link_win(a, to, mark) }
     let mut argv = List[cc().bytes(), "-pie".bytes(), "-o".bytes(), to.bytes(), "-Wl,-u,eider_app_main,-u,eider_alloy__start".bytes(), "libapp.a".bytes(), "app.s".bytes(), "engine.so".bytes()]
@@ -292,7 +292,7 @@ fn link(a: App, to: String, mark: str) -> Result[bool, error.Failure] uses io, f
 
 /// The app's commands as TypeScript: a program with this mark prints them instead of opening its window. For it, `app_main` runs up
 /// to `app.run()`, so what it does before that is done at each build.
-fn types(a: App) -> Result[String, error.Failure] uses io, fs, net {
+private fn types(a: App) -> Result[String, error.Failure] uses io, fs, net {
     let program = win.program("{a.out}/types")
     let linked = link(a, program, "alloy_types")?
     let log = "{a.out}/types.log"
@@ -306,7 +306,7 @@ fn types(a: App) -> Result[String, error.Failure] uses io, fs, net {
 }
 
 /// The app's `npm install`, the first time, and a page to embed until there is a real one.
-fn packages(a: App) -> Result[bool, error.Failure] uses io, fs, net {
+private fn packages(a: App) -> Result[bool, error.Failure] uses io, fs, net {
     if !fs.exists("{a.dir}/package.json".bytes()) { return Ok(false) }
     if !fs.is_dir("{a.dir}/node_modules".bytes()) {
         let done = step(win.shell(String.from("npm install --no-audit --no-fund --loglevel error")), a.dir, "{a.out}/npm.log")?
@@ -319,10 +319,10 @@ fn packages(a: App) -> Result[bool, error.Failure] uses io, fs, net {
     Ok(true)
 }
 
-pub type What = | Release | Dev | Types | Test
+type What = | Release | Dev | Types | Test
 
 /// Builds the app; the text is that of its types when only they are wanted.
-pub fn build(a: App, what: What) -> Result[String, error.Failure] uses io, fs, net {
+fn build(a: App, what: What) -> Result[String, error.Failure] uses io, fs, net {
     let there = others(a)?
     let npm = packages(a)?
     if what != Dev || changed("{a.dir}/eider.lock") <= changed("{a.dir}/eider.toml") {

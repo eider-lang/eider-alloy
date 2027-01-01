@@ -18,9 +18,9 @@ import alloy_tool.setup
 import alloy_tool.win
 
 /// For how many versions before there are patches.
-const PATCHES: usize = 5
+private const PATCHES: usize = 5
 
-fn openssl(args: List[String]) -> Result[List[u8], error.Failure] uses io, fs, net {
+private fn openssl(args: List[String]) -> Result[List[u8], error.Failure] uses io, fs, net {
     if !run.has("openssl") { return error.fail("signing needs the program openssl") }
     let mut argv = List["openssl".bytes()]
     for a in args { argv.push(a.bytes()) }
@@ -28,10 +28,10 @@ fn openssl(args: List[String]) -> Result[List[u8], error.Failure] uses io, fs, n
     if o.code == 0 { Ok(o.out) } else { error.fail("openssl: {utf8.lossy(o.err)}") }
 }
 
-fn words(line: str) -> List[String] { strings.split(line, " ") }
+private fn words(line: str) -> List[String] { strings.split(line, " ") }
 
 /// The public key, as `app.updates` takes it.
-fn public(key: String) -> Result[String, error.Failure] uses io, fs, net {
+private fn public(key: String) -> Result[String, error.Failure] uses io, fs, net {
     let mut a = words("pkey -pubout -outform DER -in")
     a.push(key)
     let der = openssl(a)?
@@ -40,14 +40,14 @@ fn public(key: String) -> Result[String, error.Failure] uses io, fs, net {
 }
 
 /// Makes a key in the file `key`, which must not be there.
-pub fn make_key(key: String) -> Result[String, error.Failure] uses io, fs, net {
+fn make_key(key: String) -> Result[String, error.Failure] uses io, fs, net {
     if fs.exists(key.bytes()) { return error.fail("{key} is there already") }
     let pem = openssl(words("genpkey -algorithm ed25519"))?
     let wrote = fs.write_mode(key.bytes(), pem, 384)?
     public(key)
 }
 
-fn hash(file: String) -> Result[String, error.Failure] uses io, fs, net {
+private fn hash(file: String) -> Result[String, error.Failure] uses io, fs, net {
     if win.on() { // the second line of three
         let said = strings.lines(run.said(List["certutil".bytes(), "-hashfile".bytes(), strings.replace(file, "/", "\\").bytes(), "SHA256".bytes()]).unwrap_or(String.from("")))
         if said.len() > 1 {
@@ -66,10 +66,10 @@ fn hash(file: String) -> Result[String, error.Failure] uses io, fs, net {
     }
 }
 
-fn machine() -> String uses io, fs, net { strings.trim(run.said(run.words(List["uname", "-m"])).unwrap_or(String.from("x86_64"))) }
+private fn machine() -> String uses io, fs, net { strings.trim(run.said(run.words(List["uname", "-m"])).unwrap_or(String.from("x86_64"))) }
 
 /// The signed .app as one file (alloy_tool.patch, `bundled`).
-fn bundle_of(a: build.App) -> Result[List[u8], error.Failure] uses io, fs, net {
+private fn bundle_of(a: build.App) -> Result[List[u8], error.Failure] uses io, fs, net {
     let app = bundle.pack(a, String.from("app"), a.name)?
     let mut files: List[(List[u8], List[u8])] = List.new()
     for name in fs.walk(app.bytes(), List.new())? { files.push((name, fs.read("{app}/{utf8.lossy(name)}".bytes())?)) }
@@ -77,14 +77,14 @@ fn bundle_of(a: build.App) -> Result[List[u8], error.Failure] uses io, fs, net {
 }
 
 /// `file` and its size and hash, as the list has them.
-fn piece(site: String, name: String) -> Result[String, error.Failure] uses io, fs, net {
+private fn piece(site: String, name: String) -> Result[String, error.Failure] uses io, fs, net {
     let size = fs.stat("{site}/{name}".bytes())?.size
     let sum = hash("{site}/{name}")?
     Ok("{name} {size} {sum}")
 }
 
 /// Builds the app, and writes its program, patches and the signed list of `channel` into `site`. What it has written there before stays.
-pub fn publish(a: build.App, site: String, key: String, channel: String, share: String) -> Result[String, error.Failure] uses io, fs, net {
+fn publish(a: build.App, site: String, key: String, channel: String, share: String) -> Result[String, error.Failure] uses io, fs, net {
     if a.about.id.len() == 0 { return error.fail("updates need the app's id in alloy.toml: id = \"org.example.notes\"") }
     if key.len() == 0 { return error.fail("ALLOY_KEY names the file of the key that signs: alloy key <file> makes one") }
     let known = public(key)?

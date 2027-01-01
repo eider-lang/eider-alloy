@@ -1,11 +1,11 @@
 //! alloy.badge: a number as a small picture, for the taskbar of Windows, which shows a picture and no number. Pure.
 
 /// The dots of the digits and of a plus, three in each of five rows.
-fn dots() -> List[str] { List["111101101101111", "010110010010111", "111001111100111", "111001111001111", "101101111001001", "111100111001111", "111100111101111", "111001010010010", "111101111101111", "111101111001111", "000010111010000"] }
+private fn dots() -> List[str] { List["111101101101111", "010110010010111", "111001111100111", "111001111001111", "101101111001001", "111100111001111", "111100111101111", "111001010010010", "111101111101111", "111101111001111", "000010111010000"] }
 
 /// A picture of 32 by 32 dots for an icon, with a number on red: a BITMAPINFOHEADER, the rows from below, each dot as blue, green, red and
 /// alpha, and a mask that nobody needs.
-pub fn icon(n: i64) -> List[u8] {
+fn icon(n: i64) -> List[u8] {
     let mut signs: List[usize] = List.new()
     if n > 99 { signs = List[9, 9, 10] } else if n > 9 { signs = List[(n / 10) as usize, (n % 10) as usize] } else { signs = List[n as usize] }
     let big: i64 = if signs.len() == 1 { 4 } else if signs.len() == 2 { 3 } else { 2 }

@@ -9,18 +9,18 @@ import std.bytes
 import std.encoding
 import alloy.sha256
 
-type Rule = { directive: str, sources: List[String] }
+private type Rule = { directive: str, sources: List[String] }
 
-pub type Policy = { rules: List[Rule] }
+type Policy = { rules: List[Rule] }
 
-fn rule(directive: str, sources: List[str]) -> Rule {
+private fn rule(directive: str, sources: List[str]) -> Rule {
     let mut out: List[String] = List.new()
     for s in sources { out.push(String.from(s)) }
     Rule(directive, out)
 }
 
 /// What a page may do unless the app allows more. Styles may be inline: most frameworks set them.
-pub fn standard() -> Policy {
+fn standard() -> Policy {
     Policy(List[
         rule("default-src", List["'self'"]),
         rule("script-src", List["'self'", "'wasm-unsafe-eval'"]),
@@ -77,7 +77,7 @@ impl Policy {
 }
 
 /// A browser reads every line end as `\n` before it hashes.
-fn lines(s: List[u8]) -> List[u8] {
+private fn lines(s: List[u8]) -> List[u8] {
     let mut out: List[u8] = List.new()
     for i in 0..s.len() {
         if s[i] != 13 { out.push(s[i]) } else if i + 1 == s.len() || s[i + 1] != 10 { out.push(10) }
@@ -85,21 +85,21 @@ fn lines(s: List[u8]) -> List[u8] {
     out
 }
 
-fn add_hash(inout out: List[u8], code: List[u8]) {
+private fn add_hash(inout out: List[u8], code: List[u8]) {
     out.extend(" 'sha256-".bytes())
     out.extend(encoding.base64(sha256.digest(sha256.new(), lines(code))).bytes())
     out.push(39)
 }
 
 /// The code that stands in a page: of `<script>` elements without `src`, and of `on..` attributes.
-pub type Inline = { scripts: List[List[u8]], handlers: List[List[u8]] }
+type Inline = { scripts: List[List[u8]], handlers: List[List[u8]] }
 
-fn lower(c: u8) -> u8 { if c >= 65 && c <= 90 { c + 32 } else { c } }
+private fn lower(c: u8) -> u8 { if c >= 65 && c <= 90 { c + 32 } else { c } }
 
-fn space(c: u8) -> bool { c == 32 || (c >= 9 && c <= 13) }
+private fn space(c: u8) -> bool { c == 32 || (c >= 9 && c <= 13) }
 
 /// Whether `s` has `word` (in lower case) at `at`, in any case.
-fn has(s: List[u8], at: usize, word: List[u8]) -> bool {
+private fn has(s: List[u8], at: usize, word: List[u8]) -> bool {
     if at + word.len() > s.len() { return false }
     for i in 0..word.len() {
         if lower(s[at + i]) != word[i] { return false }
@@ -108,14 +108,14 @@ fn has(s: List[u8], at: usize, word: List[u8]) -> bool {
 }
 
 /// Where `word` is next, or the end.
-fn next(s: List[u8], from: usize, word: List[u8]) -> usize {
+private fn next(s: List[u8], from: usize, word: List[u8]) -> usize {
     let mut i = from
     while i < s.len() && !has(s, i, word) { i = i + 1 }
     i
 }
 
 /// A browser hashes a handler after it has read the entities in it.
-fn entities(s: List[u8]) -> List[u8] {
+private fn entities(s: List[u8]) -> List[u8] {
     let mut out: List[u8] = List.new()
     let mut i: usize = 0
     while i < s.len() {
@@ -138,7 +138,7 @@ fn entities(s: List[u8]) -> List[u8] {
     out
 }
 
-pub fn inline(html: List[u8]) -> Inline {
+fn inline(html: List[u8]) -> Inline {
     let mut scripts: List[List[u8]] = List.new()
     let mut handlers: List[List[u8]] = List.new()
     let n = html.len()

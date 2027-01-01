@@ -21,43 +21,43 @@ import alloy.host
 import alloy.types
 import alloy.winscope
 
-extern "c" fn syscall(number: i64, dir: i64, name: u64, how: u64, size: usize) -> i64
-extern "c" fn open(path: u64, flags: i32, mode: i32) -> i32
-extern "c" fn openat(dir: i32, name: u64, flags: i32, mode: i32) -> i32
-extern "c" fn faccessat(dir: i32, name: u64, how: i32, flags: i32) -> i32
-extern "c" fn fchmod(file: i32, mode: u32) -> i32
-extern "c" fn fcopyfile(from: i32, to: i32, state: u64, what: u32) -> i32 // macOS
-extern "c" fn statx(dir: i32, name: u64, flags: i32, what: u32, out: u64) -> i32
-extern "c" fn close(file: i32) -> i32
-extern "c" fn read(file: i32, inout into: List[u8]) -> i64
-extern "c" fn fdopendir(file: i32) -> u64
-extern "c" fn readdir(dir: u64) -> u64
-extern "c" fn closedir(dir: u64) -> i32
-extern "c" fn mkstempsat_np(dir: i32, name: u64, end: i32) -> i32 // macOS
-extern "c" fn lseek(file: i32, at: i64, from: i32) -> i64
-extern "c" fn fsync(file: i32) -> i32
-extern "c" fn renameat(from: i32, old: u64, to: i32, new: u64) -> i32
-extern "c" fn unlinkat(dir: i32, name: u64, flags: i32) -> i32
-extern "c" fn mkdirat(dir: i32, name: u64, mode: i32) -> i32
-extern "c" fn g_dir_open(path: u64, flags: i32, error: u64) -> u64
-extern "c" fn g_dir_read_name(dir: u64) -> u64
-extern "c" fn g_dir_close(dir: u64)
+private extern "c" fn syscall(number: i64, dir: i64, name: u64, how: u64, size: usize) -> i64
+private extern "c" fn open(path: u64, flags: i32, mode: i32) -> i32
+private extern "c" fn openat(dir: i32, name: u64, flags: i32, mode: i32) -> i32
+private extern "c" fn faccessat(dir: i32, name: u64, how: i32, flags: i32) -> i32
+private extern "c" fn fchmod(file: i32, mode: u32) -> i32
+private extern "c" fn fcopyfile(from: i32, to: i32, state: u64, what: u32) -> i32 // macOS
+private extern "c" fn statx(dir: i32, name: u64, flags: i32, what: u32, out: u64) -> i32
+private extern "c" fn close(file: i32) -> i32
+private extern "c" fn read(file: i32, inout into: List[u8]) -> i64
+private extern "c" fn fdopendir(file: i32) -> u64
+private extern "c" fn readdir(dir: u64) -> u64
+private extern "c" fn closedir(dir: u64) -> i32
+private extern "c" fn mkstempsat_np(dir: i32, name: u64, end: i32) -> i32 // macOS
+private extern "c" fn lseek(file: i32, at: i64, from: i32) -> i64
+private extern "c" fn fsync(file: i32) -> i32
+private extern "c" fn renameat(from: i32, old: u64, to: i32, new: u64) -> i32
+private extern "c" fn unlinkat(dir: i32, name: u64, flags: i32) -> i32
+private extern "c" fn mkdirat(dir: i32, name: u64, mode: i32) -> i32
+private extern "c" fn g_dir_open(path: u64, flags: i32, error: u64) -> u64
+private extern "c" fn g_dir_read_name(dir: u64) -> u64
+private extern "c" fn g_dir_close(dir: u64)
 
-const OPENAT2: i64 = 437
-const CLOEXEC: i32 = 524288
-const FOLDER: i32 = 65536 // O_DIRECTORY
-const NONBLOCK: i32 = 2048 // a pipe holds up nobody
-const CREATE: i32 = 193    // for writing, and it must not be there
+private const OPENAT2: i64 = 437
+private const CLOEXEC: i32 = 524288
+private const FOLDER: i32 = 65536 // O_DIRECTORY
+private const NONBLOCK: i32 = 2048 // a pipe holds up nobody
+private const CREATE: i32 = 193    // for writing, and it must not be there
 /// RESOLVE_BENEATH and RESOLVE_NO_MAGICLINKS.
-const BENEATH: u8 = 10
+private const BENEATH: u8 = 10
 
-pub type Scope = { root: String }
+type Scope = { root: String }
 
 /// The files below `path`, which the app chooses and not a page.
-pub fn dir(path: String) -> Scope { Scope(path) }
+fn dir(path: String) -> Scope { Scope(path) }
 
 /// The directory of the file `path`, which the user has chosen in a dialog, and the file's name in it.
-pub fn of_file(path: String) -> (Scope, String) {
+fn of_file(path: String) -> (Scope, String) {
     let b = path.bytes()
     let mut cut: usize = 0
     for i in 0..b.len() { if b[i] == 47 { cut = i } }
@@ -66,20 +66,20 @@ pub fn of_file(path: String) -> (Scope, String) {
     (Scope(above), utf8.lossy(bytes.slice(b, cut + 1, b.len())))
 }
 
-pub fn close_it(file: i32) uses ffi { comptime if sys.OS == "windows" { winscope.close(file as u64) } else { let done = unsafe { close(file) } } }
+fn close_it(file: i32) uses ffi { comptime if sys.OS == "windows" { winscope.close(file as u64) } else { let done = unsafe { close(file) } } }
 
 /// What there is to read of an open file, a socket or a pipe: how much of `into` it filled; 0 at its end.
-pub fn take(file: i32, inout into: List[u8]) -> i64 uses ffi { comptime if sys.OS == "windows" { 0 } else { unsafe { read(file, inout into) } } }
+fn take(file: i32, inout into: List[u8]) -> i64 uses ffi { comptime if sys.OS == "windows" { 0 } else { unsafe { read(file, inout into) } } }
 
-fn cloexec() -> i32 { comptime if sys.OS == "macos" { 16777216 } else { CLOEXEC } }
+private fn cloexec() -> i32 { comptime if sys.OS == "macos" { 16777216 } else { CLOEXEC } }
 
 /// Makes and opens a file for this user alone. On macOS the system fills in the X of its name.
-fn new_file(dir: i32, name: u64) -> i32 uses ffi {
+private fn new_file(dir: i32, name: u64) -> i32 uses ffi {
     comptime if sys.OS == "macos" { unsafe { mkstempsat_np(dir, name, 0) } } else { unsafe { openat(dir, name, CREATE + CLOEXEC, 384) } }
 }
 
 /// macOS: the names in an open directory, which this closes. An entry is a struct with the name at 21.
-fn listed(dir: i32) -> Result[List[String], String] uses ffi {
+private fn listed(dir: i32) -> Result[List[String], String] uses ffi {
     let all = unsafe { fdopendir(dir) }
     if all == 0 {
         close_it(dir)
@@ -98,7 +98,7 @@ fn listed(dir: i32) -> Result[List[String], String] uses ffi {
 
 /// Gives the new `file` the rights of `old`, which it is to replace, or those that the user's new files have. False when `old` may not be written:
 /// to put another in its place would go around that.
-fn like(dir: i32, old: u64, file: i32) -> bool uses ffi {
+private fn like(dir: i32, old: u64, file: i32) -> bool uses ffi {
     comptime if sys.OS == "linux" {
         let there = unsafe { faccessat(dir, old, 0, 0) } // whether it is there, then whether it may be written
         let may = unsafe { faccessat(dir, old, 2, 0) }
@@ -316,7 +316,7 @@ impl Scope {
 }
 
 /// A file that is read or written in parts. `dir` is -1 for one that is read; `new` and `old` are the names in it.
-pub type Flow = { dir: i32, file: i32, new: u64, old: u64 }
+type Flow = { dir: i32, file: i32, new: u64, old: u64 }
 
 impl Flow {
     /// The next part, of up to a megabyte. Empty at the end.
@@ -368,7 +368,7 @@ impl Flow {
 
 /// One file that the user has chosen: `Window.pick` gives it, or `file` makes it of a path from `on_files` and `on_opened`. It is that
 /// file and nothing beside it.
-pub type File = {
+type File = {
     name: String, // as the user sees it
     path: String, // to show, or to keep for the next start: then `file(path)` again
     dir: Scope,
@@ -376,7 +376,7 @@ pub type File = {
 }
 
 /// The file at `path`, which the user has chosen and not a page. When that is a link, it is the file that it leads to now; Windows opens no link.
-pub fn file(path: String) -> File uses ffi {
+fn file(path: String) -> File uses ffi {
     let mut to = path.copy()
     comptime if sys.OS != "windows" {
         let at = unsafe { g_strndup(path.bytes()) }
@@ -416,7 +416,7 @@ impl File {
     fn give(self) -> Option[assets.Answer] uses ffi { self.dir.give(self.real) }
 }
 
-fn said[T](r: Result[T, String], why: String) -> Result[T, String] {
+private fn said[T](r: Result[T, String], why: String) -> Result[T, String] {
     match r {
         Ok(v) => Ok(v)
         Err(e) => Err(why)
@@ -425,12 +425,12 @@ fn said[T](r: Result[T, String], why: String) -> Result[T, String] {
 
 /// What a page gets of a file that the user has chosen: its name to show, and an id to ask for it with.
 @[derive(Serialize, Deserialize, Typed), types.ts(name = "Chosen")]
-pub type Chosen = { id: String, name: String }
+type Chosen = { id: String, name: String }
 
 /// The files that the page may ask for because the user has chosen them. An id cannot be guessed, and is good until `forget` or the app's end.
-pub type Choices = { all: sync.Lock[Map[String, File]] }
+type Choices = { all: sync.Lock[Map[String, File]] }
 
-pub fn choices() -> Choices {
+fn choices() -> Choices {
     let none: Map[String, File] = Map.new()
     Choices(sync.lock(none))
 }

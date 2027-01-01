@@ -6,46 +6,46 @@
 import core.sys
 import std.bytes
 
-pub extern "c" fn memcpy(to: u64, from: List[u8]) -> u64 // a List[u8] is two parameters: where, and how much
-pub extern "c" fn g_error_free(error: u64)
-pub extern "c" fn bcopy(from: u64, inout to: List[u8])
-pub extern "c" fn dlsym(library: u64, name: str) -> u64
-pub extern "c" fn g_bytes_get_data(bytes: u64, size: u64) -> u64
-pub extern "c" fn g_bytes_get_size(bytes: u64) -> usize
-pub extern "c" fn g_bytes_new(bytes: List[u8]) -> u64
-pub extern "c" fn g_bytes_unref(bytes: u64)
-pub extern "c" fn g_mkdir_with_parents(path: u64, mode: i32) -> i32
-pub extern "c" fn unlink(path: u64) -> i32
-pub extern "c" fn g_free(memory: u64)
-pub extern "c" fn g_input_stream_read_bytes(stream: u64, most: usize, stop: u64, error: u64) -> u64
-pub extern "c" fn g_malloc0(size: usize) -> u64
-pub extern "c" fn g_object_get_data(object: u64, key: str) -> u64
-pub extern "c" fn g_object_set_data(object: u64, key: str, value: u64)
-pub extern "c" fn g_object_unref(object: u64)
-pub extern "c" fn g_queue_new() -> u64
-pub extern "c" fn g_queue_pop_head(queue: u64) -> u64
-pub extern "c" fn g_queue_push_tail(queue: u64, entry: u64)
-pub extern "c" fn g_signal_connect_data(object: u64, signal: str, call: u64, data: u64, free: u64, flags: i32) -> u64
-pub extern "c" fn g_strndup(text: List[u8]) -> u64
-pub extern "c" fn gdk_display_get_default() -> u64
-extern "c" fn getentropy(inout into: List[u8]) -> i32
-extern "c" fn memcpy_s(inout to: List[u8], from: u64, count: usize) -> i32 // Windows, and all below
-extern "c" fn BCryptGenRandom(with: u64, inout into: List[u8], flags: u32) -> i32
-extern "c" fn GetModuleHandleA(name: u64) -> u64
-pub extern "c" fn GetProcAddress(library: u64, name: str) -> u64
-extern "c" fn CFArrayCreateMutable(allocator: u64, most: usize, calls: u64) -> u64
-extern "c" fn CFArrayAppendValue(array: u64, value: u64)
-extern "c" fn CFArrayGetCount(array: u64) -> usize
-extern "c" fn CFArrayGetValueAtIndex(array: u64, i: usize) -> u64
-extern "c" fn CFArrayRemoveValueAtIndex(array: u64, i: usize)
-pub extern "c" fn getenv(name: str) -> u64
-pub extern "c" fn gtk_widget_destroy(widget: u64) // GTK 3
-pub extern "c" fn gtk_window_destroy(window: u64) // GTK 4
-pub extern "c" fn gtk_window_present(window: u64)
-pub extern "c" fn strlen(text: u64) -> usize
-pub extern "c" fn write(to: i32, text: List[u8]) -> i64
+extern "c" fn memcpy(to: u64, from: List[u8]) -> u64 // a List[u8] is two parameters: where, and how much
+extern "c" fn g_error_free(error: u64)
+extern "c" fn bcopy(from: u64, inout to: List[u8])
+extern "c" fn dlsym(library: u64, name: str) -> u64
+extern "c" fn g_bytes_get_data(bytes: u64, size: u64) -> u64
+extern "c" fn g_bytes_get_size(bytes: u64) -> usize
+extern "c" fn g_bytes_new(bytes: List[u8]) -> u64
+extern "c" fn g_bytes_unref(bytes: u64)
+extern "c" fn g_mkdir_with_parents(path: u64, mode: i32) -> i32
+extern "c" fn unlink(path: u64) -> i32
+extern "c" fn g_free(memory: u64)
+extern "c" fn g_input_stream_read_bytes(stream: u64, most: usize, stop: u64, error: u64) -> u64
+extern "c" fn g_malloc0(size: usize) -> u64
+extern "c" fn g_object_get_data(object: u64, key: str) -> u64
+extern "c" fn g_object_set_data(object: u64, key: str, value: u64)
+extern "c" fn g_object_unref(object: u64)
+extern "c" fn g_queue_new() -> u64
+extern "c" fn g_queue_pop_head(queue: u64) -> u64
+extern "c" fn g_queue_push_tail(queue: u64, entry: u64)
+extern "c" fn g_signal_connect_data(object: u64, signal: str, call: u64, data: u64, free: u64, flags: i32) -> u64
+extern "c" fn g_strndup(text: List[u8]) -> u64
+extern "c" fn gdk_display_get_default() -> u64
+private extern "c" fn getentropy(inout into: List[u8]) -> i32
+private extern "c" fn memcpy_s(inout to: List[u8], from: u64, count: usize) -> i32 // Windows, and all below
+private extern "c" fn BCryptGenRandom(with: u64, inout into: List[u8], flags: u32) -> i32
+private extern "c" fn GetModuleHandleA(name: u64) -> u64
+extern "c" fn GetProcAddress(library: u64, name: str) -> u64
+private extern "c" fn CFArrayCreateMutable(allocator: u64, most: usize, calls: u64) -> u64
+private extern "c" fn CFArrayAppendValue(array: u64, value: u64)
+private extern "c" fn CFArrayGetCount(array: u64) -> usize
+private extern "c" fn CFArrayGetValueAtIndex(array: u64, i: usize) -> u64
+private extern "c" fn CFArrayRemoveValueAtIndex(array: u64, i: usize)
+extern "c" fn getenv(name: str) -> u64
+extern "c" fn gtk_widget_destroy(widget: u64) // GTK 3
+extern "c" fn gtk_window_destroy(window: u64) // GTK 4
+extern "c" fn gtk_window_present(window: u64)
+extern "c" fn strlen(text: u64) -> usize
+extern "c" fn write(to: i32, text: List[u8]) -> i64
 
-pub fn copied(from: u64, size: usize) -> List[u8] uses ffi {
+fn copied(from: u64, size: usize) -> List[u8] uses ffi {
     let mut out: List[u8] = List.new()
     for i in 0..size { out.push(0) }
     comptime if sys.OS == "windows" { let failed = unsafe { memcpy_s(inout out, from, size) } } else { unsafe { bcopy(from, inout out) } }
@@ -53,20 +53,20 @@ pub fn copied(from: u64, size: usize) -> List[u8] uses ffi {
 }
 
 /// The text at `from`, which C ends with a NUL.
-pub fn text(from: u64) -> List[u8] uses ffi {
+fn text(from: u64) -> List[u8] uses ffi {
     if from == 0 { return List.new() }
     copied(from, unsafe { strlen(from) })
 }
 
 /// The text at `from`, which is ours to free.
-pub fn taken(from: u64) -> List[u8] uses ffi {
+fn taken(from: u64) -> List[u8] uses ffi {
     let out = text(from)
     unsafe { g_free(from) }
     out
 }
 
 /// The contents of a GBytes that is ours to free.
-pub fn unpacked(from: u64) -> List[u8] uses ffi {
+fn unpacked(from: u64) -> List[u8] uses ffi {
     let size = unsafe { g_bytes_get_size(from) }
     if size == 0 {
         unsafe { g_bytes_unref(from) }
@@ -78,46 +78,46 @@ pub fn unpacked(from: u64) -> List[u8] uses ffi {
 }
 
 /// The C int at `at`, which is not negative.
-pub fn int(at: u64) -> i32 uses ffi {
+fn int(at: u64) -> i32 uses ffi {
     let b = copied(at, 4)
     b[0] as i32 + b[1] as i32 * 256 + b[2] as i32 * 65536
 }
 
-pub fn env(name: str) -> List[u8] uses ffi { text(unsafe { getenv(name) }) }
+fn env(name: str) -> List[u8] uses ffi { text(unsafe { getenv(name) }) }
 
 /// The address of a function or a mark of this program, or 0.
-pub fn address(name: str) -> u64 uses ffi {
+fn address(name: str) -> u64 uses ffi {
     comptime if sys.OS == "macos" { unsafe { dlsym(18446744073709551614, name) } } else { comptime if sys.OS == "windows" { unsafe { GetProcAddress(GetModuleHandleA(0), name) } } else { unsafe { dlsym(0, name) } } } // RTLD_DEFAULT: -2 or 0
 }
 
 /// `count` bytes, at most 256, that nobody can guess. Empty when the system has none.
-pub fn random(count: usize) -> List[u8] uses ffi {
+fn random(count: usize) -> List[u8] uses ffi {
     let mut out: List[u8] = List.new()
     for i in 0..count { out.push(0) }
     let failed = comptime if sys.OS == "windows" { unsafe { BCryptGenRandom(0, inout out, 2) } } else { unsafe { getentropy(inout out) } }
     if failed != 0 { List.new() } else { out }
 }
 
-pub fn say(line: List[u8]) uses ffi {
+fn say(line: List[u8]) uses ffi {
     let mut out = line.copy()
     out.push(10)
     let written = unsafe { write(2, out) }
 }
 
 /// The window that `open` has noted on an object of it.
-pub fn window_of(object: u64) -> u64 uses ffi { if object == 0 { 0 } else { unsafe { g_object_get_data(object, "alloy-window") } } }
+fn window_of(object: u64) -> u64 uses ffi { if object == 0 { 0 } else { unsafe { g_object_get_data(object, "alloy-window") } } }
 
 /// A queue of numbers, for one thread. GLib's, or on macOS an array of CoreFoundation that holds them as they are. On Windows it is a chain of
 /// pairs, a number and where the next pair is, of which the queue has the first and the last.
-pub fn queue() -> u64 uses ffi {
+fn queue() -> u64 uses ffi {
     comptime if sys.OS == "macos" { unsafe { CFArrayCreateMutable(0, 0, 0) } } else { comptime if sys.OS == "windows" { unsafe { g_malloc0(16) } } else { unsafe { g_queue_new() } } }
 }
 
-fn add(queue: u64, n: u64) uses ffi {
+private fn add(queue: u64, n: u64) uses ffi {
     comptime if sys.OS == "macos" { unsafe { CFArrayAppendValue(queue, n) } } else { comptime if sys.OS == "windows" { chain(queue, n) } else { unsafe { g_queue_push_tail(queue, n) } } }
 }
 
-fn chain(queue: u64, n: u64) uses ffi {
+private fn chain(queue: u64, n: u64) uses ffi {
     let one = numbers(List[n, 0])
     let last = pointer(queue, 1)
     let linked = unsafe { memcpy(if last == 0 { queue } else { last + 8 }, raw(one)) }
@@ -125,7 +125,7 @@ fn chain(queue: u64, n: u64) uses ffi {
 }
 
 /// The next of the queue; 0 when it is empty.
-pub fn take(queue: u64) -> u64 uses ffi {
+fn take(queue: u64) -> u64 uses ffi {
     comptime if sys.OS == "macos" {
         let left = unsafe { CFArrayGetCount(queue) }
         if left == 0 { return 0 }
@@ -146,32 +146,32 @@ pub fn take(queue: u64) -> u64 uses ffi {
     }
 }
 
-pub fn put(queue: u64, kind: u64, window: u64, first: u64, second: u64) uses ffi { for n in List[kind, window, first, second] { add(queue, n) } }
+fn put(queue: u64, kind: u64, window: u64, first: u64, second: u64) uses ffi { for n in List[kind, window, first, second] { add(queue, n) } }
 
-pub fn callback(name: str) -> u64 uses ffi {
+fn callback(name: str) -> u64 uses ffi {
     let call = address(name)
     if call == 0 { panic("alloy: {name} is not in the program: build it with alloy build") }
     call
 }
 
-pub fn connect(object: u64, signal: str, name: str, data: u64) uses ffi {
+fn connect(object: u64, signal: str, name: str, data: u64) uses ffi {
     let id = unsafe { g_signal_connect_data(object, signal, callback(name), data, 0, 0) }
 }
 
-pub const MESSAGE: u64 = 1
-pub const FILE: u64 = 2
-pub const CLOSING: u64 = 3
-pub const MENU: u64 = 4
-pub const CHOSE: u64 = 5
-pub const CLIP: u64 = 6
-pub const DROP: u64 = 7
-pub const BUS: u64 = 8
-pub const BROKEN: u64 = 9
-pub const NEWS: u64 = 10
-pub const PICTURE: u64 = 11
+const MESSAGE: u64 = 1
+const FILE: u64 = 2
+const CLOSING: u64 = 3
+const MENU: u64 = 4
+const CHOSE: u64 = 5
+const CLIP: u64 = 6
+const DROP: u64 = 7
+const BUS: u64 = 8
+const BROKEN: u64 = 9
+const NEWS: u64 = 10
+const PICTURE: u64 = 11
 
 /// The eight bytes of a number, as the processor has them.
-pub fn raw(number: u64) -> List[u8] {
+fn raw(number: u64) -> List[u8] {
     let mut out: List[u8] = List.new()
     let mut n = number
     for i in 0..8 {
@@ -182,7 +182,7 @@ pub fn raw(number: u64) -> List[u8] {
 }
 
 /// Memory of our own with these numbers in it, eight bytes for each.
-pub fn numbers(all: List[u64]) -> u64 uses ffi {
+fn numbers(all: List[u64]) -> u64 uses ffi {
     let mut out: List[u8] = List.new()
     for one in all { out.extend(raw(one)) }
     let at = unsafe { g_malloc0(out.len()) }
@@ -191,7 +191,7 @@ pub fn numbers(all: List[u64]) -> u64 uses ffi {
 }
 
 /// The pointer in entry `i` of an array of them.
-pub fn pointer(array: u64, i: u64) -> u64 uses ffi {
+fn pointer(array: u64, i: u64) -> u64 uses ffi {
     let b = copied(array + i * 8, 8)
     let mut out: u64 = 0
     for k in 0..b.len() { out = out * 256 + b[7 - k] as u64 }

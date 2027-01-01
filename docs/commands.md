@@ -10,7 +10,7 @@ import alloy.types
 import std.serialization
 
 @[derive(Serialize, Deserialize, Typed), types.ts(name = "Note")]
-pub type Note = { id: u32, title: String, done: Option[bool] }
+type Note = { id: u32, title: String, done: Option[bool] }
 
 app.command("rename", |note: Note| -> Result[Note, String] { .. })
 ```

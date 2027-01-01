@@ -24,7 +24,7 @@ jobs:
       - name: Install Eider
         env:
           GH_TOKEN: ${{ github.token }}
-          EIDER_VERSION: 0.13.1
+          EIDER_VERSION: 0.14.0
         run: |
           curl -fsSL --retry 5 -o "$RUNNER_TEMP/install.sh" "https://raw.githubusercontent.com/eider-lang/eider-lang/v$EIDER_VERSION/install.sh"
           sh "$RUNNER_TEMP/install.sh" --version "$EIDER_VERSION" --toolchain-version "$EIDER_VERSION"

@@ -21,7 +21,7 @@ jobs:
       run:
         shell: bash
     env:
-      EIDER_VERSION: 0.13.1
+      EIDER_VERSION: 0.14.0
     steps:
       - name: Keep line ends
         run: git config --global core.autocrlf false

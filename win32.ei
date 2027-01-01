@@ -12,28 +12,28 @@ import std.strings
 import std.utf8
 import alloy.clib
 
-extern "c" fn DispCallFunc(object: u64, at: u64, how: i32, gives: u16, count: u32, kinds: u64, args: u64, out: u64) -> i32
-extern "c" fn MultiByteToWideChar(page: u32, flags: u32, from: List[u8], to: u64, most: i32) -> i32
-extern "c" fn WideCharToMultiByte(page: u32, flags: u32, from: u64, count: i32, inout to: List[u8], other: u64, used: u64) -> i32
-extern "c" fn CLSIDFromString(text: u64, to: u64) -> i32
-extern "c" fn CoTaskMemFree(memory: u64)
-pub extern "c" fn lstrlenW(text: u64) -> i32
-pub extern "c" fn GetModuleHandleW(name: u64) -> u64
-extern "c" fn RegGetValueW(key: u64, path: u64, name: u64, what: u32, kind: u64, data: u64, size: u64) -> i32
-extern "c" fn RegSetKeyValueW(key: u64, path: u64, name: u64, kind: u32, data: u64, size: u32) -> i32
-extern "c" fn RegDeleteKeyValueW(key: u64, path: u64, name: u64) -> i32
+private extern "c" fn DispCallFunc(object: u64, at: u64, how: i32, gives: u16, count: u32, kinds: u64, args: u64, out: u64) -> i32
+private extern "c" fn MultiByteToWideChar(page: u32, flags: u32, from: List[u8], to: u64, most: i32) -> i32
+private extern "c" fn WideCharToMultiByte(page: u32, flags: u32, from: u64, count: i32, inout to: List[u8], other: u64, used: u64) -> i32
+private extern "c" fn CLSIDFromString(text: u64, to: u64) -> i32
+private extern "c" fn CoTaskMemFree(memory: u64)
+extern "c" fn lstrlenW(text: u64) -> i32
+extern "c" fn GetModuleHandleW(name: u64) -> u64
+private extern "c" fn RegGetValueW(key: u64, path: u64, name: u64, what: u32, kind: u64, data: u64, size: u64) -> i32
+private extern "c" fn RegSetKeyValueW(key: u64, path: u64, name: u64, kind: u32, data: u64, size: u32) -> i32
+private extern "c" fn RegDeleteKeyValueW(key: u64, path: u64, name: u64) -> i32
 
-const UTF8: u32 = 65001
-pub const USER: u64 = 0xffffffff80000001    // HKEY_CURRENT_USER
-pub const MACHINE: u64 = 0xffffffff80000002 // HKEY_LOCAL_MACHINE
+private const UTF8: u32 = 65001
+const USER: u64 = 0xffffffff80000001    // HKEY_CURRENT_USER
+const MACHINE: u64 = 0xffffffff80000002 // HKEY_LOCAL_MACHINE
 
-pub const REFUSED: i32 = -2147467259 // E_FAIL
-pub const NO_INTERFACE: i32 = -2147467262
+const REFUSED: i32 = -2147467259 // E_FAIL
+const NO_INTERFACE: i32 = -2147467262
 
 // ---- numbers and memory
 
 /// The first `size` bytes of a number, as the processor has them.
-pub fn low(number: u64, size: i32) -> List[u8] {
+fn low(number: u64, size: i32) -> List[u8] {
     let mut out: List[u8] = List.new()
     let mut n = number
     for i in 0..size {
@@ -44,33 +44,33 @@ pub fn low(number: u64, size: i32) -> List[u8] {
 }
 
 /// What a parameter of 32 bits has: a negative number as Windows writes it.
-pub fn word(n: i32) -> u64 { if n < 0 { (4294967296 + n as i64) as u64 } else { n as u64 } }
+fn word(n: i32) -> u64 { if n < 0 { (4294967296 + n as i64) as u64 } else { n as u64 } }
 
 /// A result of 32 bits as the number it is, which may be negative.
-pub fn signed(n: u64) -> i32 {
+fn signed(n: u64) -> i32 {
     let low = n % 4294967296
     if low >= 2147483648 { (low as i64 - 4294967296) as i32 } else { low as i32 }
 }
 
 /// Two numbers of 32 bits side by side.
-pub fn pair(a: i32, b: i32) -> u64 { word(a) + word(b) * 4294967296 }
+fn pair(a: i32, b: i32) -> u64 { word(a) + word(b) * 4294967296 }
 
-pub fn put(at: u64, number: u64) uses ffi { let same = unsafe { memcpy(at, clib.raw(number)) } }
-pub fn put_int(at: u64, number: i32) uses ffi { let same = unsafe { memcpy(at, low(word(number), 4)) } }
-pub fn get(at: u64) -> u64 uses ffi { clib.pointer(at, 0) }
+fn put(at: u64, number: u64) uses ffi { let same = unsafe { memcpy(at, clib.raw(number)) } }
+fn put_int(at: u64, number: i32) uses ffi { let same = unsafe { memcpy(at, low(word(number), 4)) } }
+fn get(at: u64) -> u64 uses ffi { clib.pointer(at, 0) }
 
-pub fn get_int(at: u64) -> i32 uses ffi {
+fn get_int(at: u64) -> i32 uses ffi {
     let b = clib.copied(at, 4)
     signed(b[0] as u64 + b[1] as u64 * 256 + b[2] as u64 * 65536 + b[3] as u64 * 16777216)
 }
 
-pub fn room(size: usize) -> u64 uses ffi { unsafe { g_malloc0(size) } }
-pub fn free(at: u64) uses ffi { unsafe { g_free(at) } }
+fn room(size: usize) -> u64 uses ffi { unsafe { g_malloc0(size) } }
+fn free(at: u64) uses ffi { unsafe { g_free(at) } }
 
 // ---- text
 
 /// The text in UTF-16 with a zero at its end, ours to free.
-pub fn wide(text: List[u8]) -> u64 uses ffi {
+fn wide(text: List[u8]) -> u64 uses ffi {
     if text.len() == 0 { return room(2) }
     // Other systems have what calls this in their programs, but not what it calls: the linker would miss it.
     comptime if sys.OS == "windows" {
@@ -82,7 +82,7 @@ pub fn wide(text: List[u8]) -> u64 uses ffi {
 }
 
 /// `count` units of UTF-16.
-pub fn narrow(at: u64, count: i32) -> List[u8] uses ffi {
+fn narrow(at: u64, count: i32) -> List[u8] uses ffi {
     let mut out: List[u8] = List.new()
     if at == 0 || count <= 0 { return out }
     let size = unsafe { WideCharToMultiByte(UTF8, 0, at, count, inout out, 0, 0) }
@@ -91,24 +91,24 @@ pub fn narrow(at: u64, count: i32) -> List[u8] uses ffi {
     out
 }
 
-pub fn text(at: u64) -> List[u8] uses ffi { if at == 0 { List.new() } else { narrow(at, unsafe { lstrlenW(at) }) } }
+fn text(at: u64) -> List[u8] uses ffi { if at == 0 { List.new() } else { narrow(at, unsafe { lstrlenW(at) }) } }
 
 /// The text that a COM method gave, which is ours to free.
-pub fn taken(at: u64) -> List[u8] uses ffi {
+fn taken(at: u64) -> List[u8] uses ffi {
     let out = text(at)
     unsafe { CoTaskMemFree(at) }
     out
 }
 
 /// A path with the slashes that the shell wants, in UTF-16, ours to free.
-pub fn path(p: String) -> u64 uses ffi {
+fn path(p: String) -> u64 uses ffi {
     let mut out: List[u8] = List.new()
     for c in p.bytes() { out.push(if c == 47 { 92 } else { c }) }
     wide(out)
 }
 
 /// A path as Eider writes it: C:/a/b.
-pub fn slashes(p: List[u8]) -> String {
+fn slashes(p: List[u8]) -> String {
     let mut out: List[u8] = List.new()
     for c in p { out.push(if c == 92 { 47 } else { c }) }
     let long = "//?/".bytes()
@@ -117,12 +117,12 @@ pub fn slashes(p: List[u8]) -> String {
     utf8.lossy(out)
 }
 
-pub fn program() -> u64 uses ffi { unsafe { GetModuleHandleW(0) } }
+fn program() -> u64 uses ffi { unsafe { GetModuleHandleW(0) } }
 
 // ---- COM
 
 /// Calls method `slot` of an object, or with the object 0 the function at the address `slot`. What it gives, in 64 bits.
-pub fn invoke(object: u64, slot: u64, args: List[u64]) -> u64 uses ffi {
+fn invoke(object: u64, slot: u64, args: List[u64]) -> u64 uses ffi {
     let n = args.len() as u64
     // A VARIANT of 24 bytes for each argument, its number at 8, and one for the answer; then their addresses; then their kinds.
     let at = room((n * 34 + 24) as usize)
@@ -148,11 +148,11 @@ pub fn invoke(object: u64, slot: u64, args: List[u64]) -> u64 uses ffi {
 }
 
 /// The same for a method that gives an HRESULT: negative when it failed.
-pub fn call(object: u64, slot: u64, args: List[u64]) -> i32 uses ffi { if object == 0 { REFUSED } else { signed(invoke(object, slot, args)) } }
-pub fn tell(object: u64, slot: u64, args: List[u64]) uses ffi { let done = call(object, slot, args) }
+fn call(object: u64, slot: u64, args: List[u64]) -> i32 uses ffi { if object == 0 { REFUSED } else { signed(invoke(object, slot, args)) } }
+fn tell(object: u64, slot: u64, args: List[u64]) uses ffi { let done = call(object, slot, args) }
 
 /// The last parameter of a method, which it writes: a number or an object. 0 when it failed.
-pub fn ask(object: u64, slot: u64, args: List[u64]) -> u64 uses ffi {
+fn ask(object: u64, slot: u64, args: List[u64]) -> u64 uses ffi {
     let to = room(8)
     let mut all = args.copy()
     all.push(to)
@@ -163,16 +163,16 @@ pub fn ask(object: u64, slot: u64, args: List[u64]) -> u64 uses ffi {
 }
 
 /// The same for a text.
-pub fn ask_text(object: u64, slot: u64, args: List[u64]) -> List[u8] uses ffi { taken(ask(object, slot, args)) }
+fn ask_text(object: u64, slot: u64, args: List[u64]) -> List[u8] uses ffi { taken(ask(object, slot, args)) }
 
-pub fn keep(object: u64) -> u64 uses ffi {
+fn keep(object: u64) -> u64 uses ffi {
     if object != 0 { let n = invoke(object, 1, List.new()) }
     object
 }
-pub fn drop(object: u64) uses ffi { if object != 0 { let n = invoke(object, 2, List.new()) } }
+fn drop(object: u64) uses ffi { if object != 0 { let n = invoke(object, 2, List.new()) } }
 
 /// The 16 bytes of an interface's name, "76eceacb-0462-4d94-ac83-423a6793775e". Ours to free.
-pub fn guid(name: str) -> u64 uses ffi {
+fn guid(name: str) -> u64 uses ffi {
     let to = room(16)
     let from = wide("{{{name}}}".bytes())
     comptime if sys.OS == "windows" { let done = unsafe { CLSIDFromString(from, to) } }
@@ -181,7 +181,7 @@ pub fn guid(name: str) -> u64 uses ffi {
 }
 
 /// The object by another of its interfaces, ours to drop, or 0.
-pub fn cast(object: u64, name: str) -> u64 uses ffi {
+fn cast(object: u64, name: str) -> u64 uses ffi {
     if object == 0 { return 0 }
     let id = guid(name)
     let out = ask(object, 0, List[id])
@@ -189,13 +189,13 @@ pub fn cast(object: u64, name: str) -> u64 uses ffi {
     out
 }
 
-const UNKNOWN: str = "00000000-0000-0000-c000-000000000046"
+private const UNKNOWN: str = "00000000-0000-0000-c000-000000000046"
 
 // An object of our own: its table, a number for its methods, how many interfaces it has, and for each its name and the object
 // that is it. It is there until the program ends, so nobody counts who has it.
 
 /// An object with these methods after the three that all have: names of `export fn`s, which get the object first.
-pub fn object(value: u64, name: str, methods: List[str]) -> u64 uses ffi {
+fn object(value: u64, name: str, methods: List[str]) -> u64 uses ffi {
     let mut table = List[clib.callback("eider_win32__on_query"), clib.callback("eider_win32__on_keep"), clib.callback("eider_win32__on_drop")]
     for m in methods { table.push(clib.callback(m)) }
     let at = room(24 + 24 * 4)
@@ -207,7 +207,7 @@ pub fn object(value: u64, name: str, methods: List[str]) -> u64 uses ffi {
 }
 
 /// Has `object` give `other` for this interface: at most four in all.
-pub fn is_also(object: u64, name: str, other: u64) uses ffi {
+fn is_also(object: u64, name: str, other: u64) uses ffi {
     let n = get(object + 16)
     let id = guid(name)
     let to = object + 24 + n * 24
@@ -219,7 +219,7 @@ pub fn is_also(object: u64, name: str, other: u64) uses ffi {
 }
 
 /// The number that `object` was given.
-pub fn value(object: u64) -> u64 uses ffi { get(object + 8) }
+fn value(object: u64) -> u64 uses ffi { get(object + 8) }
 
 export fn on_query(self: u64, name: u64, out: u64) -> i32 uses ffi {
     let (a, b) = (get(name), get(name + 8))
@@ -239,7 +239,7 @@ export fn on_drop(self: u64) -> u32 { 1 }
 // ---- the registry
 
 /// A text, empty when it is not there.
-pub fn registry[A: strings.Text](key: u64, at: A, name: str) -> List[u8] uses ffi {
+fn registry[A: strings.Text](key: u64, at: A, name: str) -> List[u8] uses ffi {
     let (p, n) = (wide(at.text().bytes()), wide(name.bytes()))
     let size = clib.numbers(List[2000])
     let to = room(2002)
@@ -250,7 +250,7 @@ pub fn registry[A: strings.Text](key: u64, at: A, name: str) -> List[u8] uses ff
 }
 
 /// A number, or None.
-pub fn registry_number(key: u64, at: str, name: str) -> Option[u64] uses ffi {
+fn registry_number(key: u64, at: str, name: str) -> Option[u64] uses ffi {
     let (p, n) = (wide(at.bytes()), wide(name.bytes()))
     let size = clib.numbers(List[4])
     let to = room(8)
@@ -261,14 +261,14 @@ pub fn registry_number(key: u64, at: str, name: str) -> Option[u64] uses ffi {
 }
 
 /// Writes a text for this user, and makes the key.
-pub fn register(at: String, name: String, value: String) -> bool uses ffi {
+fn register(at: String, name: String, value: String) -> bool uses ffi {
     let (p, n, v) = (wide(at.bytes()), wide(name.bytes()), wide(value.bytes()))
     let failed = unsafe { RegSetKeyValueW(USER, p, n, 1, v, (lstrlenW(v) * 2 + 2) as u32) }
     for m in List[p, n, v] { free(m) }
     failed == 0
 }
 
-pub fn unregister(at: String, name: String) uses ffi {
+fn unregister(at: String, name: String) uses ffi {
     let (p, n) = (wide(at.bytes()), wide(name.bytes()))
     let failed = unsafe { RegDeleteKeyValueW(USER, p, n) }
     free(p)

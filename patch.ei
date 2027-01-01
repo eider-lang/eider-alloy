@@ -5,7 +5,7 @@ import std.strings
 import std.utf8
 
 /// Whether version `a` is newer than `b`, by the rules of semver: 1.10.0 is newer than 1.9.0, and than 1.10.0-beta.
-pub fn newer(a: String, b: String) -> bool {
+fn newer(a: String, b: String) -> bool {
     let (x, early_x) = split(a)
     let (y, early_y) = split(b)
     for i in 0..x.len() { if x[i] != y[i] { return x[i] > y[i] } }
@@ -22,15 +22,15 @@ pub fn newer(a: String, b: String) -> bool {
     p.len() > q.len()
 }
 
-fn least(a: usize, b: usize) -> usize { if a < b { a } else { b } }
+private fn least(a: usize, b: usize) -> usize { if a < b { a } else { b } }
 
-fn before(a: List[u8], b: List[u8]) -> bool {
+private fn before(a: List[u8], b: List[u8]) -> bool {
     let both = least(a.len(), b.len())
     for i in 0..both { if a[i] != b[i] { return a[i] < b[i] } }
     a.len() < b.len()
 }
 
-fn split(version: String) -> (List[u64], String) {
+private fn split(version: String) -> (List[u64], String) {
     let bare = strings.split(version, "+")[0]
     let (numbers, early) = match strings.split_once(bare, "-") {
         Some((n, e)) => (n, e)
@@ -48,10 +48,10 @@ fn split(version: String) -> (List[u64], String) {
 // A patch begins with "alloy-patch 1\n". Then come pieces: 0, where in the old file and how many bytes to copy from there;
 // or 1, how many bytes, and the bytes. Numbers are four bytes, the smallest first.
 
-const BLOCK: usize = 32
-const HEAD: str = "alloy-patch 1\n"
+private const BLOCK: usize = 32
+private const HEAD: str = "alloy-patch 1\n"
 
-fn put_number(inout out: List[u8], n: usize) {
+private fn put_number(inout out: List[u8], n: usize) {
     let mut rest = n
     for i in 0..4 {
         out.push((rest % 256) as u8)
@@ -59,12 +59,12 @@ fn put_number(inout out: List[u8], n: usize) {
     }
 }
 
-fn number(b: List[u8], at: usize) -> usize { b[at] as usize + b[at + 1] as usize * 256 + b[at + 2] as usize * 65536 + b[at + 3] as usize * 16777216 }
+private fn number(b: List[u8], at: usize) -> usize { b[at] as usize + b[at + 1] as usize * 256 + b[at + 2] as usize * 65536 + b[at + 3] as usize * 16777216 }
 
-const BASE: u64 = 257
-const PRIME: u64 = 1000000007
+private const BASE: u64 = 257
+private const PRIME: u64 = 1000000007
 
-fn add(inout out: List[u8], new: List[u8], from: usize, to: usize) {
+private fn add(inout out: List[u8], new: List[u8], from: usize, to: usize) {
     if to == from { return }
     out.push(1)
     put_number(inout out, to - from)
@@ -72,7 +72,7 @@ fn add(inout out: List[u8], new: List[u8], from: usize, to: usize) {
 }
 
 /// What makes `new` of `old`: the blocks of the old file are looked for at every place of the new one.
-pub fn diff(old: List[u8], new: List[u8]) -> List[u8] {
+fn diff(old: List[u8], new: List[u8]) -> List[u8] {
     let mut out = HEAD.bytes()
     let mut blocks: Map[u64, usize] = Map.new()
     let mut top: u64 = 1 // BASE to the power of BLOCK - 1
@@ -122,7 +122,7 @@ pub fn diff(old: List[u8], new: List[u8]) -> List[u8] {
 }
 
 /// The new file, no larger than `most`. A damaged patch gives None or another file, which its hash shows.
-pub fn patched(old: List[u8], patch: List[u8], most: usize) -> Option[List[u8]] {
+fn patched(old: List[u8], patch: List[u8], most: usize) -> Option[List[u8]] {
     if !bytes.starts_with(patch, HEAD.bytes()) { return None }
     let mut out: List[u8] = List.new()
     let mut i = HEAD.len()
@@ -148,10 +148,10 @@ pub fn patched(old: List[u8], patch: List[u8], most: usize) -> Option[List[u8]] 
 // It begins with "alloy-bundle 1\n". Then, for each file in the order of its name: how long the name is, the name, how many bytes, and the bytes. The
 // same app always makes the same file, so that patches fit and its hash is known. What is in Contents/MacOS can be run.
 
-const BUNDLE: str = "alloy-bundle 1\n"
+private const BUNDLE: str = "alloy-bundle 1\n"
 
 /// `files` are the names below the .app, and what is in them.
-pub fn bundled(files: List[(List[u8], List[u8])]) -> List[u8] {
+fn bundled(files: List[(List[u8], List[u8])]) -> List[u8] {
     let mut order: List[usize] = List.new()
     for i in 0..files.len() {
         let mut k: usize = 0
@@ -170,7 +170,7 @@ pub fn bundled(files: List[(List[u8], List[u8])]) -> List[u8] {
 }
 
 /// None when it is no such file, or a name leads out of the app.
-pub fn unbundled(b: List[u8]) -> Option[List[(String, List[u8])]] {
+fn unbundled(b: List[u8]) -> Option[List[(String, List[u8])]] {
     if !bytes.starts_with(b, BUNDLE.bytes()) { return None }
     let mut out: List[(String, List[u8])] = List.new()
     let mut i = BUNDLE.len()

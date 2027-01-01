@@ -31,16 +31,16 @@ import alloy.policy
 import alloy.tray
 
 /// How many handlers run at once, how many calls may wait for that, and how many streams may be open.
-const RUNNING: usize = 256
-const WAITING: usize = 10000
-const STREAMS: usize = 256
+private const RUNNING: usize = 256
+private const WAITING: usize = 10000
+private const STREAMS: usize = 256
 /// Values of a stream, and events, that may be on their way.
-const CREDITS: i32 = 1024
+private const CREDITS: i32 = 1024
 /// Microseconds that handlers have to end after the window has closed.
-const GRACE: i64 = 2000000
+private const GRACE: i64 = 2000000
 
 /// What tasks have for the page. Only the main thread talks to the engine.
-pub type Note =
+type Note =
     | Answered(key: u64, reply: u64, answer: Result[List[u8], List[u8]])
     | Posted(key: u64, request: u64, answer: Result[List[u8], List[u8]])
     | Item(key: u64, value: List[u8])
@@ -76,7 +76,7 @@ pub type Note =
     | OnDisk(request: u64, file: assets.Answer, policy: List[u8], range: List[u8])
 
 /// An event on its way to `left` windows. The last that takes it gives the credit back.
-pub type Heard = { text: List[u8], left: atomic.Atomic, credits: Chan[bool] }
+type Heard = { text: List[u8], left: atomic.Atomic, credits: Chan[bool] }
 
 impl Heard {
     fn taken(self) {
@@ -84,21 +84,21 @@ impl Heard {
     }
 }
 
-pub fn heard(text: List[u8], windows: usize, credits: Chan[bool]) -> Heard { Heard(text, atomic.new(windows as i64), credits) }
+fn heard(text: List[u8], windows: usize, credits: Chan[bool]) -> Heard { Heard(text, atomic.new(windows as i64), credits) }
 
 /// What became of a call. Times in microseconds: `waited` for a task, `ran` in the handler.
 /// `input` and `answer` are how they begin, for people to read.
-pub type Trace = { key: u64, window: String, kind: str, name: List[u8], waited: i64, ran: i64, took: usize, gave: usize, ok: bool, input: List[u8], answer: List[u8] }
+type Trace = { key: u64, window: String, kind: str, name: List[u8], waited: i64, ran: i64, took: usize, gave: usize, ok: bool, input: List[u8], answer: List[u8] }
 
 /// How much of an argument or an answer a trace has.
-const SHOWN: usize = 2000
+private const SHOWN: usize = 2000
 
-type Job = { key: u64, name: List[u8], input: List[u8], to: u64, call: command.Call, came: i64 }
+private type Job = { key: u64, name: List[u8], input: List[u8], to: u64, call: command.Call, came: i64 }
 
-type Stream = { key: u64, call: command.Call, credits: Chan[bool], items: List[List[u8]], ended: bool, why: Option[List[u8]], asked: Option[u64] }
+private type Stream = { key: u64, call: command.Call, credits: Chan[bool], items: List[List[u8]], ended: bool, why: Option[List[u8]], asked: Option[u64] }
 
 /// One window and what its page has going on. It stays after the window has closed, until its handlers have ended.
-pub type Session = {
+type Session = {
     window: u64,
     name: String,
     open: bool,
@@ -129,41 +129,41 @@ pub type Session = {
 
 /// The page of a window that is yet to open. `number` is no other session's, below 65536. `wake` is called after a task
 /// has sent a note.
-pub fn new(api: command.Api, name: String, number: u64, secret: List[u8], notes: Chan[Note], wake: fn()) -> Session {
+fn new(api: command.Api, name: String, number: u64, secret: List[u8], notes: Chan[Note], wake: fn()) -> Session {
     let first = number * 65536
     Session(0, name, true, false, false, false, false, 0, List.new(), 0, Chan.new(), first, api, secret, notes, wake, first, Map.new(), Map.new(), List.new(), List.new(), List.new(), false, None, None, false)
 }
 
 /// Which session a note is for: its `number`.
-pub fn number(key: u64) -> u64 { key / 281474976710656 }
+fn number(key: u64) -> u64 { key / 281474976710656 }
 
-pub fn credits() -> Chan[bool] {
+fn credits() -> Chan[bool] {
     let out: Chan[bool] = Chan.new()
     for i in 0..CREDITS { out.send(true) }
     out
 }
 
 /// `<id>\n<name>\n<rest>`
-fn parts(text: List[u8]) -> Option[(u64, List[u8], List[u8])] {
+private fn parts(text: List[u8]) -> Option[(u64, List[u8], List[u8])] {
     let a = bytes.find_byte(text, 10, 0)?
     let b = bytes.find_byte(text, 10, a + 1)?
     let id = bytes.parse_u64(bytes.slice(text, 0, a))?
     Some((id, bytes.slice(text, a + 1, b), bytes.slice(text, b + 1, text.len())))
 }
 
-fn now(clock: Option[fn() -> i64]) -> i64 {
+private fn now(clock: Option[fn() -> i64]) -> i64 {
     match clock {
         Some(read) => read()
         None => 0
     }
 }
 
-fn shown(b: List[u8]) -> List[u8] { if b.len() > SHOWN { bytes.slice(b, 0, SHOWN) } else { b } }
+private fn shown(b: List[u8]) -> List[u8] { if b.len() > SHOWN { bytes.slice(b, 0, SHOWN) } else { b } }
 
 /// A call that has just come. What is binary has a size only.
-fn came(key: u64, window: String, kind: str, name: List[u8], input: List[u8]) -> Trace { Trace(key, window, kind, name, 0, 0, input.len(), 0, true, shown(input), List.new()) }
+private fn came(key: u64, window: String, kind: str, name: List[u8], input: List[u8]) -> Trace { Trace(key, window, kind, name, 0, 0, input.len(), 0, true, shown(input), List.new()) }
 
-fn ended(call: Trace, waited: i64, ran: i64, answer: Result[List[u8], List[u8]]) -> Trace {
+private fn ended(call: Trace, waited: i64, ran: i64, answer: Result[List[u8], List[u8]]) -> Trace {
     let mut t = call.copy()
     t.waited = waited
     t.ran = ran
@@ -181,7 +181,7 @@ fn ended(call: Trace, waited: i64, ran: i64, answer: Result[List[u8], List[u8]])
     t
 }
 
-fn joined(items: List[List[u8]]) -> List[u8] {
+private fn joined(items: List[List[u8]]) -> List[u8] {
     let mut out: List[u8] = List.new()
     out.push(91)
     for i in 0..items.len() {
@@ -539,7 +539,7 @@ impl Session {
 }
 
 /// The app ends: cancels everything, and waits a while for the handlers. False when some still run.
-pub fn end[E: engine.Engine](inout pages: List[Session], ui: E, notes: Chan[Note], credits: Chan[bool]) -> bool uses ffi {
+fn end[E: engine.Engine](inout pages: List[Session], ui: E, notes: Chan[Note], credits: Chan[bool]) -> bool uses ffi {
     for i in 0..pages.len() { pages[i].close(ui) }
     credits.close()
     let from = ui.now()

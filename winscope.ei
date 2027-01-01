@@ -12,28 +12,28 @@ import std.utf8
 import alloy.clib
 import alloy.win32
 
-extern "c" fn NtCreateFile(out: u64, access: u32, what: u64, status: u64, size: u64, attributes: u32, share: u32, how: u32, options: u32, more: u64, length: u32) -> i32
-extern "c" fn NtSetInformationFile(file: u64, status: u64, data: u64, size: u32, what: i32) -> i32
-pub extern "c" fn CreateFileW(path: u64, access: u32, share: u32, security: u64, how: u32, flags: u32, template: u64) -> u64
-extern "c" fn FlushFileBuffers(file: u64) -> i32
-extern "c" fn GetFileInformationByHandleEx(file: u64, what: i32, data: u64, size: u32) -> i32
-pub extern "c" fn ReadFile(file: u64, inout into: List[u8], got: u64, later: u64) -> i32
-extern "c" fn SetFileInformationByHandle(file: u64, what: i32, data: u64, size: u32) -> i32
-extern "c" fn WriteFile(file: u64, data: List[u8], wrote: u64, later: u64) -> i32
+private extern "c" fn NtCreateFile(out: u64, access: u32, what: u64, status: u64, size: u64, attributes: u32, share: u32, how: u32, options: u32, more: u64, length: u32) -> i32
+private extern "c" fn NtSetInformationFile(file: u64, status: u64, data: u64, size: u32, what: i32) -> i32
+extern "c" fn CreateFileW(path: u64, access: u32, share: u32, security: u64, how: u32, flags: u32, template: u64) -> u64
+private extern "c" fn FlushFileBuffers(file: u64) -> i32
+private extern "c" fn GetFileInformationByHandleEx(file: u64, what: i32, data: u64, size: u32) -> i32
+extern "c" fn ReadFile(file: u64, inout into: List[u8], got: u64, later: u64) -> i32
+private extern "c" fn SetFileInformationByHandle(file: u64, what: i32, data: u64, size: u32) -> i32
+private extern "c" fn WriteFile(file: u64, data: List[u8], wrote: u64, later: u64) -> i32
 
-const READ: u32 = 0x80100000    // GENERIC_READ and SYNCHRONIZE
-const WRITE: u32 = 0x40110000   // GENERIC_WRITE, DELETE and SYNCHRONIZE
-const REMOVE: u32 = 0x00110080  // DELETE, SYNCHRONIZE and its attributes
-const OPEN: u32 = 1
-const CREATE: u32 = 2
-const FOLDER: u32 = 0x200021    // a directory, one thing at a time, and a link as what it is
-const FILE: u32 = 0x200060
-const EITHER: u32 = 0x200020
+private const READ: u32 = 0x80100000    // GENERIC_READ and SYNCHRONIZE
+private const WRITE: u32 = 0x40110000   // GENERIC_WRITE, DELETE and SYNCHRONIZE
+private const REMOVE: u32 = 0x00110080  // DELETE, SYNCHRONIZE and its attributes
+private const OPEN: u32 = 1
+private const CREATE: u32 = 2
+private const FOLDER: u32 = 0x200021    // a directory, one thing at a time, and a link as what it is
+private const FILE: u32 = 0x200060
+private const EITHER: u32 = 0x200020
 
-pub fn close(file: u64) uses ffi { let done = unsafe { CloseHandle(file) } }
+fn close(file: u64) uses ffi { let done = unsafe { CloseHandle(file) } }
 
 /// Whether Windows has a part of a name for what it is.
-fn good(part: List[u8]) -> bool {
+private fn good(part: List[u8]) -> bool {
     if part.len() == 0 || part.len() > 255 { return false }
     for c in part { if c < 32 || c == 92 || c == 58 || c == 42 || c == 63 || c == 34 || c == 60 || c == 62 || c == 124 || c == 47 { return false } }
     let last = part[part.len() - 1]
@@ -54,7 +54,7 @@ fn good(part: List[u8]) -> bool {
 }
 
 /// Opens or makes `part` in an open directory: its handle, or 0. What is a link is not given.
-fn at(dir: u64, part: List[u8], access: u32, share: u32, how: u32, options: u32) -> u64 uses ffi {
+private fn at(dir: u64, part: List[u8], access: u32, share: u32, how: u32, options: u32) -> u64 uses ffi {
     if !good(part) { return 0 }
     let text = win32.wide(part)
     let size = unsafe { lstrlenW(text) as u64 * 2 }
@@ -77,7 +77,7 @@ fn at(dir: u64, part: List[u8], access: u32, share: u32, how: u32, options: u32)
     file
 }
 
-fn root(path: String) -> u64 uses ffi {
+private fn root(path: String) -> u64 uses ffi {
     let p = win32.path(path)
     let out = unsafe { CreateFileW(p, READ, 7, 0, 3, 0x02000000, 0) }
     win32.free(p)
@@ -85,7 +85,7 @@ fn root(path: String) -> u64 uses ffi {
 }
 
 /// Opens the directory that `parts` lead to: its handle, or 0.
-fn walk(from: String, parts: List[List[u8]]) -> u64 uses ffi {
+private fn walk(from: String, parts: List[List[u8]]) -> u64 uses ffi {
     let first = root(from)
     if first == 0 { return 0 }
     let mut open = List[first] // the way to where we are
@@ -113,12 +113,12 @@ fn walk(from: String, parts: List[List[u8]]) -> u64 uses ffi {
 }
 
 /// The parts of a name, or None for a whole path.
-fn parts(name: String) -> Option[List[List[u8]]] {
+private fn parts(name: String) -> Option[List[List[u8]]] {
     let n = name.bytes()
     if n.len() > 0 && n[0] == 47 { None } else { Some(bytes.split(n, 47)) }
 }
 
-pub fn open_dir(from: String, name: String) -> u64 uses ffi {
+fn open_dir(from: String, name: String) -> u64 uses ffi {
     match parts(name) {
         Some(p) => walk(from, p)
         None => 0
@@ -126,7 +126,7 @@ pub fn open_dir(from: String, name: String) -> u64 uses ffi {
 }
 
 /// The directory that `name` is in, and its last part.
-fn above(from: String, name: String) -> (u64, List[u8]) uses ffi {
+private fn above(from: String, name: String) -> (u64, List[u8]) uses ffi {
     match parts(name) {
         Some(p) => {
             let last = p[p.len() - 1]
@@ -140,7 +140,7 @@ fn above(from: String, name: String) -> (u64, List[u8]) uses ffi {
 }
 
 /// Opens a file for reading. `held`: nobody can remove it or put another in its place as long as it is open.
-pub fn open(from: String, name: String, held: bool) -> u64 uses ffi {
+fn open(from: String, name: String, held: bool) -> u64 uses ffi {
     let (dir, last) = above(from, name)
     if dir == 0 { return 0 }
     let file = at(dir, last, READ, if held { 3 } else { 7 }, OPEN, FILE)
@@ -148,7 +148,7 @@ pub fn open(from: String, name: String, held: bool) -> u64 uses ffi {
     file
 }
 
-pub fn read(from: String, name: String) -> Result[List[u8], String] uses ffi {
+fn read(from: String, name: String) -> Result[List[u8], String] uses ffi {
     let file = open(from, name, false)
     if file == 0 { return Err("cannot open {name}") }
     let mut out: List[u8] = List.new()
@@ -169,7 +169,7 @@ pub fn read(from: String, name: String) -> Result[List[u8], String] uses ffi {
 }
 
 /// Gives an open file another name in the same directory, in place of what has it.
-fn renamed(file: u64, dir: u64, to: List[u8]) -> bool uses ffi {
+private fn renamed(file: u64, dir: u64, to: List[u8]) -> bool uses ffi {
     let text = win32.wide(to)
     let size = unsafe { lstrlenW(text) as usize * 2 }
     let info = win32.room(24 + size)
@@ -194,7 +194,7 @@ fn renamed(file: u64, dir: u64, to: List[u8]) -> bool uses ffi {
     done
 }
 
-fn removed(file: u64) -> bool uses ffi {
+private fn removed(file: u64) -> bool uses ffi {
     let how = win32.room(8)
     win32.put_int(how, 19) // at once, and also when it is only to be read
     let mut ok = unsafe { SetFileInformationByHandle(file, 21, how, 4) }
@@ -206,7 +206,7 @@ fn removed(file: u64) -> bool uses ffi {
     ok != 0
 }
 
-pub fn write(from: String, name: String, data: List[u8]) -> bool uses ffi {
+fn write(from: String, name: String, data: List[u8]) -> bool uses ffi {
     let (dir, last) = above(from, name)
     if dir == 0 { return false }
     let mut fresh = ".alloy-".bytes()
@@ -233,7 +233,7 @@ pub fn write(from: String, name: String, data: List[u8]) -> bool uses ffi {
 }
 
 /// A file, a link, or an empty directory.
-pub fn remove(from: String, name: String) -> bool uses ffi {
+fn remove(from: String, name: String) -> bool uses ffi {
     let (dir, last) = above(from, name)
     if dir == 0 { return false }
     let file = at(dir, last, REMOVE, 7, OPEN, EITHER)
@@ -243,7 +243,7 @@ pub fn remove(from: String, name: String) -> bool uses ffi {
     ok
 }
 
-pub fn make_dir(from: String, name: String) -> bool uses ffi {
+fn make_dir(from: String, name: String) -> bool uses ffi {
     let (dir, last) = above(from, name)
     if dir == 0 { return false }
     let made = at(dir, last, READ, 7, CREATE, FOLDER)
@@ -252,7 +252,7 @@ pub fn make_dir(from: String, name: String) -> bool uses ffi {
     made != 0
 }
 
-pub fn list(from: String, name: String) -> Option[List[String]] uses ffi {
+fn list(from: String, name: String) -> Option[List[String]] uses ffi {
     let dir = open_dir(from, name)
     if dir == 0 { return None }
     let mut out: List[String] = List.new()

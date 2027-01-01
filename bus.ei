@@ -9,31 +9,31 @@ import std.utf8
 import alloy.clib
 import alloy.engine
 
-extern "c" fn g_bus_get_sync(which: i32, stop: u64, error: u64) -> u64
-extern "c" fn g_dbus_connection_call_sync(bus: u64, to: u64, path: u64, interface: u64, member: u64, args: u64, reply: u64, flags: i32, ms: i32, stop: u64, error: u64) -> u64
-extern "c" fn g_dbus_connection_signal_subscribe(bus: u64, sender: u64, interface: u64, member: u64, path: u64, arg: u64, flags: i32, call: u64, data: u64, free: u64) -> u32
-extern "c" fn g_dbus_connection_emit_signal(bus: u64, to: u64, path: u64, interface: u64, member: u64, args: u64, error: u64) -> i32
-extern "c" fn g_dbus_connection_register_object(bus: u64, path: u64, interface: u64, calls: u64, data: u64, free: u64, error: u64) -> u32
-extern "c" fn g_dbus_connection_get_unique_name(bus: u64) -> u64
-extern "c" fn g_dbus_connection_set_exit_on_close(bus: u64, on: i32)
-extern "c" fn g_dbus_node_info_new_for_xml(xml: u64, error: u64) -> u64
-extern "c" fn g_dbus_node_info_lookup_interface(node: u64, name: u64) -> u64
-extern "c" fn g_dbus_method_invocation_return_value(call: u64, value: u64)
-extern "c" fn g_dbus_method_invocation_return_dbus_error(call: u64, name: str, message: u64)
-extern "c" fn g_variant_type_new(kind: u64) -> u64
-extern "c" fn g_variant_type_free(kind: u64)
-extern "c" fn g_variant_parse(kind: u64, text: u64, limit: u64, end: u64, error: u64) -> u64
-extern "c" fn g_variant_print(value: u64, types: i32) -> u64
-extern "c" fn g_variant_unref(value: u64)
+private extern "c" fn g_bus_get_sync(which: i32, stop: u64, error: u64) -> u64
+private extern "c" fn g_dbus_connection_call_sync(bus: u64, to: u64, path: u64, interface: u64, member: u64, args: u64, reply: u64, flags: i32, ms: i32, stop: u64, error: u64) -> u64
+private extern "c" fn g_dbus_connection_signal_subscribe(bus: u64, sender: u64, interface: u64, member: u64, path: u64, arg: u64, flags: i32, call: u64, data: u64, free: u64) -> u32
+private extern "c" fn g_dbus_connection_emit_signal(bus: u64, to: u64, path: u64, interface: u64, member: u64, args: u64, error: u64) -> i32
+private extern "c" fn g_dbus_connection_register_object(bus: u64, path: u64, interface: u64, calls: u64, data: u64, free: u64, error: u64) -> u32
+private extern "c" fn g_dbus_connection_get_unique_name(bus: u64) -> u64
+private extern "c" fn g_dbus_connection_set_exit_on_close(bus: u64, on: i32)
+private extern "c" fn g_dbus_node_info_new_for_xml(xml: u64, error: u64) -> u64
+private extern "c" fn g_dbus_node_info_lookup_interface(node: u64, name: u64) -> u64
+private extern "c" fn g_dbus_method_invocation_return_value(call: u64, value: u64)
+private extern "c" fn g_dbus_method_invocation_return_dbus_error(call: u64, name: str, message: u64)
+private extern "c" fn g_variant_type_new(kind: u64) -> u64
+private extern "c" fn g_variant_type_free(kind: u64)
+private extern "c" fn g_variant_parse(kind: u64, text: u64, limit: u64, end: u64, error: u64) -> u64
+private extern "c" fn g_variant_print(value: u64, types: i32) -> u64
+private extern "c" fn g_variant_unref(value: u64)
 
-fn c(t: str) -> u64 uses ffi { unsafe { g_strndup(t.bytes()) } }
+private fn c(t: str) -> u64 uses ffi { unsafe { g_strndup(t.bytes()) } }
 
-fn text_of(value: u64) -> String uses ffi {
+private fn text_of(value: u64) -> String uses ffi {
     if value == 0 { return String.from("()") }
     utf8.lossy(clib.taken(unsafe { g_variant_print(value, 0) }))
 }
 
-fn said(queue: u64, id: u64, path: u64, member: u64, args: u64) uses ffi {
+private fn said(queue: u64, id: u64, path: u64, member: u64, args: u64) uses ffi {
     let mut all = clib.text(path)
     all.push(10)
     all.extend(clib.text(member))
@@ -51,7 +51,7 @@ export fn on_signal(bus: u64, sender: u64, path: u64, interface: u64, member: u6
 }
 
 /// What `on_call` and `on_signal` put.
-pub fn heard(first: u64, second: u64) -> engine.Said uses ffi {
+fn heard(first: u64, second: u64) -> engine.Said uses ffi {
     let all = clib.taken(first)
     let a = bytes.find_byte(all, 10, 0).unwrap_or(all.len())
     let b = bytes.find_byte(all, 10, a + 1).unwrap_or(all.len())
@@ -59,12 +59,12 @@ pub fn heard(first: u64, second: u64) -> engine.Said uses ffi {
 }
 
 /// One of the two buses; 0 when it is not there.
-pub type Bus = { at: u64 }
+type Bus = { at: u64 }
 
-pub fn session() -> Bus uses ffi { open(2) }
-pub fn system() -> Bus uses ffi { open(1) }
+fn session() -> Bus uses ffi { open(2) }
+fn system() -> Bus uses ffi { open(1) }
 
-fn open(which: i32) -> Bus uses ffi {
+private fn open(which: i32) -> Bus uses ffi {
     comptime if sys.OS == "macos" { return Bus(0) }
     let at = unsafe { g_bus_get_sync(which, 0, 0) }
     if at != 0 { unsafe { g_dbus_connection_set_exit_on_close(at, 0) } }
@@ -72,7 +72,7 @@ fn open(which: i32) -> Bus uses ffi {
 }
 
 /// The GVariant of type `kind` that `text` is, or 0.
-fn value(kind: str, text: String) -> u64 uses ffi {
+private fn value(kind: str, text: String) -> u64 uses ffi {
     let k = c(kind)
     let t = unsafe { g_variant_type_new(k) }
     let from = unsafe { g_strndup(text.bytes()) }
@@ -157,14 +157,14 @@ impl Bus {
 }
 
 /// Answers a call, once.
-pub fn answer(id: u64, kind: str, text: String) uses ffi {
+fn answer(id: u64, kind: str, text: String) uses ffi {
     if id == 0 { return }
     let v = value(kind, text)
     if v == 0 { panic("alloy: not a value of type {kind}: {text}") }
     unsafe { g_dbus_method_invocation_return_value(id, v) }
 }
 
-pub fn refuse(id: u64, why: str) uses ffi {
+fn refuse(id: u64, why: str) uses ffi {
     if id == 0 { return }
     let text = c(why)
     unsafe { g_dbus_method_invocation_return_dbus_error(id, "org.freedesktop.DBus.Error.Failed", text) }

@@ -3,32 +3,32 @@
 //!
 //! A number modulo 2^255-19 is sixteen limbs of 16 bits, which may be negative and larger in between, as in TweetNaCl, whose formulas these are.
 
-type Fe = { l: [i64; 16] }
+private type Fe = { l: [i64; 16] }
 
-type Point = { x: Fe, y: Fe, z: Fe, t: Fe }
+private type Point = { x: Fe, y: Fe, z: Fe, t: Fe }
 
-fn d() -> Fe { Fe([0x78a3, 0x1359, 0x4dca, 0x75eb, 0xd8ab, 0x4141, 0x0a4d, 0x0070, 0xe898, 0x7779, 0x4079, 0x8cc7, 0xfe73, 0x2b6f, 0x6cee, 0x5203]) }
-fn d2() -> Fe { Fe([0xf159, 0x26b2, 0x9b94, 0xebd6, 0xb156, 0x8283, 0x149a, 0x00e0, 0xd130, 0xeef3, 0x80f2, 0x198e, 0xfce7, 0x56df, 0xd9dc, 0x2406]) }
-fn base_x() -> Fe { Fe([0xd51a, 0x8f25, 0x2d60, 0xc956, 0xa7b2, 0x9525, 0xc760, 0x692c, 0xdc5c, 0xfdd6, 0xe231, 0xc0a4, 0x53fe, 0xcd6e, 0x36d3, 0x2169]) }
-fn base_y() -> Fe { Fe([0x6658, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666]) }
+private fn d() -> Fe { Fe([0x78a3, 0x1359, 0x4dca, 0x75eb, 0xd8ab, 0x4141, 0x0a4d, 0x0070, 0xe898, 0x7779, 0x4079, 0x8cc7, 0xfe73, 0x2b6f, 0x6cee, 0x5203]) }
+private fn d2() -> Fe { Fe([0xf159, 0x26b2, 0x9b94, 0xebd6, 0xb156, 0x8283, 0x149a, 0x00e0, 0xd130, 0xeef3, 0x80f2, 0x198e, 0xfce7, 0x56df, 0xd9dc, 0x2406]) }
+private fn base_x() -> Fe { Fe([0xd51a, 0x8f25, 0x2d60, 0xc956, 0xa7b2, 0x9525, 0xc760, 0x692c, 0xdc5c, 0xfdd6, 0xe231, 0xc0a4, 0x53fe, 0xcd6e, 0x36d3, 0x2169]) }
+private fn base_y() -> Fe { Fe([0x6658, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666]) }
 /// The square root of -1.
-fn root() -> Fe { Fe([0xa0b0, 0x4a0e, 0x1b27, 0xc4ee, 0xe478, 0xad2f, 0x1806, 0x2f43, 0xd7a7, 0x3dfb, 0x0099, 0x2b4d, 0xdf0b, 0x4fc1, 0x2480, 0x2b83]) }
+private fn root() -> Fe { Fe([0xa0b0, 0x4a0e, 0x1b27, 0xc4ee, 0xe478, 0xad2f, 0x1806, 0x2f43, 0xd7a7, 0x3dfb, 0x0099, 0x2b4d, 0xdf0b, 0x4fc1, 0x2480, 0x2b83]) }
 /// The order of the base point, the lowest byte first.
-fn order() -> [i64; 32] { [0xed, 0xd3, 0xf5, 0x5c, 0x1a, 0x63, 0x12, 0x58, 0xd6, 0x9c, 0xf7, 0xa2, 0xde, 0xf9, 0xde, 0x14, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x10] }
+private fn order() -> [i64; 32] { [0xed, 0xd3, 0xf5, 0x5c, 0x1a, 0x63, 0x12, 0x58, 0xd6, 0x9c, 0xf7, 0xa2, 0xde, 0xf9, 0xde, 0x14, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x10] }
 
-fn small(n: i64) -> Fe {
+private fn small(n: i64) -> Fe {
     let mut l = [0 as i64; 16]
     l[0] = n
     Fe(l)
 }
 
 /// The largest number not above n / 65536, also for a negative one.
-fn high(n: i64) -> i64 {
+private fn high(n: i64) -> i64 {
     let q = n / 65536
     if n < 0 && q * 65536 != n { q - 1 } else { q }
 }
 
-fn carried(a: Fe) -> Fe {
+private fn carried(a: Fe) -> Fe {
     let mut l = a.l.copy()
     for i in 0..(16 as usize) {
         let c = high(l[i])
@@ -38,19 +38,19 @@ fn carried(a: Fe) -> Fe {
     Fe(l)
 }
 
-fn add(a: Fe, b: Fe) -> Fe {
+private fn add(a: Fe, b: Fe) -> Fe {
     let mut l = a.l.copy()
     for i in 0..(16 as usize) { l[i] = l[i] + b.l[i] }
     Fe(l)
 }
 
-fn sub(a: Fe, b: Fe) -> Fe {
+private fn sub(a: Fe, b: Fe) -> Fe {
     let mut l = a.l.copy()
     for i in 0..(16 as usize) { l[i] = l[i] - b.l[i] }
     Fe(l)
 }
 
-fn mul(a: Fe, b: Fe) -> Fe {
+private fn mul(a: Fe, b: Fe) -> Fe {
     let mut t = [0 as i64; 31]
     for i in 0..(16 as usize) { for j in 0..16 as usize { t[i + j] = t[i + j] + a.l[i] * b.l[j] } }
     let mut l = [0 as i64; 16]
@@ -59,7 +59,7 @@ fn mul(a: Fe, b: Fe) -> Fe {
 }
 
 /// a to the power 2^255-21, which is 1/a; or without `whole` to 2^252-3, for a square root.
-fn power(a: Fe, whole: bool) -> Fe {
+private fn power(a: Fe, whole: bool) -> Fe {
     let mut c = a.copy()
     let mut i = if whole { 253 } else { 250 }
     while i >= 0 {
@@ -71,7 +71,7 @@ fn power(a: Fe, whole: bool) -> Fe {
 }
 
 /// Its 32 bytes, the lowest first, below 2^255-19.
-fn packed(a: Fe) -> List[u8] {
+private fn packed(a: Fe) -> List[u8] {
     let mut t = carried(carried(carried(a))).l
     for k in 0..2 {
         let mut m = [0 as i64; 16]
@@ -92,14 +92,14 @@ fn packed(a: Fe) -> List[u8] {
     out
 }
 
-fn unpacked(b: List[u8]) -> Fe {
+private fn unpacked(b: List[u8]) -> Fe {
     let mut l = [0 as i64; 16]
     for i in 0..(16 as usize) { l[i] = b[2 * i] as i64 + b[2 * i + 1] as i64 * 256 }
     l[15] = l[15] % 32768
     Fe(l)
 }
 
-fn sum(p: Point, q: Point) -> Point {
+private fn sum(p: Point, q: Point) -> Point {
     let a = mul(sub(p.y, p.x), sub(q.y, q.x))
     let b = mul(add(p.x, p.y), add(q.x, q.y))
     let c = mul(mul(p.t, q.t), d2())
@@ -110,7 +110,7 @@ fn sum(p: Point, q: Point) -> Point {
 }
 
 /// `n` times a point; n in 32 bytes, the lowest first.
-fn times(p: Point, n: List[u8]) -> Point {
+private fn times(p: Point, n: List[u8]) -> Point {
     let mut out = Point(small(0), small(1), small(1), small(0))
     let mut i = 255
     while i >= 0 {
@@ -122,7 +122,7 @@ fn times(p: Point, n: List[u8]) -> Point {
 }
 
 /// The point that 32 bytes are, with the other sign, or None when there is none.
-fn negative(b: List[u8]) -> Option[Point] {
+private fn negative(b: List[u8]) -> Option[Point] {
     let y = unpacked(b)
     let yy = mul(y, y)
     let num = sub(yy, small(1))
@@ -139,7 +139,7 @@ fn negative(b: List[u8]) -> Option[Point] {
 }
 
 /// 64 bytes as a number, the lowest first, modulo the order.
-fn reduced(b: List[u8]) -> List[u8] {
+private fn reduced(b: List[u8]) -> List[u8] {
     let most = order()
     // Bit by bit from the highest: twice what there is, and the bit, and once less the order if that is not below.
     let mut r = [0 as i64; 32]
@@ -166,7 +166,7 @@ fn reduced(b: List[u8]) -> List[u8] {
     out
 }
 
-fn below(r: [i64; 32]) -> bool {
+private fn below(r: [i64; 32]) -> bool {
     let most = order()
     let mut j: usize = 32
     while j > 0 {
@@ -177,7 +177,7 @@ fn below(r: [i64; 32]) -> bool {
 }
 
 /// Whether `sign` (64 bytes) is that of `key` (32) for a text. `hash` is the SHA-512 of the signature's first half, the key and the text.
-pub fn right(sign: List[u8], key: List[u8], hash: List[u8]) -> bool {
+fn right(sign: List[u8], key: List[u8], hash: List[u8]) -> bool {
     if sign.len() != 64 || key.len() != 32 || hash.len() != 64 { return false }
     let mut s = [0 as i64; 32]
     let mut half: List[u8] = List.new()

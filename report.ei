@@ -16,15 +16,15 @@ import alloy.host
 /// - `backend`: a command of the backend in TypeScript has thrown, or without a `place` the backend has ended.
 /// - `native`: native code has crashed the last time, a C library or the system's own. `text` says where, for `alloy crash`.
 /// - `app`: the app ended last time without closing in order, and nothing says why: it was killed, or the machine went off.
-pub type Report = { kind: str, place: String, text: String }
+type Report = { kind: str, place: String, text: String }
 
 /// What the file may have. The oldest reports go.
-const MOST: usize = 200000
+private const MOST: usize = 200000
 
-fn one_line(text: String) -> String { strings.join(strings.lines(text), " ") }
+private fn one_line(text: String) -> String { strings.join(strings.lines(text), " ") }
 
 /// Adds one report: a line with the time, the app's version, the kind and the place, and then the text, each line of it indented.
-pub fn keep(state: String, version: String, r: Report) uses ffi {
+fn keep(state: String, version: String, r: Report) uses ffi {
     let mut all = host.file("{state}/reports.log")
     let place = if r.place.len() > 0 { " {one_line(r.place)}" } else { String.from("") }
     all.extend("{host.stamp()} {version} {r.kind}{place}\n".bytes())
@@ -38,7 +38,7 @@ pub fn keep(state: String, version: String, r: Report) uses ffi {
 }
 
 /// How the last run has ended, when it was not in order; only once. None too while another process of the app runs.
-pub fn left(state: String) -> Option[Report] uses ffi {
+fn left(state: String) -> Option[Report] uses ffi {
     let note = strings.lines(utf8.lossy(host.file("{state}/running"))) // the process, its version, and its build
     if note.len() == 0 || note[0].len() == 0 || host.alive(note[0]) { return None }
     let crash = fault.told(host.file("{state}/crash"), sys.OS)
@@ -51,7 +51,7 @@ pub fn left(state: String) -> Option[Report] uses ffi {
 }
 
 /// Notes that the app runs, and gives how the last run has ended.
-pub fn begin(state: String) -> Option[Report] uses ffi {
+fn begin(state: String) -> Option[Report] uses ffi {
     let before = left(state)
     if host.file("{state}/running").len() > 0 { return None } // another one, which keeps its note
     let me = host.pid()
@@ -61,7 +61,7 @@ pub fn begin(state: String) -> Option[Report] uses ffi {
     before
 }
 
-pub fn end(state: String) uses ffi {
+fn end(state: String) uses ffi {
     let me = host.pid()
     let note = strings.lines(utf8.lossy(host.file("{state}/running")))
     if note.len() == 0 || note[0] != "{me}" { return }

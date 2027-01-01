@@ -27,7 +27,7 @@ start() { "$@" & jobs="$jobs $!"; count=$((count + 1)); [ $count -lt "${ALLOY_JO
 
 program() { # name, [--dev]: the program web-<name>
   p=$here/target/web/web-$1
-  printf '[package]\nname = "web"\nversion = "0.1.0"\neider = "0.13"\n\n[deps.alloy]\npath = "%s"\nuses = ["ffi", "threads"]\n' "$here" > "$p/eider.toml"
+  printf '[package]\nname = "web"\nversion = "0.1.0"\neider = "0.14"\n\n[deps.alloy]\npath = "%s"\nuses = ["ffi", "threads"]\n' "$here" > "$p/eider.toml"
   cp "$web/main.ei" "$p/main.ei"
   sh "$here/scripts/alloy.sh" "${2:-build}" "$p" $3
 }

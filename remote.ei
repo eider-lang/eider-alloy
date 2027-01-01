@@ -10,9 +10,9 @@ import alloy.types
 
 /// What the app remembers for its backend: the grants of the windows that it has opened, whether it is asked before one closes, all its names,
 /// the files and folders that the user has chosen for it, and those of them that it reads or writes in parts.
-pub type Far = { grants: Mutex[List[(String, List[List[u8]])]], closing: atomic.Atomic, names: Mutex[List[String]], files: scope.Choices, folders: sync.Lock[Map[String, scope.Scope]], flows: sync.Lock[Map[String, scope.Flow]] }
+type Far = { grants: Mutex[List[(String, List[List[u8]])]], closing: atomic.Atomic, names: Mutex[List[String]], files: scope.Choices, folders: sync.Lock[Map[String, scope.Scope]], flows: sync.Lock[Map[String, scope.Flow]] }
 
-pub fn far() -> Far {
+fn far() -> Far {
     let none: Map[String, scope.Scope] = Map.new()
     let still: Map[String, scope.Flow] = Map.new()
     Far(Mutex.new(List.new()), atomic.new(0), Mutex.new(List.new()), scope.choices(), sync.lock(none), sync.lock(still))
@@ -30,82 +30,82 @@ impl Far {
 
 /// An entry of a menu. Those of a menu in it follow it, and are one deeper.
 @[derive(Serialize, Deserialize, Typed)]
-pub type Row = { deep: i64, what: String, id: String, label: String, key: String, enabled: bool, checked: Option[bool] }
+type Row = { deep: i64, what: String, id: String, label: String, key: String, enabled: bool, checked: Option[bool] }
 
 @[derive(Serialize, Deserialize, Typed)]
-pub type Bar = { window: String, items: List[Row] }
+type Bar = { window: String, items: List[Row] }
 
 @[derive(Serialize, Deserialize, Typed)]
-pub type Mark = { id: String, enabled: Option[bool], checked: Option[bool] }
+type Mark = { id: String, enabled: Option[bool], checked: Option[bool] }
 
 @[derive(Serialize, Deserialize, Typed)]
-pub type Open = { name: String, title: String, path: String, width: i32, height: i32, min_width: i32, min_height: i32, resizable: bool, frame: bool, maximized: bool, fullscreen: bool, hidden: bool, parent: String, remember: bool, menu: bool, modal: bool, above: bool, backdrop: String, grant: List[String] }
+type Open = { name: String, title: String, path: String, width: i32, height: i32, min_width: i32, min_height: i32, resizable: bool, frame: bool, maximized: bool, fullscreen: bool, hidden: bool, parent: String, remember: bool, menu: bool, modal: bool, above: bool, backdrop: String, grant: List[String] }
 
 @[derive(Serialize, Deserialize, Typed)]
-pub type Change = { window: String, what: String, title: String, on: bool, width: i32, height: i32 }
+type Change = { window: String, what: String, title: String, on: bool, width: i32, height: i32 }
 
 @[derive(Serialize, Deserialize, Typed)]
-pub type Filter = { name: String, patterns: List[String] }
+type Filter = { name: String, patterns: List[String] }
 
 @[derive(Serialize, Deserialize, Typed)]
-pub type Choose = { window: String, what: String, title: String, many: bool, filters: List[Filter], folder: String, name: String }
+type Choose = { window: String, what: String, title: String, many: bool, filters: List[Filter], folder: String, name: String }
 
 @[derive(Serialize, Deserialize, Typed)]
-pub type Show = { window: String, text: String, detail: String, buttons: List[String] }
+type Show = { window: String, text: String, detail: String, buttons: List[String] }
 
 /// A file or folder that was chosen: for a folder, `name` is what is in it.
 @[derive(Serialize, Deserialize, Typed)]
-pub type Touch = { id: String, what: String, name: String, data: String }
+type Touch = { id: String, what: String, name: String, data: String }
 
 /// A file in parts: `id` is the file for `read`, `write` and `size`, and otherwise what those gave. `at` is where to begin.
 @[derive(Serialize, Deserialize, Typed)]
-pub type Part = { id: String, what: String, at: i64, data: String }
+type Part = { id: String, what: String, at: i64, data: String }
 
 @[derive(Serialize, Deserialize, Typed)]
-pub type Picked = { id: String, name: String, path: String }
+type Picked = { id: String, name: String, path: String }
 
 @[derive(Serialize, Deserialize, Typed)]
-pub type Looks = { width: i32, height: i32, maximized: bool, fullscreen: bool, visible: bool, focused: bool }
+type Looks = { width: i32, height: i32, maximized: bool, fullscreen: bool, visible: bool, focused: bool }
 
 @[derive(Serialize, Deserialize, Typed)]
-pub type Display = { name: String, x: i32, y: i32, width: i32, height: i32, scale: i32 }
+type Display = { name: String, x: i32, y: i32, width: i32, height: i32, scale: i32 }
 
 @[derive(Serialize, Deserialize, Typed)]
-pub type Offers = { above: bool, clear: bool, blurred: bool, badge: bool }
+type Offers = { above: bool, clear: bool, blurred: bool, badge: bool }
 
 /// A notice. Each of `actions` is an id and what is on the button.
 @[derive(Serialize, Deserialize, Typed)]
-pub type Tell = { title: String, body: String, icon: String, actions: List[List[String]] }
+type Tell = { title: String, body: String, icon: String, actions: List[List[String]] }
 
 @[derive(Serialize, Deserialize, Typed)]
-pub type Clicked = { number: i64, action: String }
+type Clicked = { number: i64, action: String }
 
 /// What is on the clipboard as one kind, in base64.
 @[derive(Serialize, Deserialize, Typed)]
-pub type Clip = { kind: String, data: String }
+type Clip = { kind: String, data: String }
 
 @[derive(Serialize, Deserialize, Typed)]
-pub type Icon = { icon: String, items: List[Row] }
+type Icon = { icon: String, items: List[Row] }
 
 /// What was dropped on `window`, or opened with the app. `words` are neither files nor links.
 @[derive(Serialize, Deserialize, Typed)]
-pub type Given = { window: String, files: List[Picked], folders: List[Picked], links: List[String], words: List[String] }
+type Given = { window: String, files: List[Picked], folders: List[Picked], links: List[String], words: List[String] }
 
 /// Whether `word` is an address like `notes://open/7`. One letter is a drive of Windows.
-pub fn is_link(word: String) -> bool {
+fn is_link(word: String) -> bool {
     let b = word.bytes()
     let mut i: usize = 0
     while i < b.len() && (b[i] >= 97 && b[i] <= 122 || b[i] >= 65 && b[i] <= 90 || i > 0 && (b[i] >= 48 && b[i] <= 57 || b[i] == 43 || b[i] == 45 || b[i] == 46)) { i = i + 1 }
     i > 1 && i < b.len() && b[i] == 58
 }
 
-pub fn items(rows: List[Row]) -> Result[List[menu.Item], String] {
+fn items(rows: List[Row]) -> Result[List[menu.Item], String] {
     let (all, end) = level(rows, 0, 0)?
     Ok(all)
 }
 
 /// Those from `from` on that are as deep as `deep`, and where they end.
-fn level(rows: List[Row], from: usize, deep: i64) -> Result[(List[menu.Item], usize), String] {
+private fn level(rows: List[Row], from: usize, deep: i64) -> Result[(List[menu.Item], usize), String] {
     let mut out: List[menu.Item] = List.new()
     let mut i = from
     while i < rows.len() && rows[i].deep >= deep {
@@ -129,13 +129,13 @@ fn level(rows: List[Row], from: usize, deep: i64) -> Result[(List[menu.Item], us
     Ok((out, i))
 }
 
-pub fn options(o: Open) -> Result[engine.Options, String] {
+fn options(o: Open) -> Result[engine.Options, String] {
     let behind = if o.backdrop == String.from("clear") { engine.Clear } else if o.backdrop == String.from("blurred") { engine.Blurred } else if o.backdrop == String.from("solid") { engine.Solid } else { return Err("no window has the backdrop {o.backdrop}") }
     if o.name.len() == 0 { return Err(String.from("a window needs a name")) }
     Ok(engine.Options(o.name, o.title, o.path, o.width, o.height, o.min_width, o.min_height, o.resizable, o.frame, o.maximized, o.fullscreen, o.hidden, o.parent, o.remember, o.menu, false, o.modal, o.above, behind))
 }
 
-pub fn files(c: Choose) -> dialog.Files {
+fn files(c: Choose) -> dialog.Files {
     let mut filters: List[(String, List[String])] = List.new()
     for f in c.filters { filters.push((f.name, f.patterns)) }
     let action = if c.what == String.from("save") { dialog.Save } else if c.what == String.from("folder") { dialog.Folder } else { dialog.Open }

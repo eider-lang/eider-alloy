@@ -60,10 +60,10 @@ type Shortcut = { id: String, what: String, keys: String, run: fn() }
 
 /// `window` is the first window, called "main": `app.window.width = 1200` before `run`. `id` is the app's name for the system,
 /// like "org.example.notes": alloy.toml has it, or set it first, and never change it, because what the app and its pages store is found by it.
-pub type App = { id: String, desk: Desk, window: engine.Options, web: List[u8], api: command.Api, policy: policy.Policy, link: Link, closing: Option[fn(Window) -> bool], stay: bool, menu: List[menu.Item], chosen: Option[fn(String, Window)], files: Option[fn(List[String], Window)], grants: List[(String, List[List[u8]])], provided: List[(List[u8], fn(String) -> Option[assets.Answer])], forgets: bool, back: Mutex[List[backend.Backend]], far: remote.Far }
+type App = { id: String, desk: Desk, window: engine.Options, web: List[u8], api: command.Api, policy: policy.Policy, link: Link, closing: Option[fn(Window) -> bool], stay: bool, menu: List[menu.Item], chosen: Option[fn(String, Window)], files: Option[fn(List[String], Window)], grants: List[(String, List[List[u8]])], provided: List[(List[u8], fn(String) -> Option[assets.Answer])], forgets: bool, back: Mutex[List[backend.Backend]], far: remote.Far }
 
 /// An app whose first window shows `index.html` of `web`: a directory packed with `comptime embed_dir(..)`.
-pub fn app(title: str, web: List[u8]) -> App uses ffi {
+fn app(title: str, web: List[u8]) -> App uses ffi {
     let program = host.begin()
     let path = program.bytes()
     let from = bytes.rfind_byte(path, 47).unwrap_or(0) + 1
@@ -78,12 +78,12 @@ pub fn app(title: str, web: List[u8]) -> App uses ffi {
 }
 
 /// What a window is to be like, for `Windows.open`. Its page is the app's first one, or that of `path`.
-pub fn window(name: str, title: str) -> engine.Options {
+fn window(name: str, title: str) -> engine.Options {
     engine.Options(String.from(name), String.from(title), String.from("/"), 900, 600, 0, 0, true, true, false, false, false, String.from(""), false, true, false, false, false, engine.Solid)
 }
 
 /// The app's windows, from any thread: `let windows = app.windows()`, for the handlers to use.
-pub type Windows = { link: Link }
+type Windows = { link: Link }
 
 impl Windows {
     /// Opens a window, or brings the one of this name to the front.
@@ -115,7 +115,7 @@ impl Windows {
 }
 
 /// A window by its name, from any thread. The system has the last word on sizes and focus.
-pub type Window = { name: String, link: Link }
+type Window = { name: String, link: Link }
 
 impl Window {
     fn title(self, title: String) uses ffi { self.make(engine.Title(title)) }
@@ -171,7 +171,7 @@ impl Window {
 }
 
 /// The menu bar, while the app runs, from any thread.
-pub type Menus = { link: Link }
+type Menus = { link: Link }
 
 impl Menus {
     fn set(self, items: List[menu.Item]) uses ffi { self.link.tell(session.SetMenu(items)) }
@@ -180,7 +180,7 @@ impl Menus {
 }
 
 /// The system's clipboard, from any thread. Kinds are media types: "text/plain", "text/html", "image/png", "text/uri-list".
-pub type Clipboard = { link: Link }
+type Clipboard = { link: Link }
 
 impl Clipboard {
     /// What is on it as `kind`; None when it has nothing of that kind.
@@ -201,14 +201,14 @@ impl Clipboard {
 }
 
 /// The app's icon in the tray, from any thread.
-pub type TrayIcon = { link: Link, title: String }
+type TrayIcon = { link: Link, title: String }
 
 impl TrayIcon {
     fn set(self, icon: String, items: List[menu.Item]) uses ffi { self.link.tell(session.SetTray(tray.Tray(icon, self.title, items))) }
 }
 
 /// Something that the app tells its pages, from any thread.
-pub type Event[T] = { name: str, link: Link }
+type Event[T] = { name: str, link: Link }
 
 impl[T: serialization.Serialize + types.Typed] Event[T] {
     /// Tells the page of every window that listens. Waits when more than a thousand events are on their way. False when the app is ending.
@@ -1576,10 +1576,10 @@ impl Run {
 }
 
 /// Ends the app: `run` returns.
-pub fn quit() uses ffi { host.quit() }
+fn quit() uses ffi { host.quit() }
 
 /// Ends the app and starts it again, from the file it was started from.
-pub fn restart() uses ffi {
+fn restart() uses ffi {
     host.then()
     host.quit()
 }

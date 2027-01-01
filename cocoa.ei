@@ -19,14 +19,14 @@ import alloy.menu
 import alloy.objc
 import alloy.scope
 
-extern "c" fn _Block_copy(block: u64) -> u64
-extern "c" fn _Block_release(block: u64)
+private extern "c" fn _Block_copy(block: u64) -> u64
+private extern "c" fn _Block_release(block: u64)
 
 /// What the methods need, kept beside this class.
-fn shared(name: str) -> u64 uses ffi { objc.noted(objc.class("NSObject"), name) }
-fn share(name: str, value: u64) uses ffi { objc.note(objc.class("NSObject"), name, value) }
+private fn shared(name: str) -> u64 uses ffi { objc.noted(objc.class("NSObject"), name) }
+private fn share(name: str, value: u64) uses ffi { objc.note(objc.class("NSObject"), name, value) }
 
-fn put(kind: u64, window: u64, first: u64, second: u64) uses ffi {
+private fn put(kind: u64, window: u64, first: u64, second: u64) uses ffi {
     clib.put(shared("alloy-queue"), kind, window, first, second)
     host.wake()
 }
@@ -146,7 +146,7 @@ export fn on_added(block: u64, error: u64) uses ffi {
     comptime if sys.OS == "macos" { settle(objc.carries(block), error == 0, error) }
 }
 
-fn settle(ticket: u64, yes: bool, error: u64) uses ffi {
+private fn settle(ticket: u64, yes: bool, error: u64) uses ffi {
     if error != 0 { objc.note(ticket, "alloy-why", unsafe { g_strndup(objc.text(objc.get(error, "localizedDescription"))) }) }
     objc.note(ticket, "alloy-said", if yes { 1 } else { 2 })
 }
@@ -249,7 +249,7 @@ export fn on_press(block: u64, event: u64) -> u64 uses ffi {
 export fn on_carry(self: u64, selector: u64, drag: u64, context: u64) -> u64 { 1 }
 
 /// How many files the drag has for the app: none when the page is to have them.
-fn ours(view: u64, drag: u64) -> u64 uses ffi { if objc.noted(view, "alloy-files") == 0 { 0 } else { objc.get(appkit.carried(drag), "count") } }
+private fn ours(view: u64, drag: u64) -> u64 uses ffi { if objc.noted(view, "alloy-files") == 0 { 0 } else { objc.get(appkit.carried(drag), "count") } }
 
 /// draggingEntered: and draggingUpdated: with files it is a copy for us, and all else is the page's.
 export fn on_drag(self: u64, selector: u64, drag: u64) -> u64 uses ffi {
@@ -282,9 +282,9 @@ export fn on_yes(self: u64, selector: u64) -> i32 { 1 }
 
 // ---- the engine
 
-pub type Cocoa = { app: u64, queue: u64, object: u64, forgets: bool }
+type Cocoa = { app: u64, queue: u64, object: u64, forgets: bool }
 
-pub fn load(program: String, forgets: bool) -> Cocoa uses ffi {
+fn load(program: String, forgets: bool) -> Cocoa uses ffi {
     let pool = objc.pool()
     if host.variable("ALLOY_ENGINE_LOG").len() > 0 { host.complain(String.from("alloy: engine wkwebview: used")) }
     host.mark("alloy-program", unsafe { g_strndup(program.bytes()) })
@@ -341,10 +341,10 @@ pub fn load(program: String, forgets: bool) -> Cocoa uses ffi {
     Cocoa(app, queue, object, forgets)
 }
 
-fn view_of(window: u64) -> u64 uses ffi { objc.noted(window, "alloy-view") }
+private fn view_of(window: u64) -> u64 uses ffi { objc.noted(window, "alloy-view") }
 
 /// Puts the page into a window that shows what is behind it, or a view of macOS's that blurs it.
-fn reveal(window: u64, view: u64, w: f64, h: f64, blurred: bool) uses ffi {
+private fn reveal(window: u64, view: u64, w: f64, h: f64, blurred: bool) uses ffi {
     objc.tell(window, "setOpaque:", 0)
     objc.tell(window, "setBackgroundColor:", objc.get(objc.class("NSColor"), "clearColor"))
     let no = objc.send(objc.class("NSNumber"), "numberWithBool:", 0, 0, 0, 0)
@@ -362,7 +362,7 @@ fn reveal(window: u64, view: u64, w: f64, h: f64, blurred: bool) uses ffi {
 }
 
 /// The names of a media type for the clipboard.
-fn pasteboard(kind: String) -> u64 uses ffi {
+private fn pasteboard(kind: String) -> u64 uses ffi {
     let k = kind.bytes()
     let name = if bytes.starts_with(k, "text/plain".bytes()) { "public.utf8-plain-text".bytes() } else if k == "text/html".bytes() { "public.html".bytes() } else if k == "image/png".bytes() { "public.png".bytes() } else { k }
     objc.string(name)
@@ -702,7 +702,7 @@ impl engine.Engine for Cocoa {
 
 /// Has the window fill the screen or not, as was wanted last. It takes a second, in which AppKit heeds no other wish, and a window that is not
 /// shown cannot do it: then this is called again.
-fn fill(window: u64) uses ffi {
+private fn fill(window: u64) uses ffi {
     let wants = objc.noted(window, "alloy-wants")
     if wants == 0 || objc.noted(window, "alloy-turning") != 0 || !objc.is(window, "isVisible", 0) { return }
     objc.note(window, "alloy-wants", 0)
@@ -712,9 +712,9 @@ fn fill(window: u64) uses ffi {
     }
 }
 
-fn full(window: u64) -> bool uses ffi { objc.get(window, "styleMask") / 16384 % 2 == 1 }
+private fn full(window: u64) -> bool uses ffi { objc.get(window, "styleMask") / 16384 % 2 == 1 }
 
-fn serve_data(task: u64, status: i32, kind: str, headers: List[(str, List[u8])], data: u64) uses ffi {
+private fn serve_data(task: u64, status: i32, kind: str, headers: List[(str, List[u8])], data: u64) uses ffi {
     let tasks = shared("alloy-tasks")
     if objc.is(tasks, "containsObject:", task) { // else the page has given up on it
         objc.tell(tasks, "removeObject:", task)
