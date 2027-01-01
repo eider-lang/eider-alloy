@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.14.1 (2027-01-01)
+
+- Backends in TypeScript run on Windows too, on x64 (#43), with the same code: commands, streams, events, windows, menus, dialogs, notices, the tray, and files that are dropped or opened. An installer brings bao and its licences.
+- Files that the user has picked can be read and written in parts on Windows: `file.reader()` and `file.writer()`, and `scope.File.reader` and `writer` in Eider.
+
 ## 0.14.0 (2027-01-01)
 
 - Alloy needs Eider 0.14, in which everything is public unless it says `private` or `internal`, and `pub` is gone. Your own `main.ei` needs no change; modules beside it do: see "From 0.13 to 0.14" in Eider's upgrade notes. In `eider.toml`: `eider = "0.14"`, and `alloy` at 0.14.0.

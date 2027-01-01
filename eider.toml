@@ -1,6 +1,6 @@
 [package]
 name = "alloy"
-version = "0.14.0"
+version = "0.14.1"
 eider = "0.14"
 description = "Desktop apps for Linux, macOS and Windows with a web UI in the system's webview and a native Eider core"
 
