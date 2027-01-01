@@ -3,7 +3,7 @@
 ## 0.12.5 (not released)
 
 - `alloy dev` builds when the content of a file has changed, and not when it was only saved again or touched.
-- A backend in TypeScript runs on bao 0.0.15. `backend_allow` can name a directory that is not there yet, and bao itself names the lines of the source in errors.
+- A backend in TypeScript runs on bao 0.0.16. `backend_allow` can name a directory that is not there yet, and bao itself names the lines of the source in errors.
 
 ## 0.12.4 (2027-01-01)
 
