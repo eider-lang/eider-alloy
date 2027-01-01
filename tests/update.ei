@@ -33,9 +33,9 @@ fn main() uses io, ffi {
         }
     }
     let h = update.hash("x".bytes())
-    for text in List["id a.b\nplatform p\nversion 1.2.0\nfile f 10 {h}\npatch 1.1.0 g 5 {h}\nlater what\n", String.from("id a.b\nversion 1\n"), "id a.b\nversion 1\nfile ../f 10 {h}\n", String.from("id a.b\nversion 1\nfile f 10 abc\n")] {
+    for text in List["id a.b\nplatform p\nversion 1.2.0\nfile f 10 {h}\npatch 1.1.0 g 5 {h}\nwith tool f.tool 7 {h}\nlater what\n", String.from("id a.b\nversion 1\n"), "id a.b\nversion 1\nfile ../f 10 {h}\n", String.from("id a.b\nversion 1\nfile f 10 abc\n"), "id a.b\nversion 1\nfile f 10 {h}\nwith ../tool t 7 {h}\n", "id a.b\nversion 1\nfile f 10 {h}\nwith C:tool t 7 {h}\n"] {
         match update.parse(text.bytes()) {
-            Ok(o) => { print("{o.id} {o.version} {o.file.name} {o.file.size} {o.share} {o.patches.len()} from {o.patches[0].from}") }
+            Ok(o) => { print("{o.id} {o.version} {o.file.name} {o.file.size} {o.share} {o.patches.len()} from {o.patches[0].from}, with {o.others[0].0} {o.others[0].1.name}") }
             Err(why) => { print(why) }
         }
     }

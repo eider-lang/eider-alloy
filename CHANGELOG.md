@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.12.2 (2027-01-01)
+
+- More than one program in an app: `programs = "../cli/target/tool"` in `alloy.toml` names programs that are already built, such as a command line tool or a helper. `alloy build` and `alloy dev` put them beside the app, the packages of all three systems have them, and `app.system().beside("tool")` finds them (docs/tools.md). An update replaces them together with the app, and goes back for all of them if it fails (#55).
+- `program = "notes"` names the program, its packages and its updates; before, that was always the name of the app's directory. A name that no package can have is an error that says which letters can be in it. `replaces` lets a package take the place of the one with the old name (#56).
+- `linux_icon` is an icon for Linux alone, such as an SVG where macOS and Windows need a PNG. A PNG of a size that menus on Linux do not look for, such as 1024 pixels, is now put where they find it (#56).
+- An update on Linux and Windows that cannot be put in place leaves no note behind, so the app offers it again.
+- docs/tools.md lists all keys of `alloy.toml`.
+
 ## 0.12.1 (2026-12-31)
 
 - An app whose Eider code uses TLS builds, as with `pool.system()` of eider-http for an `https` address. Before, `alloy build` ended with undefined `ec_crypto_` functions. It links what the compiler says the app needs, so the same goes for C libraries that a package names under `[ffi] libs` (#54).

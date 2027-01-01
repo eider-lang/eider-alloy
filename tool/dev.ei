@@ -43,6 +43,7 @@ fn sources(a: build.App, page: bool) -> String uses fs {
         if !page && !strings.ends_with(name, ".ei") && !strings.ends_with(name, ".toml") { continue }
         if let Ok(s) = fs.stat(fs.join(a.dir.bytes(), f)) { if s.kind != 2 { out.append("{name} {s.size} {s.mtime_ns}\n") } }
     }
+    for (name, from) in build.others(a).unwrap_or(List.new()) { if let Ok(s) = fs.stat(from.bytes()) { out.append("{from} {s.size} {s.mtime_ns}\n") } }
     out
 }
 

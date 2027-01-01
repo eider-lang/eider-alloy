@@ -11,14 +11,16 @@ import std.error
 import std.fs
 import std.strings
 
-pub type Manifest = { app: String, version: String, id: String, name: String, description: String, icon: String, categories: String, links: String, files: String, build: String, dev: String, dev_url: String, license: String, publisher: String, homepage: String }
+pub type Manifest = { app: String, version: String, id: String, name: String, description: String, icon: String, categories: String, links: String, files: String, build: String, dev: String, dev_url: String, license: String, publisher: String, homepage: String, linux_icon: String, programs: String, replaces: String }
 
 pub fn keys() -> List[(str, str)] {
     List[
         ("id", "the app's name for the system, like org.example.notes: never change it"),
         ("name", "the app's name for people"),
+        ("program", "the name of the program, its packages and its updates, instead of the directory's: notes"),
         ("description", "one line for the menus and shops of the system"),
         ("icon", "a square PNG of at least 256 pixels, or an SVG"),
+        ("linux_icon", "another icon for Linux, such as an SVG where icon is the PNG that macOS and Windows need"),
         ("categories", "where menus show it, by freedesktop.org's names: Utility Office"),
         ("links", "schemes that open the app: notes"),
         ("files", "media types that it opens: text/plain text/markdown"),
@@ -28,6 +30,8 @@ pub fn keys() -> List[(str, str)] {
         ("license", "by its SPDX name: Apache-2.0"),
         ("publisher", "who packages the app: Ada Lovelace <ada@example.org>"),
         ("homepage", "its address on the web"),
+        ("programs", "programs that are already built and go beside the app, which finds them with app.system().beside: ../cli/target/tool"),
+        ("replaces", "what `program` was before, so that the new package takes the place of the old one"),
     ]
 }
 
@@ -100,6 +104,20 @@ pub fn good_id(id: String) -> bool {
     true
 }
 
+/// Whether all systems take it as the name of a program and a package. On Linux a package has small letters and `-` where this has capitals and `_`.
+pub fn good_name(name: String) -> bool {
+    let b = name.bytes()
+    if b.len() < 2 || b.len() > 100 { return false }
+    for i in 0..b.len() {
+        let c = b[i]
+        let plain = (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122)
+        if !plain && (i == 0 || (c != 43 && c != 45 && c != 46 && c != 95)) { return false }
+    }
+    b[b.len() - 1] != 46
+}
+
+pub const NAMES: str = "letters, digits, - _ + and dots, two or more, with a letter or a digit first"
+
 /// `name = "value"` of eider.toml's `[package]`, which eider-pkg has checked.
 fn package(text: String, name: str) -> String {
     for line in strings.lines(text) {
@@ -131,10 +149,14 @@ pub fn read(app: String) -> Result[Manifest, error.Failure] uses fs {
     let base = dir[dir.len() - 1]
     let id = get("id")
     if id.len() > 0 && !good_id(id) { return error.fail("alloy.toml: `{id}` is no id: it needs two parts or more, like org.example.notes, of letters, digits, - and _") }
-    for k in List["name", "description", "icon", "categories", "links", "files", "license", "publisher", "homepage"] {
+    for k in List["name", "description", "icon", "categories", "links", "files", "license", "publisher", "homepage", "linux_icon", "programs", "replaces"] {
         if strings.contains(get(k), "\n") { return error.fail("alloy.toml: `{k}` has more than one line") }
     }
-    Ok(Manifest(base, package(package_text, "version"), id, or(get("name"), base), get("description"), get("icon"), get("categories"), get("links"), get("files"), or(get("build"), String.from("npm run build")), or(get("dev"), String.from("npm run dev")), or(get("dev_url"), String.from("http://localhost:5173/")), get("license"), get("publisher"), get("homepage")))
+    for k in List["program", "replaces"] {
+        let v = get(k)
+        if v.len() > 0 && !good_name(v) { return error.fail("alloy.toml: `{k}`: `{v}` cannot be the name of a program and its package: {NAMES}") }
+    }
+    Ok(Manifest(or(get("program"), base), package(package_text, "version"), id, or(get("name"), base), get("description"), get("icon"), get("categories"), get("links"), get("files"), or(get("build"), String.from("npm run build")), or(get("dev"), String.from("npm run dev")), or(get("dev_url"), String.from("http://localhost:5173/")), get("license"), get("publisher"), get("homepage"), get("linux_icon"), get("programs"), get("replaces")))
 }
 
 /// A JSON schema of the file, for editors.

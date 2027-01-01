@@ -28,6 +28,12 @@ one=$(alloy key "$T/one.pem") && two=$(alloy key "$T/two.pem") && other=$(alloy 
 # release <version> <key> <broken>: into the site
 release() {
   mkdir -p "$T/$1/updates" && cp -r "$here/tests/updates/." "$T/$1/updates/"
+  # The first version has no program beside it, as one of an Alloy that knew of none.
+  if [ "$1" != 1.0.0 ]; then
+    printf '#include <stdio.h>\nint main(void) { puts("tool %s"); return 0; }\n' "$1" > "$T/$1/tool.c"
+    ${CC:-clang} "$T/$1/tool.c" -o "$T/$1/tool$exe" || { echo "FAIL no C compiler"; exit 1; }
+    printf '\nprograms = "../tool"\n' >> "$T/$1/updates/alloy.toml"
+  fi
   sed -i.bak "s|ALLOY|$here|; s/^version = .*/version = \"$1\"/" "$T/$1/updates/eider.toml"
   [ -z "$mac" ] || sed -i.bak "s|127.0.0.1|localhost|" "$T/$1/updates/main.ei" # the name is what macOS allows without https
   sed -i.bak "s|PORT|$(cat "$T/port")|; s|KEY1|$one|; s|KEY2|$two|; s/BROKEN: bool = false/BROKEN: bool = $3/" "$T/$1/updates/main.ei"
@@ -46,6 +52,8 @@ start() {
   got=$(grep -E '^(runs|installed|not installed|refused|newest)' "$T/run$n/out" | tr -d '\r')
   if [ "$got" = "$([ $# = 0 ] || printf '%s\n' "$@")" ]; then echo "ok   $what"; else echo "FAIL $what: $got"; tail -5 "$T/run$n/err"; fail=1; fi
 }
+tool=$T/app/${mac:+$name/Contents/MacOS/}tool$exe
+tool_is() { is "$1" "$("$tool" 2>&1 | tr -d '\r')" "tool $2"; }
 is() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: $2"; fail=1; fi; }
 
 release 1.0.0 one false
@@ -58,8 +66,10 @@ if [ -n "$exe" ]; then # as the installer lists it in the settings of Windows
   for v in "InstallLocation $(cygpath -w "$T/app")" "DisplayVersion 1.0.0"; do MSYS_NO_PATHCONV=1 reg add "$listed" /v "${v%% *}" /d "${v#* }" /f > /dev/null; done
 fi
 start "a new version" "runs 1.0.0" "installed 1.1.0" "runs 1.1.0" newest
-is "as a patch" "$(grep -a -o 'GET /updates[^ ]*' "$T/log")" "GET /updates-1.0.0-1.1.0-$machine.patch"
-is "and nothing is left of it" "$(ls "$T/app")" "$name"
+is "as a patch" "$(grep -a -o 'GET /updates[^ ]*' "$T/log")" "GET /updates-1.0.0-1.1.0-$machine.patch$([ -n "$mac" ] || printf '\nGET /updates-1.1.0-%s.tool%s' "$machine" "$exe")"
+tool_is "and the program that comes with it" 1.1.0
+if [ -n "$mac" ]; then all=$name; else all="tool$exe $name"; fi
+is "and nothing is left of it" "$(echo $(ls "$T/app"))" "$all"
 [ -z "$exe" ] || is "and the settings of Windows have its version" "$(MSYS_NO_PATHCONV=1 reg query "$listed" /v DisplayVersion | tr -d '\r' | awk '$1 == "DisplayVersion" { print $3 }')" 1.1.0
 [ -z "$mac" ] || codesign --verify --strict "$T/app/$name" || { echo "FAIL the signature of the new version"; fail=1; }
 cp "$list" "$T/list-1.1.0"
@@ -86,13 +96,28 @@ p=$T/site/updates-1.1.0-1.2.0-$machine.patch
 printf 'XXXX' | dd of="$p" bs=1 seek=30 conv=notrunc 2> /dev/null
 : > "$T/log"
 start "a damaged patch, and another key" "runs 1.1.0" "installed 1.2.0" "runs 1.2.0" newest
-is "the whole file then" "$(grep -a -o 'GET /updates[^ ]*' "$T/log" | tail -1)" "GET /updates-1.2.0-$machine"
+is "the whole file then" "$(grep -a -o 'GET /updates[^ ]*' "$T/log" | grep -v "[.]tool" | tail -1)" "GET /updates-1.2.0-$machine"
+
+tool_is "and the other program is replaced" 1.2.0
+if [ -z "$mac" ]; then
+  rm "$tool"
+  start "a program that is missing comes with the same version" "runs 1.2.0" "installed 1.2.0" "runs 1.2.0" newest
+  tool_is "and is there" 1.2.0
+  # The power goes when the other program is replaced, and the app is not.
+  cp "$tool" "$tool.old"; echo half > "$tool"; echo more > "$T/app/more"
+  echo "trying 0 1.2.5 tool$exe +more" > "$T/app/$name.update"
+  start "an update that broke off" "runs 1.2.0" newest
+  tool_is "is undone" 1.2.0
+  is "and leaves nothing" "$(echo $(ls "$T/app"))" "tool$exe $name"
+fi
 
 release 1.3.0 one true
 start "a version that crashes" "runs 1.2.0" "installed 1.3.0"
+tool_is "has its program" 1.3.0
 start "crashes again"
 start "and again"
 start "and the one before is back, which does not take it again" "runs 1.2.0" newest
+tool_is "and the other program too" 1.2.0
 grep -q "version 1.3.0 did not come up in 3 starts" "$T/run$n/err" || { echo "FAIL it does not say so"; fail=1; }
 release 1.5.1 one false
 printf 'no program' > "$T/bad"

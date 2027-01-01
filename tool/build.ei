@@ -25,13 +25,51 @@ pub fn variable(name: str) -> String uses io { utf8.lossy(env.get(name.bytes()).
 pub fn find(dir: String) -> Result[App, error.Failure] uses io, fs {
     if !fs.exists("{dir}/main.ei".bytes()) || !fs.exists("{dir}/eider.toml".bytes()) { return error.fail("{dir} is no app: it has no main.ei with an eider.toml") }
     let at = utf8.lossy(fs.canonical(dir.bytes())?)
-    let parts = strings.split(at, "/")
-    let name = parts[parts.len() - 1]
+    let about = manifest.read(at)?
+    let name = about.app
     let mut target = variable("ALLOY_OUT") // for the tests of Alloy itself
     if target.len() == 0 { target = "{at}/target" }
     let out = "{target}/{name}.build"
     let made = fs.mkdir_all(out.bytes())?
-    Ok(App(at, name, out, win.program("{target}/{name}"), manifest.read(at)?))
+    Ok(App(at, name, out, win.program("{target}/{name}"), about))
+}
+
+/// The programs that go beside the app (`programs` of alloy.toml): the name of each, and its file.
+pub fn others(a: App) -> Result[List[(String, String)], error.Failure] uses fs {
+    let mut out: List[(String, String)] = List.new()
+    for word in strings.fields(a.about.programs) {
+        let absolute = strings.starts_with(word, "/") || (word.len() > 1 && word.bytes()[1] == 58)
+        let mut from = if absolute { word } else { "{a.dir}/{word}" }
+        if win.on() && !strings.ends_with(from, ".exe") { from = "{from}.exe" }
+        let there = match fs.stat(from.bytes()) {
+            Ok(s) => s.kind != 2
+            Err(e) => false
+        }
+        if !there || fs.is_dir(from.bytes()) { return error.fail("alloy.toml: `programs`: there is no {from}. Build it first: Alloy only puts it beside the app") }
+        let parts = strings.split(from, "/")
+        let name = parts[parts.len() - 1]
+        if !manifest.good_name(name) { return error.fail("alloy.toml: `programs`: {name} cannot be the name of one: {manifest.NAMES}") }
+        if strings.to_lower(name) == strings.to_lower(win.program(a.name)) { return error.fail("alloy.toml: `programs`: {name} is the app's own name") }
+        for (one, file) in out { if strings.to_lower(one) == strings.to_lower(name) { return error.fail("alloy.toml: `programs` has two with the name {name}") } }
+        out.push((name, from))
+    }
+    Ok(out)
+}
+
+/// Copies them into `dir`, where the program that was built finds them.
+fn beside(a: App, dir: String) -> Result[bool, error.Failure] uses fs {
+    for (name, from) in others(a)? {
+        let to = "{dir}/{name}"
+        let data = fs.read(from.bytes())?
+        if fs.exists(to.bytes()) && fs.read(to.bytes())? == data { continue }
+        // One that runs cannot be written, but it can have another name.
+        let old = "{a.out}/before-{name}"
+        let gone = fs.remove_all(old.bytes())
+        let moved = fs.exists(to.bytes()) && fs.rename(to.bytes(), old.bytes()).is_ok()
+        let wrote = fs.write_mode(to.bytes(), data, 493)?
+        let mode = fs.chmod(to.bytes(), 493)?
+    }
+    Ok(true)
 }
 
 /// Runs a step, and gives what it said when it fails.
@@ -268,6 +306,7 @@ pub type What = | Release | Dev | Types | Test
 
 /// Builds the app; the text is that of its types when only they are wanted.
 pub fn build(a: App, what: What) -> Result[String, error.Failure] uses io, fs, net {
+    let there = others(a)?
     let npm = packages(a)?
     if what != Dev || changed("{a.dir}/eider.lock") <= changed("{a.dir}/eider.toml") {
         let fetched = step(List["eider".bytes(), "eider-pkg".bytes(), "fetch".bytes()], a.dir, "{a.out}/fetch.log")?
@@ -287,6 +326,7 @@ pub fn build(a: App, what: What) -> Result[String, error.Failure] uses io, fs, n
         let again = compile(a, what)?
         let ready = prepare(a)?
     }
+    let placed = beside(a, if what == Test { a.out } else { utf8.lossy(fs.dirname(a.program.bytes())) })?
     if what == Test {
         let linked = link(a, win.program("{a.out}/test"), "alloy_test")?
         let lines = fault.gather(a, Some("{a.out}/test"))?

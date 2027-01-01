@@ -425,7 +425,7 @@ pub fn put_file(dir: String, name: String, text: List[u8]) -> Result[(), String]
     } }
 }
 
-/// Windows and macOS: whether there is a file or a directory.
+/// Whether there is a file or a directory.
 pub fn is_there(path: String) -> bool uses ffi {
     comptime if sys.OS == "windows" {
         let at = win32.path(path)
@@ -438,7 +438,12 @@ pub fn is_there(path: String) -> bool uses ffi {
             let there = objc.is(objc.get(objc.class("NSFileManager"), "defaultManager"), "fileExistsAtPath:", objc.string(path.bytes()))
             objc.drained(pool)
             there
-        } else { false }
+        } else {
+            let at = unsafe { g_strndup(path.bytes()) }
+            let there = unsafe { g_file_test(at, 16) != 0 }
+            unsafe { g_free(at) }
+            there
+        }
     }
 }
 

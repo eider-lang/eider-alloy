@@ -26,15 +26,17 @@ pub fn plain(text: String) -> String {
     strings.trim(utf8.lossy(out))
 }
 
+fn wrong(name: String) -> Result[String, error.Failure] { error.fail("{name} cannot be the name of a package: {manifest.NAMES}. `program = \"notes\"` in alloy.toml gives the app another name than its directory's") }
+
 /// The name of the package: small letters, digits, + - and dots.
 pub fn package_name(name: String) -> Result[String, error.Failure] {
     let mut out: List[u8] = List.new()
     for c in name.bytes() {
         let small = if c >= 65 && c <= 90 { c + 32 } else if c == 95 { 45 } else { c }
-        if !((small >= 97 && small <= 122) || (small >= 48 && small <= 57) || small == 45 || small == 43 || small == 46) { return error.fail("{name} cannot be the name of a package") }
+        if !((small >= 97 && small <= 122) || (small >= 48 && small <= 57) || small == 45 || small == 43 || small == 46) { return wrong(name) }
         out.push(small)
     }
-    if out.len() < 2 || out[0] == 45 || out[0] == 43 || out[0] == 46 { return error.fail("{name} cannot be the name of a package") }
+    if out.len() < 2 || out[0] == 45 || out[0] == 43 || out[0] == 46 { return wrong(name) }
     Ok(utf8.lossy(out))
 }
 
@@ -75,18 +77,22 @@ pub fn entry(about: manifest.Manifest, command: String) -> String {
     out
 }
 
-/// Where the icon goes: PNGs by their size, which stands at a fixed place in the file.
+/// The sides of the pictures that menus look for in the theme that all systems have.
+fn sides() -> List[i32] { List[16, 22, 24, 32, 36, 48, 64, 72, 96, 128, 192, 256, 512] }
+
+/// Where the icon goes, below /usr/share: PNGs by their size, which stands at a fixed place in the file. One of another size would not be found
+/// there; menus look in `pixmaps` last, and make it smaller.
 fn icon_place(name: String, data: List[u8]) -> Result[String, error.Failure] {
-    if strings.ends_with(name, ".svg") { return Ok(String.from("scalable/apps/")) }
+    if strings.ends_with(name, ".svg") { return Ok(String.from("icons/hicolor/scalable/apps/")) }
     if data.len() < 24 || !bytes.starts_with(data, List[137 as u8, 80, 78, 71]) { return error.fail("{name} is neither a PNG nor an SVG") }
     let w = data[18] as i32 * 256 + data[19] as i32
     let h = data[22] as i32 * 256 + data[23] as i32
     if w != h || w < 16 { return error.fail("{name} is {w}x{h}: an icon is square") }
-    Ok("{w}x{h}/apps/")
+    Ok(if sides().contains(w) { "icons/hicolor/{w}x{h}/apps/" } else { String.from("pixmaps/") })
 }
 
-/// Everything that is installed, below `root`.
-fn stage(a: build.App, root: String) -> Result[bool, error.Failure] uses io, fs, net {
+/// Everything that is installed, below `root`; the files and directories that are the package's own.
+fn stage(a: build.App, root: String) -> Result[List[String], error.Failure] uses io, fs, net {
     let gone = fs.remove_all(root.bytes())
     for d in List["usr/bin", "usr/share/applications"] { let made = fs.mkdir_all("{root}/{d}".bytes())? }
     let to = "{root}/usr/bin/{a.name}"
@@ -97,15 +103,28 @@ fn stage(a: build.App, root: String) -> Result[bool, error.Failure] uses io, fs,
     }
     let mode = fs.chmod(to.bytes(), 493)?
     let wrote = fs.write_text("{root}/usr/share/applications/{a.about.id}.desktop".bytes(), entry(a.about, "/usr/bin/{a.name}"))?
-    if a.about.icon.len() > 0 {
-        let data = fs.read("{a.dir}/{a.about.icon}".bytes())?
-        let place = icon_place(a.about.icon, data)?
-        let dir = "{root}/usr/share/icons/hicolor/{place}"
-        let made = fs.mkdir_all(dir.bytes())?
-        let end = if strings.ends_with(a.about.icon, ".svg") { "svg" } else { "png" }
-        let put = fs.write("{dir}{a.about.id}.{end}".bytes(), data)?
+    let mut all = List["/usr/bin/{a.name}", "/usr/share/applications/{a.about.id}.desktop"]
+    let others = build.others(a)?
+    if others.len() > 0 {
+        let dir = "/usr/lib/{a.name}"
+        let made = fs.mkdir_all("{root}{dir}".bytes())?
+        for (name, from) in others { // as they are: who built them knows whether they can do without their symbols
+            let wrote = fs.write_mode("{root}{dir}/{name}".bytes(), fs.read(from.bytes())?, 493)?
+            let mode = fs.chmod("{root}{dir}/{name}".bytes(), 493)?
+        }
+        all.push(dir)
     }
-    Ok(true)
+    let icon = if a.about.linux_icon.len() > 0 { a.about.linux_icon } else { a.about.icon }
+    if icon.len() > 0 {
+        let data = fs.read("{a.dir}/{icon}".bytes())?
+        let place = icon_place(icon, data)?
+        let dir = "{root}/usr/share/{place}"
+        let made = fs.mkdir_all(dir.bytes())?
+        let end = if strings.ends_with(icon, ".svg") { "svg" } else { "png" }
+        let put = fs.write("{dir}{a.about.id}.{end}".bytes(), data)?
+        all.push("/usr/share/{place}{a.about.id}.{end}")
+    }
+    Ok(all)
 }
 
 fn padded(text: str, to: usize) -> String {
@@ -141,13 +160,23 @@ fn deb(a: build.App, name: String) -> Result[String, error.Failure] uses io, fs,
     let ready = stage(a, root)?
     let m = machine()
     let arch = if m == String.from("aarch64") { "arm64" } else { "amd64" }
-    let (major, minor) = glibc(fs.read(a.program.bytes())?)
-    let size = (fs.stat("{root}/usr/bin/{a.name}".bytes())?.size + 1023) / 1024
+    let (major, mut minor) = glibc(fs.read(a.program.bytes())?)
+    let mut size = (fs.stat("{root}/usr/bin/{a.name}".bytes())?.size + 1023) / 1024
+    for (other, from) in build.others(a)? {
+        let data = fs.read(from.bytes())?
+        let (same, n) = glibc(data)
+        if n > minor { minor = n }
+        size = size + (data.len() as i64 + 1023) / 1024
+    }
     let control = "{a.out}/control"
     let gone = fs.remove_all(control.bytes())
     let made = fs.mkdir_all(control.bytes())?
     let mut text = "Package: {name}\nVersion: {about.version}\nArchitecture: {arch}\nMaintainer: {plain(about.publisher)}\nInstalled-Size: {size}\nSection: misc\nPriority: optional\n"
     text.append("Depends: libc6 (>= {major}.{minor}), libwebkitgtk-6.0-4 | libwebkit2gtk-4.1-0\n")
+    if about.replaces.len() > 0 {
+        let old = package_name(about.replaces)?
+        text.append("Conflicts: {old}\nReplaces: {old}\n")
+    }
     if about.homepage.len() > 0 { text.append("Homepage: {plain(about.homepage)}\n") }
     let line = if about.description.len() > 0 { plain(about.description) } else { plain(about.name) }
     text.append("Description: {line}\n")
@@ -175,9 +204,10 @@ fn rpm(a: build.App, name: String) -> Result[String, error.Failure] uses io, fs,
     let mut text = "Name: {name}\nVersion: {version}\nRelease: 1\nSummary: {line}\nLicense: {plain(about.license)}\n"
     if about.homepage.len() > 0 { text.append("URL: {plain(about.homepage)}\n") }
     if about.publisher.len() > 0 { text.append("Packager: {plain(about.publisher)}\n") }
+    if about.replaces.len() > 0 { text.append("Obsoletes: {package_name(about.replaces)?} <= {version}\n") }
     text.push_str("Requires: (webkitgtk6.0 or webkit2gtk4.1)\n%global _build_id_links none\n%global debug_package %{{nil}}\n%global __os_install_post %{{nil}}\n")
-    text.append("%description\n{line}\n%install\ncp -a \"{root}/.\" \"%{{buildroot}}/\"\n%files\n%defattr(-,root,root)\n/usr/bin/{a.name}\n/usr/share/applications/{about.id}.desktop\n")
-    if about.icon.len() > 0 { text.append("/usr/share/icons/hicolor/*/apps/{about.id}.*\n") }
+    text.append("%description\n{line}\n%install\ncp -a \"{root}/.\" \"%{{buildroot}}/\"\n%files\n%defattr(-,root,root)\n")
+    for one in ready { text.append("{one}\n") }
     let spec = "{a.out}/{name}.spec"
     let wrote = fs.write_text(spec.bytes(), text)?
     let to = fs_dir(a.program)

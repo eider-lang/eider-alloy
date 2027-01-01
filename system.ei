@@ -291,6 +291,21 @@ impl System {
 
     // ---- places
 
+    /// The file of a program that came with the app: one of `programs` in alloy.toml, by its name there, without .exe. On Linux a package has
+    /// them in /usr/lib/<program>; everywhere else they are in the app's own directory.
+    fn beside(self, name: str) -> Result[String, String] uses ffi {
+        let b = self.program.bytes()
+        let cut = bytes.rfind_byte(b, 47).unwrap_or(0)
+        let (dir, own) = (utf8.lossy(bytes.slice(b, 0, cut)), utf8.lossy(bytes.slice(b, if cut + 1 < b.len() { cut + 1 } else { b.len() }, b.len())))
+        if name.len() == 0 || bytes.find_byte(name.bytes(), 47, 0).is_some() || bytes.find_byte(name.bytes(), 92, 0).is_some() { return Err("{name} is not the name of a program beside the app") }
+        let end = comptime if sys.OS == "windows" { if bytes.ends_with(name.bytes(), ".exe".bytes()) { "" } else { ".exe" } } else { "" }
+        let mut places = List["{dir}/{name}{end}"]
+        // First, because /usr/bin has programs of others.
+        comptime if sys.OS == "linux" { if bytes.ends_with(dir.bytes(), "/bin".bytes()) { places.insert(0, "{utf8.lossy(bytes.slice(b, 0, cut - 4))}/lib/{own}/{name}") } }
+        for p in places { if host.is_there(p) { return Ok(p) } }
+        Err("{name} is not beside the app: `programs` in alloy.toml names what comes with it")
+    }
+
     /// The app's own directories, which may not be there yet: `data` for what the user made, `config` for settings, `cache` for
     /// what can be made again, `state` for logs and the like.
     fn dirs(self) -> Dirs uses ffi {

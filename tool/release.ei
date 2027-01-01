@@ -97,6 +97,7 @@ pub fn publish(a: build.App, site: String, key: String, channel: String, share: 
     let version = a.about.version
     let made = fs.mkdir_all(site.bytes())?
     let name = "{a.name}-{version}-{platform}"
+    let others = if sys.OS == "macos" { List.new() } else { build.others(a)? } // a .app has them in it
     let list = "{site}/{channel}-{platform}.txt"
     // The same version again changes only its channel or its share. Its program must not change, because somebody may have it.
     if !fs.exists("{site}/{name}".bytes()) {
@@ -107,8 +108,15 @@ pub fn publish(a: build.App, site: String, key: String, channel: String, share: 
             let o = proc.output(List["strip".bytes(), "-o".bytes(), to.bytes(), a.program.bytes()])?
             if o.code != 0 { return error.fail(utf8.lossy(o.err)) }
         } else { let wrote = fs.write_mode(to.bytes(), fs.read(a.program.bytes())?, 493)? }
+        let ready = if win.on() { setup.finished_others(a)? } else { others }
+        for (one, from) in ready { let wrote = fs.write("{site}/{name}.{one}".bytes(), fs.read(from.bytes())?)? }
     }
     let mut text = "id {a.about.id}\nplatform {platform}\nversion {version}\nshare {share}\nfile {piece(site, name)?}\n"
+    for (one, from) in others {
+        if !fs.exists("{site}/{name}.{one}".bytes()) { return error.fail("{site} has {version} already, without {one}: a version that is out cannot change") }
+        let file = "{name}.{one}"
+        text.append("with {one} {piece(site, file)?}\n")
+    }
     // The versions that are there, the newest first.
     let mut before: List[String] = List.new()
     for f in fs.list(site.bytes())? {

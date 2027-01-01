@@ -11,7 +11,10 @@
 //! share 100
 //! file notes-1.2.0-linux-x86_64 482113 <sha256>
 //! patch 1.1.0 notes-1.1.0-1.2.0-linux-x86_64.patch 20113 <sha256>
+//! with tool notes-1.2.0-linux-x86_64.tool 90112 <sha256>
 //! ```
+//!
+//! `with` is a program beside the app, by the name that it has there. Alloy before 0.12.2 passes over it, and gets the app alone.
 //!
 //! Nothing is believed that a key of the app has not signed: neither the version, so that an old one cannot pass as new,
 //! nor what the programs are. The program that is made of a patch has to be the signed file.
@@ -38,7 +41,7 @@ extern "c" fn BCryptHash(how: u64, secret: u64, size: u32, text: List[u8], inout
 
 pub type Piece = { from: String, name: String, size: u64, hash: String }
 
-pub type Offer = { id: String, platform: String, version: String, share: u64, file: Piece, patches: List[Piece] }
+pub type Offer = { id: String, platform: String, version: String, share: u64, file: Piece, patches: List[Piece], others: List[(String, Piece)] }
 
 /// The text that was signed, and the signature.
 fn open(file: List[u8]) -> Result[(List[u8], List[u8]), String] {
@@ -62,10 +65,16 @@ fn piece(from: String, words: List[String]) -> Result[Piece, String] {
     Ok(Piece(from, name, size, words[2]))
 }
 
+/// Whether it is the name of a file and leads nowhere else.
+fn plain(name: String) -> bool {
+    for c in List[47 as u8, 92, 58] { if bytes.find_byte(name.bytes(), c, 0).is_some() { return false } }
+    !strings.starts_with(name, ".") && !strings.starts_with(name, "+")
+}
+
 /// Reads the signed text. What it does not know it passes over, for versions to come.
 pub fn parse(text: List[u8]) -> Result[Offer, String] {
     let none = Piece(String.from(""), String.from(""), 0, String.from(""))
-    let mut out = Offer(String.from(""), String.from(""), String.from(""), 100, none, List.new())
+    let mut out = Offer(String.from(""), String.from(""), String.from(""), 100, none, List.new(), List.new())
     for line in strings.lines(utf8.lossy(text)) {
         let w = strings.fields(line)
         if w.len() < 2 { continue }
@@ -75,6 +84,10 @@ pub fn parse(text: List[u8]) -> Result[Offer, String] {
         if w[0] == String.from("share") { out.share = bytes.parse_u64(w[1].bytes()).unwrap_or(0) }
         if w[0] == String.from("file") && w.len() == 4 { out.file = piece(String.from(""), List[w[1], w[2], w[3]])? }
         if w[0] == String.from("patch") && w.len() == 5 { out.patches.push(piece(w[1], List[w[2], w[3], w[4]])?) }
+        if w[0] == String.from("with") && w.len() == 5 {
+            if !plain(w[1]) { return Err(String.from("the list of updates is damaged")) }
+            out.others.push((w[1], piece(String.from(""), List[w[2], w[3], w[4]])?))
+        }
     }
     if out.id.len() == 0 || out.version.len() == 0 || out.file.size == 0 { return Err(String.from("the list of updates is damaged")) }
     Ok(out)

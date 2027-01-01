@@ -9,13 +9,32 @@ alloy package deb    # target/notes_1.2.0_amd64.deb: needs `publisher`
 alloy package rpm    # target/notes-1.2.0.x86_64.rpm: needs `license`, and the program rpmbuild
 ```
 
-A package has the program, an entry in the menus and the icon (a square PNG or an SVG), and depends on WebKitGTK 6.0 or 4.1. `links` and `files` of `alloy.toml` make the
+A package has the program, an entry in the menus and the icon, and depends on WebKitGTK 6.0 or 4.1. `links` and `files` of `alloy.toml` make the
 app open those; it gets them through `app.on_opened` ([system.md](system.md)).
 
 **Build on the oldest system that you support.** A program needs the glibc that it was built with, or a newer one. The package says which, so that an older system refuses it and
 does not install a program that cannot start.
 
 There is no Flatpak and no AppImage yet ([#33](https://github.com/eider-lang/eider-alloy/issues/33)).
+
+The icon is an SVG or a square PNG of any size. Where `icon` has to be a PNG for macOS and Windows, `linux_icon` can be an SVG.
+
+### More than one program
+
+`programs` of `alloy.toml` names programs that come with the app ([tools.md](tools.md#more-than-one-program)):
+
+| System | Where they are | |
+|---|---|---|
+| Linux | `/usr/lib/<program>/`, so not in the `PATH` | They are packed as they are, with their symbols. The package needs the newest glibc that any of the programs needs |
+| macOS | `Contents/MacOS` in the app | Each is signed before the app is, with the hardened runtime. They have to be real programs: a script there can lose its signature in an update |
+| Windows | the app's directory | Signed with `ALLOY_SIGN`. A newer installer replaces them also while they run |
+
+### Another name for an app that is out
+
+`program` names the program and its packages. To change it later, say what it was: `replaces = "old-name"`. Then the new `.deb` or `.rpm` takes the place of the old package, and the installer for Windows removes
+the old program. Without it, Linux refuses the new package, because both have the same entry in the menus. `id` stays as it is.
+
+Updates on Linux and Windows go on under the file name that the user has. **On macOS an app that is installed does not take an update with another `program`:** there, choose the name before the first release, or have your users get the new disk image.
 
 ### macOS
 
@@ -85,6 +104,8 @@ app.command("update", |_: types.Empty| -> Result[bool, String] {
 - **Signed, always.** The signature covers the app's id, the version, the platform and the hash of the program. An older version is not taken for a new one.
 - **Small.** `alloy release` makes patches from the last five versions in `site`, where that saves more than half. Without a patch that fits, or with a damaged one, the app gets the whole
   program.
+- **All programs or none.** What `programs` names is replaced together with the app, and goes back with it. Those that did not change are not loaded again; for the others there are no patches. A version made with Alloy before 0.12.2
+  takes only the app from such an update, and its programs when it next asks for updates; until then `beside` gives an error.
 - **Undone when it fails.** The new program is asked whether it runs on this system before it is put in place. A new version is accepted when its page has loaded. If that has not
   happened after three starts, the fourth brings the version before back, and the one that failed is not tried again.
 - **To some first:** `ALLOY_SHARE=10 alloy release site` offers it to ten of a hundred machines; run it again with 100 later. A machine stays in or out for a version.

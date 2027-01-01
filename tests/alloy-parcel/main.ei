@@ -7,7 +7,12 @@ const WEB: List[u8] = comptime embed_dir("web")
 export fn app_main() uses io, threads {
     let mut app = alloy.app("Parcel", WEB)
     let version = app.system().version
+    let app_helper = match app.system().beside("parcel-helper") {
+        Ok(at) => at
+        Err(why) => why
+    }
     app.command("here", |_: types.Empty| -> Result[types.Empty, String] {
+        print("beside {app_helper}")
         print("parcel {version} runs")
         alloy.quit()
         Ok(types.Nothing)

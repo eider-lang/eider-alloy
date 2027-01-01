@@ -52,6 +52,8 @@ let old: Option[Settings] = s.load()?
 s.save(Settings(String.from("Ada"), true))?
 ```
 
+`s.beside("tool")` is the path of a program that comes with the app ([tools.md](tools.md#more-than-one-program)).
+
 The file is the old one or the new one, never a part. `s.dirs()` has the app's `data`, `config`, `cache` and `state` directories (XDG).
 
 `s.keep("token", bytes)`, `secret("token")` and `forget("token")` use the desktop's keyring (GNOME Keyring, KWallet). It may ask the user for a

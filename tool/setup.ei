@@ -35,8 +35,9 @@ pub fn title(name: String) -> String {
     out
 }
 
-/// What the script is made of. `program` is the file that is installed as `<name>.exe`; `sign` is a batch file, or nothing.
-pub type Parts = { name: String, program: String, icon: String, to: String, sign: String, arch: String, size: u64 }
+/// What the script is made of. `program` is the file that is installed as `<name>.exe`; `sign` is a batch file, or nothing;
+/// `others` are the programs beside it, each with its name and file.
+pub type Parts = { name: String, program: String, icon: String, to: String, sign: String, arch: String, size: u64, others: List[(String, String)] }
 
 const WEBVIEW2: str = "Microsoft\\EdgeUpdate\\Clients\\{{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}}"
 
@@ -67,9 +68,15 @@ pub fn script(about: manifest.Manifest, p: Parts) -> String {
 
     out.push_str("Section\nSetOutPath $INSTDIR\n")
     // A program that runs can be renamed, not replaced. The app removes .gone at its next start; the other two are of an update.
-    out.append("Delete \"$INSTDIR\\{exe}.gone\"\nDelete \"$INSTDIR\\{exe}\"\nIfFileExists \"$INSTDIR\\{exe}\" 0 free\nClearErrors\nRename \"$INSTDIR\\{exe}\" \"$INSTDIR\\{exe}.gone\"\nIfErrors 0 free\n")
-    out.push_str("MessageBox MB_ICONSTOP \"The app is running. Close it, and start this again.\" /SD IDOK\nSetErrorLevel 2\nAbort\nfree:\n")
-    out.append("Delete \"$INSTDIR\\{exe}.old\"\nDelete \"$INSTDIR\\{exe}.update\"\nClearErrors\nFile \"/oname={exe}\" {quoted(p.program)}\nIfErrors 0 written\nSetErrorLevel 2\nAbort\nwritten:\n")
+    let mut all = List[(exe, p.program)]
+    all.extend(p.others)
+    for i in 0..all.len() {
+        let (one, file) = all[i]
+        out.append("Delete \"$INSTDIR\\{one}.gone\"\nDelete \"$INSTDIR\\{one}\"\nIfFileExists \"$INSTDIR\\{one}\" 0 free{i}\nClearErrors\nRename \"$INSTDIR\\{one}\" \"$INSTDIR\\{one}.gone\"\nIfErrors 0 free{i}\n")
+        out.append("MessageBox MB_ICONSTOP \"{one} is running. Close the app, and start this again.\" /SD IDOK\nSetErrorLevel 2\nAbort\nfree{i}:\n")
+        out.append("Delete \"$INSTDIR\\{one}.old\"\nDelete \"$INSTDIR\\{one}.update\"\nClearErrors\nFile \"/oname={one}\" {quoted(file)}\nIfErrors 0 written{i}\nSetErrorLevel 2\nAbort\nwritten{i}:\n")
+    }
+    if about.replaces.len() > 0 { for e in List["", ".gone", ".old", ".update"] { out.append("Delete \"$INSTDIR\\{about.replaces}.exe{e}\"\n") } }
     out.append("WriteUninstaller \"$INSTDIR\\uninstall.exe\"\nCreateShortcut \"$SMPROGRAMS\\{name}.lnk\" \"$INSTDIR\\{exe}\" \"\" \"$INSTDIR\\{exe}\" 0 SW_SHOWNORMAL \"\" {quoted(package.plain(about.description))}\n")
     for (key, value) in List[("DisplayName", shown), ("DisplayVersion", quoted(about.version)), ("Publisher", quoted(maker)), ("URLInfoAbout", quoted(package.plain(about.homepage))), ("DisplayIcon", "\"$INSTDIR\\{exe}\""), ("InstallLocation", String.from("$INSTDIR")), ("UninstallString", String.from("'\"$INSTDIR\\uninstall.exe\"'")), ("QuietUninstallString", String.from("'\"$INSTDIR\\uninstall.exe\" /S'"))] {
         if value != String.from("\"\"") { out.append("WriteRegStr HKCU \"{gone}\" {key} {value}\n") }
@@ -95,8 +102,12 @@ pub fn script(about: manifest.Manifest, p: Parts) -> String {
     out.push_str("InitPluginsDir\nDetailPrint \"Getting Microsoft's WebView2, which shows the app's pages\"\nnsExec::ExecToLog '\"$SYSDIR\\curl.exe\" -fsSL --proto =https --proto-redir =https -o \"$PLUGINSDIR\\webview2.exe\" \"https://go.microsoft.com/fwlink/p/?LinkId=2124703\"'\nPop $0\nStrCmp $0 0 0 none\n")
     out.push_str("ExecWait '\"$PLUGINSDIR\\webview2.exe\" /silent /install' $0\nIntCmp $0 0 page\nnone:\nMessageBox MB_ICONEXCLAMATION \"The app is installed, but needs WebView2, which could not be installed. It is at https://developer.microsoft.com/microsoft-edge/webview2\" /SD IDOK\npage:\nSectionEnd\n")
 
-    out.append("Section Uninstall\nagain:\nDelete \"$INSTDIR\\{exe}\"\nIfFileExists \"$INSTDIR\\{exe}\" 0 closed\nMessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION \"The app is running. Close it, and try again.\" /SD IDCANCEL IDRETRY again\nSetErrorLevel 2\nAbort\nclosed:\n")
-    for e in List[".gone", ".old", ".update"] { out.append("Delete \"$INSTDIR\\{exe}{e}\"\n") }
+    out.push_str("Section Uninstall\n")
+    for i in 0..all.len() {
+        let (one, file) = all[i]
+        out.append("again{i}:\nDelete \"$INSTDIR\\{one}\"\nIfFileExists \"$INSTDIR\\{one}\" 0 closed{i}\nMessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION \"{one} is running. Close the app, and try again.\" /SD IDCANCEL IDRETRY again{i}\nSetErrorLevel 2\nAbort\nclosed{i}:\n")
+        for e in List[".gone", ".old", ".update"] { out.append("Delete \"$INSTDIR\\{one}{e}\"\n") }
+    }
     out.append("Delete \"$INSTDIR\\uninstall.exe\"\nRMDir $INSTDIR\nDelete \"$SMPROGRAMS\\{name}.lnk\"\n")
     let links = strings.fields(about.links)
     for i in 0..links.len() { // unless another app has it now
@@ -150,6 +161,18 @@ pub fn finished(a: build.App) -> Result[String, error.Failure] uses io, fs, net 
     Ok(to)
 }
 
+/// The programs beside the app, signed: after `finished`, in the same directory.
+pub fn finished_others(a: build.App) -> Result[List[(String, String)], error.Failure] uses io, fs, net {
+    let mut out: List[(String, String)] = List.new()
+    for (name, from) in build.others(a)? {
+        let to = "{a.out}/setup/{name}"
+        let wrote = fs.write(to.bytes(), fs.read(from.bytes())?)?
+        let signed = sign(to, a.out)?
+        out.push((name, to))
+    }
+    Ok(out)
+}
+
 /// Packs the program that has been built; the installer that came of it.
 pub fn pack(a: build.App, name: String) -> Result[String, error.Failure] uses io, fs, net {
     let make = match nsis() {
@@ -164,8 +187,13 @@ pub fn pack(a: build.App, name: String) -> Result[String, error.Failure] uses io
     let arch = String.from(if sys.ARCH == "aarch64" { "arm64" } else { "x64" })
     let to = "{package.fs_dir(a.program)}/{name}-{a.about.version}-{arch}-setup.exe"
     let icon = if a.about.icon.len() > 0 { backward("{a.out}/app.ico") } else { String.from("") }
-    let size = ((fs.stat(program.bytes())?.size + 1023) / 1024) as u64
-    let text = script(a.about, Parts(a.name, backward(program), icon, backward(to), signer(a.out)?, arch, size))
+    let mut size = ((fs.stat(program.bytes())?.size + 1023) / 1024) as u64
+    let mut others: List[(String, String)] = List.new()
+    for (one, file) in finished_others(a)? {
+        size = size + ((fs.stat(file.bytes())?.size + 1023) / 1024) as u64
+        others.push((one, backward(file)))
+    }
+    let text = script(a.about, Parts(a.name, backward(program), icon, backward(to), signer(a.out)?, arch, size, others))
     let file = "{a.out}/setup.nsi"
     let wrote = fs.write_text(file.bytes(), text)?
     let made = package.step(List[make.bytes(), "-V2".bytes(), "-INPUTCHARSET".bytes(), "UTF8".bytes(), backward(file).bytes()])?

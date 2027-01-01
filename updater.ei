@@ -5,6 +5,9 @@
 //! `trying <starts> <version>`, or `bad <version>` for one that was taken back and is not tried again. A new version is
 //! On macOS the program is the whole .app: a file by itself would break its signature. It comes as one file (alloy.patch, `bundled`).
 //!
+//! Programs beside the app (`programs` of alloy.toml) are replaced with it, and go back with it: those that an update has changed stand
+//! after the version in `.update`, with a + before one that was not there. Each has its own `.old`. `old` and names: to be removed at the next start.
+//!
 //! A new version is accepted when its first page has loaded. When it has started three times without that, the fourth start brings the old one back.
 
 import core.sys
@@ -81,6 +84,28 @@ fn note(program: String, line: String) -> Result[(), String] uses ffi { scope.di
 /// What is replaced: the program, or on macOS the app that it is in.
 fn unit(program: String) -> String { comptime if sys.OS == "macos" { macos.unit(program) } else { program } }
 
+/// The names after the version in `.update`.
+fn others_of(s: List[String]) -> List[String] {
+    let mut out: List[String] = List.new()
+    for i in 3..s.len() { out.push(s[i]) }
+    out
+}
+
+/// Puts the programs beside the app back to what they were before an update. Also half of one, and again.
+fn put_back(program: String, names: List[String]) uses ffi {
+    for name in names {
+        let new = strings.starts_with(name, "+")
+        let plain = strings.trim_prefix(name, "+")
+        let at = "{dir_of(program)}/{plain}"
+        if new || host.is_there(with(at, ".old")) {
+            gone(with(at, ".gone"))
+            let away = moved(at, with(at, ".gone")) // one that runs can have another name on Windows, and no more
+            if !new { let back = moved(with(at, ".old"), at) }
+            gone(with(at, ".gone"))
+        }
+    }
+}
+
 /// At every start, before the app's own code. True: the version before is in place again, and has to be started.
 pub fn at_start(start: String) -> bool uses ffi {
     let program = unit(start)
@@ -90,12 +115,21 @@ pub fn at_start(start: String) -> bool uses ffi {
         gone(with(program, ".gone"))
         if s.len() == 0 { gone(with(program, ".old")) }
     }
-    if s.len() != 3 || s[0] != String.from("trying") { return false }
+    if s.len() > 0 && s[0] == String.from("old") { finish(program, s) }
+    if s.len() < 3 || s[0] != String.from("trying") { return false }
     let n = bytes.parse_u64(s[1].bytes()).unwrap_or(0)
-    if n < STARTS {
-        let noted = note(program, "trying {n + 1} {s[2]}")
+    let names = others_of(s)
+    if names.len() > 0 && s[2] != host.about()[1] { // it broke off before it came to the app
+        put_back(program, names)
+        gone(with(program, ".update"))
         return false
     }
+    if n < STARTS {
+        let more = strings.join(names, " ")
+        let noted = note(program, strings.trim("trying {n + 1} {s[2]} {more}"))
+        return false
+    }
+    put_back(program, names)
     // On Windows a program that runs, as this one does, can have another name, but nothing can take its place. Nor can anything that of a directory.
     comptime if sys.OS == "windows" || sys.OS == "macos" { if !host.is_there(with(program, ".old")) || !moved(program, with(program, ".gone")) { return false } }
     if !moved(with(program, ".old"), program) {
@@ -107,14 +141,30 @@ pub fn at_start(start: String) -> bool uses ffi {
     true
 }
 
+/// Removes what was there before an update. On Windows a program beside the app may still run; then it is for the next start.
+fn finish(program: String, s: List[String]) uses ffi {
+    let mut left: List[String] = List.new()
+    for i in 1..s.len() {
+        let old = "{dir_of(program)}/{s[i]}.old"
+        gone(old)
+        if host.is_there(old) { left.push(s[i]) }
+    }
+    if left.len() == 0 { gone(with(program, ".update")) } else {
+        let names = strings.join(left, " ")
+        let noted = note(program, "old {names}")
+    }
+}
+
 /// The app is up: a new version is accepted.
 pub fn up(start: String, id: String) uses ffi {
     comptime if sys.OS == "windows" { listed(start, id) }
     let program = unit(start)
     let s = state(program)
-    if s.len() != 3 || s[0] != String.from("trying") || s[1] == String.from("0") { return } // 0: it waits for its first start
-    gone(with(program, ".update"))
+    if s.len() < 3 || s[0] != String.from("trying") || s[1] == String.from("0") { return } // 0: it waits for its first start
     gone(with(program, ".old"))
+    let mut all = List[String.from("old")]
+    for name in others_of(s) { if !strings.starts_with(name, "+") { all.push(name) } }
+    finish(program, all)
 }
 
 /// Among the installed apps in the settings of Windows, where the installer (tool/setup.ei) has put this program, is the version that runs: also
@@ -334,9 +384,19 @@ impl Updates {
         let platform = kind()
         let o = update.verified(fetch("{self.url}{self.channel}-{platform}.txt", LIST)?, self.keys, self.id, platform)?
         let s = state(unit(self.program))
-        if s.len() > 1 && s[s.len() - 1] == o.version { return Ok(None) } // taken back, or waiting for its first start
-        if !patch.newer(o.version, self.version) || !self.chosen(o) { return Ok(None) }
+        // taken back, or waiting for its first start
+        if (s.len() == 2 && s[0] == String.from("bad") && s[1] == o.version) || (s.len() > 2 && s[2] == o.version) { return Ok(None) }
+        // This version again, when a program is missing that it has beside it: an Alloy before 0.12.2 has made the update, and did not know of those.
+        let incomplete = o.version == self.version && self.lacks(o)
+        if !incomplete && (!patch.newer(o.version, self.version) || !self.chosen(o)) { return Ok(None) }
         Ok(Some(Update(o.version, o)))
+    }
+
+    /// Whether a program is not there that should be beside the app.
+    fn lacks(self, o: update.Offer) -> bool uses ffi {
+        comptime if sys.OS == "macos" { return false } // they are in the .app
+        for (name, p) in o.others { if !host.is_there("{dir_of(self.program)}/{name}") { return true } }
+        false
     }
 
     /// Whether this machine is among the first `share` of a hundred. It is so for the whole time of a version, and another for the next one.
@@ -362,10 +422,12 @@ impl Updates {
     fn install(self, u: Update) -> Result[(), String] uses ffi {
         comptime if sys.OS == "macos" { if unit(self.program) == self.program { return Err(String.from("macOS updates only an app from `alloy package`")) } }
         if !self.may() { return Err("{self.program} is not the user's to change: the system's package manager has new versions") }
-        let name = name_of(self.program)
-        let beside = scope.dir(dir_of(self.program))
         let whole = u.offer.file
         let mut new: List[u8] = List.new()
+        if u.version == self.version { // only a program beside it is missing
+            let own = there(self.program)
+            if update.hash(own) == whole.hash { new = own }
+        }
         for p in u.offer.patches {
             if p.from != self.version || new.len() > 0 { continue }
             if let Ok(b) = self.get(p) {
@@ -374,22 +436,13 @@ impl Updates {
             }
         }
         if new.len() == 0 { new = self.get(whole)? }
-        comptime if sys.OS == "windows" { return self.replaced(u.version, new) }
         comptime if sys.OS == "macos" { return self.changed(u.version, new) }
-        let next = with(self.program, ".new")
-        beside.write("{name}.new", new)?
-        let at = unsafe { g_strndup(next.bytes()) }
-        let now = unsafe { g_strndup(self.program.bytes()) }
-        let old = unsafe { g_strndup(with(self.program, ".old").bytes()) }
-        let mut why = String.from("")
-        if unsafe_chmod(at) != 0 || !answers(next, u.version) { why = "version {u.version} does not run on this system" } else {
-            gone(with(self.program, ".old"))
-            if unsafe_link(now, old) != 0 { why = String.from("cannot keep the version before") } else if note(self.program, "trying 0 {u.version}").is_err() { why = String.from("cannot write beside the program") } else if !moved(next, self.program) { why = "cannot replace {self.program}" }
+        let mut others: List[(String, List[u8])] = List.new()
+        for (one, p) in u.offer.others {
+            if strings.to_lower(one) == strings.to_lower(name_of(self.program)) { return Err(String.from("the list of updates is damaged")) }
+            if update.hash(host.file("{dir_of(self.program)}/{one}")) != p.hash { others.push((one, self.get(p)?)) }
         }
-        for p in List[at, now, old] { unsafe { g_free(p) } }
-        if why.len() == 0 { return Ok(()) }
-        gone(next)
-        Err(why)
+        self.replaced(u.version, new, others)
     }
 
     /// The last of `install` on macOS: the new .app is made beside this one, asked, and takes its place.
@@ -413,23 +466,66 @@ impl Updates {
         Err(why)
     }
 
-    /// The last of `install` on Windows, where the program that runs has to go away first. The name has to end with .exe to be one.
-    fn replaced(self, version: String, new: List[u8]) -> Result[(), String] uses ffi {
-        let next = with(self.program, ".new.exe")
-        scope.dir(dir_of(self.program)).write("{name_of(self.program)}.new.exe", new)?
-        let old = with(self.program, ".old")
-        let mut why = String.from("")
-        if !answers(next, version) { why = "version {version} does not run on this system" } else {
+    /// The last of `install` on Linux and Windows: all is written beside what is there, the app is asked, and then each takes its place, the app last.
+    fn replaced(self, version: String, new: List[u8], others: List[(String, List[u8])]) -> Result[(), String] uses ffi {
+        let dir = dir_of(self.program)
+        let end = comptime if sys.OS == "windows" { ".new.exe" } else { ".new" } // Windows starts only what ends with .exe
+        let next = with(self.program, end)
+        let mut why = self.written("{name_of(self.program)}{end}", new)
+        for (one, data) in others { if why.len() == 0 { why = self.written("{one}.new", data) } }
+        if why.len() == 0 && !answers(next, version) { why = "version {version} does not run on this system" }
+        if why.len() == 0 {
+            let mut names: List[String] = List.new()
+            for (one, data) in others { names.push(if host.is_there("{dir}/{one}") { one } else { "+{one}" }) }
+            let old = with(self.program, ".old")
             gone(old)
-            if note(self.program, "trying 0 {version}").is_err() { why = String.from("cannot write beside the program") } else if !moved(self.program, old) { why = String.from("cannot keep the version before") } else if !moved(next, self.program) {
-                let back = moved(old, self.program)
-                why = "cannot replace {self.program}"
+            for (one, data) in others { // what an update before could not remove, because it ran, must not pass for this one's
+                gone("{dir}/{one}.old")
+                if host.is_there("{dir}/{one}.old") { why = "{dir}/{one}.old still runs" }
             }
+            let more = strings.join(names, " ")
+            if why.len() > 0 { names = List.new() } else if note(self.program, strings.trim("trying 0 {version} {more}")).is_err() { why = String.from("cannot write beside the program") }
+            for (one, data) in others {
+                let at = "{dir}/{one}"
+                if why.len() > 0 { break }
+                if (host.is_there(at) && !moved(at, with(at, ".old"))) || !moved(with(at, ".new"), at) { why = "cannot replace {at}" }
+            }
+            if why.len() == 0 {
+                if !kept(self.program, old) { why = String.from("cannot keep the version before") } else if !moved(next, self.program) {
+                    let back = moved(old, self.program)
+                    why = "cannot replace {self.program}"
+                }
+            }
+            if why.len() == 0 { return Ok(()) }
+            put_back(self.program, names)
+            gone(with(self.program, ".update"))
         }
-        if why.len() == 0 { return Ok(()) }
         gone(next)
+        for (one, data) in others { gone("{dir}/{one}.new") }
         Err(why)
     }
+
+    /// Writes a program beside this one. What is wrong, or nothing.
+    fn written(self, name: String, data: List[u8]) -> String uses ffi {
+        let dir = dir_of(self.program)
+        if let Err(e) = scope.dir(dir).write(name, data) { return e }
+        comptime if sys.OS == "windows" { return String.from("") }
+        let at = unsafe { g_strndup("{dir}/{name}".bytes()) }
+        let failed = unsafe_chmod(at)
+        unsafe { g_free(at) }
+        if failed == 0 { String.from("") } else { "cannot write {name}" }
+    }
+}
+
+/// Gives the program that runs a second name. On Windows, where nothing can take its place while it runs, it has only that one then.
+fn kept(program: String, old: String) -> bool uses ffi {
+    comptime if sys.OS == "windows" { return moved(program, old) }
+    let now = unsafe { g_strndup(program.bytes()) }
+    let to = unsafe { g_strndup(old.bytes()) }
+    let ok = unsafe_link(now, to) == 0
+    unsafe { g_free(now) }
+    unsafe { g_free(to) }
+    ok
 }
 
 /// This version, as `alloy release` had it.

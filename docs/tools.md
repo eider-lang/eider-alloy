@@ -161,7 +161,36 @@ id = "org.example.notes"   # app.id; never change it: settings and the pages' st
 name = "Notes"
 ```
 
-`alloy schema` lists the others, with what they are for. The version is that of `eider.toml`, and `app.system().version` in the code.
+| Key | |
+|---|---|
+| `id` | the app's name for the system. Packages, updates, notices and settings need it |
+| `name`, `description`, `publisher`, `homepage`, `license` | for people: menus, installers and package managers show them |
+| `program` | the name of the program, its packages and its updates: `target/notes`, `notes_1.2.0_amd64.deb`. Without it that is the name of the app's directory. Letters, digits, `-`, `_`, `+` and dots; a Linux package has small letters, and `-` for `_` |
+| `replaces` | what `program` was before: [another name for an app that is out](shipping.md#another-name-for-an-app-that-is-out) |
+| `icon` | a square PNG, best with 1024 pixels: macOS and Windows take nothing else |
+| `linux_icon` | another one for Linux, such as an SVG. Without it Linux gets `icon`, of any size |
+| `categories`, `links`, `files` | where menus show the app, and what it opens |
+| `programs` | programs that come with the app: [below](#more-than-one-program) |
+| `build`, `dev`, `dev_url` | how the page is built, and its dev server |
+
+`alloy schema` gives them as a JSON schema, for editors. The version is that of `eider.toml`, and `app.system().version` in the code.
+
+### More than one program
+
+A command line tool or a helper that the app starts:
+
+```toml
+programs = "../cli/target/tool ../helper/target/helper"
+```
+
+They are files, from the app's directory on, with spaces between them, so no path can have a space in it. On Windows `.exe` may be left out. Alloy does not build them: build them first, and a missing one is an error. `alloy build` and
+`alloy dev` copy them beside the app, `alloy package` packs them, and an update replaces them together with the app. The app finds one by its name:
+
+```eider
+let tool = app.system().beside("tool")? // its path, or an error when it is not there
+```
+
+To start it is up to your code, with `std.proc`.
 
 ## What an app can reach
 

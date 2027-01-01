@@ -103,6 +103,12 @@ pub fn pack(a: build.App, kind: String, name: String) -> Result[String, error.Fa
     let mode = fs.chmod(program.bytes(), 493)?
     let wrote = fs.write_text("{app}/Contents/Info.plist".bytes(), info(a.about, a.name))?
     if a.about.icon.len() > 0 { let drawn = icon(a, "{app}/Contents/Resources/icon.icns")? }
+    for (other, from) in build.others(a)? { // what is in the app is signed before the app
+        let to = "{app}/Contents/MacOS/{other}"
+        let wrote = fs.write_mode(to.bytes(), fs.read(from.bytes())?, 493)?
+        let mode = fs.chmod(to.bytes(), 493)?
+        let signed = sign(to)?
+    }
     let signed = sign(app)?
     let target = package.fs_dir(a.program)
     if kind == String.from("app") {
