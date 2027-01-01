@@ -4,6 +4,7 @@
 
 - Needs Eider 0.13. In your app set `eider = "0.13"`, and Alloy, `json` and `sqlite` to 0.13.0. Alloy's own functions are as they were.
 - What changes is in Eider: when a task of a `task.Group` fails or is cancelled, the waits of the others end at once. What must still be done then goes into `task.cleanup` ([its notes](https://eider-lang.github.io/docs/tooling/compatibility.html)).
+- `alloy dev` waits up to a second for the text of a file that was just emptied. Before, a slow save could build the app twice, or show an error that was gone at once.
 
 ## 0.12.5 (2027-01-01)
 

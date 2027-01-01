@@ -63,6 +63,17 @@ fn sources(a: build.App, page: bool, read: bool) -> String uses io, fs, net {
     out
 }
 
+/// Whether a file has nothing in it now that had something before.
+fn emptied(before: String, now: String) -> bool {
+    for line in strings.lines(now) {
+        let words = strings.split(line, " ")
+        if words.len() < 3 || words[words.len() - 2] != String.from("0") { continue }
+        let name = strings.trim_suffix(line, " 0 {words[words.len() - 1]}")
+        if strings.contains(before, "{name} ") && !strings.contains(before, "{name} 0 ") { return true }
+    }
+    false
+}
+
 /// The same for what the backend may be made of: it can import from anywhere in the app.
 fn scripts(a: build.App) -> String uses fs {
     let mut out = String.from("")
@@ -229,10 +240,12 @@ fn watch(a: build.App, url: String, page: bool, display: String) -> Result[i32, 
         let mut now = sources(a, page, false)
         if now == seen { continue }
         // A file is often emptied and then written: what is seen in between would be built, and the rest of it taken for another change.
+        // One that has just become empty gets a second for its text; the compiler may find that although it was empty here.
+        let patience = time.mono_ms() + 1000
         while true {
             time.sleep_ms(100)
             let later = sources(a, page, false)
-            if later == now { break }
+            if later == now && (!emptied(seen, now) || time.mono_ms() > patience) { break }
             now = later
         }
         seen = now

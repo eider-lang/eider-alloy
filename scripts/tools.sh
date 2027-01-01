@@ -114,7 +114,7 @@ heard() { # what the page has to say, within 20 seconds
   for i in $(seq 200); do [ "$(tail -1 "$T/log")" = "$1" ] && { echo "ok   $2"; return; }; kill -0 $window 2>/dev/null || break; sleep 0.1; done
   echo "FAIL $2: $(tail -1 "$T/log")"; fail=1
 }
-word() { sed "s/^const WORD.*/const WORD: $1/" "$T/app/main.ei" > "$T/main.ei" && : > "$T/app/main.ei" && sleep 0.05 && cat "$T/main.ei" > "$T/app/main.ei"; } # as editors save: emptied, then written
+word() { sed "s/^const WORD.*/const WORD: $1/" "$T/app/main.ei" > "$T/main.ei" && : > "$T/app/main.ei" && sleep 0.2 && cat "$T/main.ei" > "$T/app/main.ei"; } # as editors save: emptied, then written, and so slowly that `alloy dev` sees it empty
 for e in $engine; do
   : > "$T/log"; word 'str = "one"'
   in_window "$e" "$T/dev" "$e" "$e" & window=$!
