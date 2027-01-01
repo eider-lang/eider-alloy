@@ -27,4 +27,5 @@ write NUL: refused
 write new.: refused
 write new : refused
 make up/x: refused, remove up/secret: refused
+a file as a directory: false
 the secret is secret, one of 1

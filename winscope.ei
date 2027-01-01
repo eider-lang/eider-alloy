@@ -78,11 +78,22 @@ private fn at(dir: u64, part: List[u8], access: u32, share: u32, how: u32, optio
     file
 }
 
+/// Opens the directory that a scope begins at: its handle, or 0, also when `path` is a file.
 private fn root(path: String) -> u64 uses ffi {
     let p = win32.path(path)
     let out = unsafe { CreateFileW(p, READ, 7, 0, 3, 0x02000000, 0) }
     win32.free(p)
-    if out == 18446744073709551615 { 0 } else { out }
+    if out == 18446744073709551615 { return 0 }
+    // CreateFileW opens a file as well. Attribute 16 is that of a directory.
+    let tag = win32.room(8)
+    let known = unsafe { GetFileInformationByHandleEx(out, 9, tag, 8) }
+    let folder = known != 0 && win32.get(tag) / 16 % 2 == 1
+    win32.free(tag)
+    if !folder {
+        close(out)
+        return 0
+    }
+    out
 }
 
 /// Opens the directory that `parts` lead to: its handle, or 0.

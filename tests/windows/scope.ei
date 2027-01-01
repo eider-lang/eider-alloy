@@ -38,6 +38,8 @@ fn main() uses io, fs, net, ffi {
     let made2 = said(s.make_dir(String.from("up/x")))
     let removed = said(s.remove(String.from("up/secret")))
     print("make up/x: {made2}, remove up/secret: {removed}")
+    let of_file = scope.dir("{top}/in/a.txt").list(String.from(".")).is_ok()
+    print("a file as a directory: {of_file}")
     let kept = utf8.lossy(fs.read("{top}/out/secret".bytes()).unwrap())
     let count = fs.list("{top}/out".bytes()).unwrap().len()
     print("the secret is {kept}, one of {count}")
