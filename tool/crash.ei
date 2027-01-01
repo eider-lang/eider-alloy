@@ -159,7 +159,7 @@ private fn in_source(a: build.App, name: String, calls: String) -> Option[(Strin
     for file in sources(a, List[".ei"]) {
         let lines = lines_of(a, file)
         for i in 0..lines.len() {
-            if strings.find(lines[i], "fn {name}(").is_none() || strings.starts_with(strings.trim(lines[i]), "//") || strings.starts_with(lines[i], "extern") { continue }
+            if strings.find(lines[i], "fn {name}(").is_none() || strings.starts_with(strings.trim(lines[i]), "//") || strings.starts_with(strings.trim_prefix(lines[i], "private "), "extern") { continue }
             let mut at: List[usize] = List.new()
             for k in i..end_of(lines, i) + 1 { if calls.len() > 0 && strings.find(lines[k], "{calls}(").is_some() { at.push(k + 1) } }
             // The system does not always say which one it was, but C is called in `unsafe` only.

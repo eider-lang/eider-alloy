@@ -44,7 +44,7 @@ private fn declared(text: String, ours: bool) -> List[String] {
     let mut out: List[String] = List.new()
     for line in strings.lines(text) {
         let start = if ours { "export fn " } else { "extern \"c\" fn " }
-        let l = strings.trim_prefix(line, "pub ")
+        let l = strings.trim_prefix(strings.trim_prefix(line, "private "), "pub ") // `pub`: an Alloy before 0.14
         if let Some(rest) = strings.strip_prefix(l, start) { out.push(strings.split(rest, "(")[0]) }
     }
     out

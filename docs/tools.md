@@ -7,7 +7,7 @@ cd notes
 alloy dev
 ```
 
-The installer builds the command on your machine, into `~/.local/share/alloy` and `~/.local/bin`. It needs [Eider](https://github.com/eider-lang/eider-lang) 0.13 and
+The installer builds the command on your machine, into `~/.local/share/alloy` and `~/.local/bin`. It needs [Eider](https://github.com/eider-lang/eider-lang) 0.14 and
 clang. `alloy doctor` says what else is missing, with the command that installs it. In a checkout of Alloy, `sh scripts/alloy.sh` is the same command.
 
 | | |

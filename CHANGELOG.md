@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.14.0 (2027-01-01)
+
+- Alloy needs Eider 0.14, in which everything is public unless it says `private` or `internal`, and `pub` is gone. Your own `main.ei` needs no change; modules beside it do: see "From 0.13 to 0.14" in Eider's upgrade notes. In `eider.toml`: `eider = "0.14"`, and `alloy` at 0.14.0.
+- What of Alloy is not for apps is `private` now, as it was without `pub`.
+
 ## 0.13.2 (2027-01-01)
 
 - [From Electron](docs/from-electron.md): how to move an app, what becomes what, and a real one as an example, [encrypt0r](examples/encrypt0r) (#43).
