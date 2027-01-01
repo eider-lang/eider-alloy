@@ -107,8 +107,12 @@ pub fn rights(grants: List[String], own: List[String], home: String) -> List[Str
         }
         let is = |what: str| -> bool { kind == String.from(what) }
         if is("net") { out.push(if rest.len() == 0 { String.from("--allow-net") } else { "--allow-net={rest}" }) }
-        if is("read") || is("write") { out.push("--allow-fs-read={place}") }
-        if is("write") { out.push("--allow-fs-write={place}") }
+        // With a `/` behind it, it may also be a directory that is not there yet.
+        let ways = if strings.ends_with(place, "/") { List[place] } else { List[place, "{place}/"] }
+        for p in ways {
+            if is("read") || is("write") { out.push("--allow-fs-read={p}") }
+            if is("write") { out.push("--allow-fs-write={p}") }
+        }
         if is("run") { out.push(String.from("--allow-child-process")) }
         if is("workers") { out.push(String.from("--allow-worker")) }
     }
@@ -408,6 +412,7 @@ impl Backend {
         let own = List[d.data, d.config, d.cache, d.state]
         for dir in own { let made = host.folder(dir) }
         let mut args = rights(self.grants, own, utf8.lossy(host.variable("HOME")))
+        args.push(String.from("--stdin-filename=/app/backend.js")) // the places in its stacks begin with /app/
         args.push(String.from("-"))
         let (ours, theirs) = match pair() {
             Some(p) => p

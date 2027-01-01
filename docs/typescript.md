@@ -102,7 +102,7 @@ backend_allow = "net:api.example.com read:~/Music"
 | | |
 |---|---|
 | `net`, `net:<host>`, `net:<host>:<port>` | the network, or one host |
-| `read:<path>`, `write:<path>` | files below a path, which begins with `/` or `~/`. `write` is for reading too. The directory has to be there when the app starts |
+| `read:<path>`, `write:<path>` | files below a path, which begins with `/` or `~/`. `write` is for reading too. The directory may be one that is not there yet: make it with a `mkdir` of its own, before one below it |
 | `run` | other programs, which are not held to any of this |
 | `workers` | worker threads |
 
@@ -120,7 +120,7 @@ would allow it. bao, which runs the backend, refuses these calls by itself; wher
 
 ## What it costs
 
-Measured on Linux, x86-64, with bao 0.0.13: 82 MB on the disk and about 30 MB in a `.deb`, about 66 MB of memory, and 25 to 35 ms until it answers. A call takes about 1 ms, where one to Eider takes 0.6 ms.
+Measured on Linux, x86-64, with bao 0.0.15: 82 MB on the disk and about 30 MB in a `.deb`, about 66 MB of memory, and 25 to 35 ms until it answers. A call takes about 1 ms, where one to Eider takes 0.6 ms.
 A stream gives about 40,000 small values a second. Binary data of 10 MB takes about 0.6 s there and back; for large files let the page name the file instead, or use `app.binary` in `main.ei`.
 An app without a backend in TypeScript has none of that.
 

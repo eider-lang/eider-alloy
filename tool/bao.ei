@@ -11,13 +11,13 @@ import std.utf8
 import alloy_tool.build
 import alloy_tool.run
 
-const VERSION: str = "0.0.13"
+const VERSION: str = "0.0.15"
 
 /// The release for this machine, and its SHA-256.
 fn release() -> Option[(str, str)] {
     let arm = sys.ARCH == "aarch64"
-    if sys.OS == "linux" { return Some(if arm { ("bao-linux-aarch64", "11c9685bbfee50c7719e7ea216fe8805171dec6ee6f639bed1cccf8c478409d1") } else { ("bao-linux-x86_64", "7450622ebdad1c3c72eb1371f31ccfd628e1c2c490bbf51074bd57690f0bb64d") }) }
-    if sys.OS == "macos" && arm { return Some(("bao-macos-aarch64", "25fe8424e346984625c45d13ef385f0a50e0a54b5a171a9b9efff27b746e0e7f")) }
+    if sys.OS == "linux" { return Some(if arm { ("bao-linux-aarch64", "a17d3b508e23c4d9eb6d1d3ed79898c26772d1cbfb7b5f53e437ef849fa15cf0") } else { ("bao-linux-x86_64", "a07c7f8c51b1e873fe076cc08ef351e2ec6d5adfd06d4a21e77caf543ce78c7c") }) }
+    if sys.OS == "macos" && arm { return Some(("bao-macos-aarch64", "a874c6d02c491ffe996236fa69a3017d8f51446a4edbb10f02230aaa743c6c22")) }
     None
 }
 

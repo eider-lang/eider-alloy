@@ -1,6 +1,6 @@
 // The backend of scripts/templates.sh, in place of the template's.
 import { spawnSync } from 'node:child_process'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { backend, checked, dirs, event, refuse } from './alloy'
 
 await new Promise((go) => setTimeout(go, 200)) // calls wait for it
@@ -38,6 +38,11 @@ export default backend({
     keep(text: string) {
       writeFileSync(`${dirs.data}/kept`, text)
       return readFileSync(`${dirs.data}/kept`, 'utf8')
+    },
+    granted(dir: string) {
+      for (const d of [dir, `${dir}/in/it`]) mkdirSync(d, { recursive: true }) // bao 0.0.15 refuses both in one
+      writeFileSync(`${dir}/in/it/kept`, 'y')
+      return readFileSync(`${dir}/in/it/kept`, 'utf8')
     },
     outside: () => readFileSync('/etc/passwd', 'utf8').length,
     program: () => String(spawnSync('/bin/echo').error ?? 'ran'),

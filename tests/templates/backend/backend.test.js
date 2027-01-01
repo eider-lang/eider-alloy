@@ -25,6 +25,7 @@ test('each failure says what it is', async () => {
 
 test('it reaches the directories of the app, and nothing else', async () => {
   same(await alloy.invoke('keep', 'x'), 'x')
+  same(await alloy.invoke('granted', 'GRANTED'), 'y') // not there when it starts
   await fails('crash', alloy.invoke('outside'), '--allow-fs-read')
   await fails('crash', alloy.invoke('program'), '--allow-child-process')
 })

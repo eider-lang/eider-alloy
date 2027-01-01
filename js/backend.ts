@@ -101,50 +101,11 @@ export const dirs = {
 // ---- the other end: backend.ei
 
 type Call = { id: number; kind: 'once' | 'many' | 'raw'; name: string; input: string; window: string }
-type Places = { sources: string[]; mappings: string }
 
-/** The places of a stack as they are in the source, by the map that the build has put before the script. */
-function placed(stack: string): string {
-  const map = (globalThis as { __alloy_map?: Places }).__alloy_map
-  if (!map) return stack
-  const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
-  const lines: number[][][] = []
-  let [source, line, column] = [0, 0, 0]
-  for (const text of map.mappings.split(';')) {
-    let at = 0
-    const row: number[][] = []
-    for (const part of text.split(',')) {
-      const numbers: number[] = []
-      let [value, shift] = [0, 0]
-      for (const letter of part) {
-        const digit = letters.indexOf(letter)
-        value += (digit & 31) * 2 ** shift
-        shift += 5
-        if (digit < 32) {
-          numbers.push(value % 2 ? -(value - 1) / 2 : value / 2)
-          value = shift = 0
-        }
-      }
-      if (numbers.length === 0) continue
-      at += numbers[0]!
-      if (numbers.length < 4) continue
-      source += numbers[1]!
-      line += numbers[2]!
-      column += numbers[3]!
-      row.push([at, source, line, column])
-    }
-    lines.push(row)
-  }
-  return stack.replace(/[^\s@(]*\[eval\]\.tsx:(\d+):(\d+)/g, (all, l, c) => {
-    let best: number[] | undefined
-    for (const one of lines[Number(l) - 1] ?? []) if (one[0]! <= Number(c) - 1) best = one
-    return best ? `${map.sources[best[1]!]}:${best[2]! + 1}:${best[3]! + 1}` : all
-  })
-}
-
+/** An error and its stack, with the files as they are below the app's directory: backend.ei calls the script /app/backend.js. */
 function told(error: unknown): [message: string, stack: string] {
   if (!(error instanceof Error)) return [String(error), '']
-  return [`${error.name}: ${error.message}`, placed(error.stack ?? '')]
+  return [`${error.name}: ${error.message}`, (error.stack ?? '').replaceAll(/(^|[@( ])\/app\//gm, '$1')]
 }
 
 // Here, and not in `serve`, for what the backend's modules do when they are loaded.
