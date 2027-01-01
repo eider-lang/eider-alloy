@@ -14,7 +14,7 @@ jobs:
       image: fedora:44
       options: --init
     env:
-      EIDER_VERSION: 0.13.0
+      EIDER_VERSION: 0.13.1
     steps:
       - name: Install build tools
         run: dnf install -y git clang lld gcc curl minisign findutils diffutils gawk which procps-ng webkitgtk6.0 webkit2gtk4.1 xorg-x11-server-Xvfb dbus-daemon python3-gobject-base gnome-keyring
@@ -49,7 +49,7 @@ jobs:
       image: fedora:44
       options: --init
     env:
-      EIDER_VERSION: 0.13.0
+      EIDER_VERSION: 0.13.1
     steps:
       - name: Install build tools
         run: dnf install -y git clang lld gcc curl minisign findutils diffutils gawk which procps-ng webkitgtk6.0 webkit2gtk4.1 xorg-x11-server-Xvfb dbus-daemon nodejs npm python3 openssl
@@ -71,7 +71,7 @@ jobs:
     runs-on: ubuntu-24.04
     container: ubuntu:24.04
     env:
-      EIDER_VERSION: 0.13.0
+      EIDER_VERSION: 0.13.1
     steps:
       - name: Install build tools
         run: apt-get update -qq && apt-get install -y -qq --no-install-recommends git clang lld gcc curl ca-certificates minisign rpm
