@@ -4,6 +4,9 @@ on:
     branches: [main]
     paths-ignore: ['**.md']
   workflow_dispatch:
+    inputs:
+      run:
+        description: Only these scripts, such as "templates"
 permissions:
   contents: read
 concurrency:
@@ -14,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        run: [test smoke system storage, tools updates, web, templates, package]
+        run: ${{ fromJSON(inputs.run && format('["{0}"]', inputs.run) || '["test smoke system storage", "tools updates", "web", "templates", "package"]') }}
     runs-on: windows-2025
     timeout-minutes: 40
     defaults:

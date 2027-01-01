@@ -211,7 +211,7 @@ backend_allow = "net:api.example.com read:~/Music"
 | | |
 |---|---|
 | `net`, `net:<host>`, `net:<host>:<port>` | the network, or one host |
-| `read:<path>`, `write:<path>` | files below a path, which begins with `/` or `~/`. `write` is for reading too. The directory may be one that is not there yet: make it with a `mkdir` of its own, before one below it |
+| `read:<path>`, `write:<path>` | files below a path, which begins with `/`, `~/` or a drive, such as `C:/`. `write` is for reading too. The directory may be one that is not there yet: make it with a `mkdir` of its own, before one below it |
 | `run` | other programs, which are not held to any of this |
 | `workers` | worker threads |
 

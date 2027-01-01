@@ -161,8 +161,9 @@ fn read(app: String) -> Result[Manifest, error.Failure] uses fs {
     for g in strings.fields(get("backend_allow")) {
         let (kind, rest) = strings.split_once(g, ":").unwrap_or((g, String.from("")))
         let whole = List[String.from("net"), String.from("run"), String.from("workers")].contains(g)
-        let place = (kind == String.from("read") || kind == String.from("write")) && (strings.starts_with(rest, "/") || strings.starts_with(rest, "~/"))
-        if !whole && !place && !(kind == String.from("net") && rest.len() > 0 && !strings.contains(rest, "/")) { return error.fail("alloy.toml: `backend_allow`: `{g}` is none of net, net:<host>, net:<host>:<port>, read:<path>, write:<path>, run and workers; a path begins with / or ~/") }
+        let drive = rest.len() > 2 && rest.bytes()[1] == 58 && rest.bytes()[2] == 47 // C:/, on Windows
+        let place = (kind == String.from("read") || kind == String.from("write")) && (strings.starts_with(rest, "/") || strings.starts_with(rest, "~/") || drive)
+        if !whole && !place && !(kind == String.from("net") && rest.len() > 0 && !strings.contains(rest, "/")) { return error.fail("alloy.toml: `backend_allow`: `{g}` is none of net, net:<host>, net:<host>:<port>, read:<path>, write:<path>, run and workers; a path begins with /, ~/ or a drive, such as C:/") }
     }
     if get("backend_allow").len() > 0 && get("backend").len() == 0 { return error.fail("alloy.toml: `backend_allow` needs `backend`") }
     Ok(Manifest(or(get("program"), base), package(package_text, "version"), id, or(get("name"), base), get("description"), get("icon"), get("categories"), get("links"), get("files"), or(get("build"), String.from("npm run build")), or(get("dev"), String.from("npm run dev")), or(get("dev_url"), String.from("http://localhost:5173/")), get("license"), get("publisher"), get("homepage"), get("linux_icon"), get("programs"), get("replaces"), get("backend"), get("backend_allow")))
