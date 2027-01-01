@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A program on Linux always keeps the C mathematics library, whatever the linker's default is. Apps had it before too, but only because a function of Alloy needs it. With Eider 0.12.8 programs without Alloy keep it as well.
+
 ## 0.12.2 (2027-01-01)
 
 - More than one program in an app: `programs = "../cli/target/tool"` in `alloy.toml` names programs that are already built, such as a command line tool or a helper. `alloy build` and `alloy dev` put them beside the app, the packages of all three systems have them, and `app.system().beside("tool")` finds them (docs/tools.md). An update replaces them together with the app, and goes back for all of them if it fails (#55).

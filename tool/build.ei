@@ -268,6 +268,8 @@ fn link(a: App, to: String, mark: str) -> Result[bool, error.Failure] uses io, f
     for m in List["webkitgtk", "gtk", "bus"] { argv.push("-Wl,--export-dynamic-symbol=eider_{m}__*".bytes()) }
     if mark.len() > 0 { argv.push("-Wl,--defsym={mark}=eider_app_main,--export-dynamic-symbol={mark}".bytes()) }
     argv.extend(needs(a))
+    // Eider asks for the functions of mathematics weakly, and some systems leave out a library that only such ones need: they would give NaN.
+    argv.push("-Wl,--no-as-needed".bytes())
     argv.push("-lm".bytes())
     argv.push("-lpthread".bytes())
     joined(a, argv)
