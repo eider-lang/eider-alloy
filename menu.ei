@@ -38,6 +38,19 @@ pub fn edit() -> Item {
     sub("Edit", List[undo(), redo(), line(), cut(), copy(), paste(), line(), select_all()])
 }
 
+/// The same menu with its entry `id` changed.
+pub fn marked(items: List[Item], id: String, enabled: Option[bool], checked: Option[bool]) -> List[Item] {
+    let mut out: List[Item] = List.new()
+    for item in items {
+        out.push(match item {
+            Entry(own, label, key, on, check) => if own == id { Entry(own, label, key, enabled.unwrap_or(on), if checked.is_some() { checked } else { check }) } else { item }
+            Sub(label, inside) => Sub(label, marked(inside, id, enabled, checked))
+            _ => item
+        })
+    }
+    out
+}
+
 /// The name and the shortcut of a standard entry, as GTK has them, and WebKit's name for what it does.
 pub fn standard(what: str) -> (str, str, str) {
     if what == "quit" { return ("_Quit", "CmdOrCtrl+Q", "") }

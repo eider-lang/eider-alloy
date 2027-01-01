@@ -18,12 +18,14 @@ import core.sys
 import json
 import std.atomic
 import std.bytes
+import std.encoding
 import std.serialization
 import std.task
 import std.strings
 import std.utf8
 import alloy.assets
 import alloy.backend
+import alloy.clib
 import alloy.cocoa
 import alloy.dock
 import alloy.command
@@ -34,6 +36,7 @@ import alloy.freedesktop
 import alloy.host
 import alloy.menu
 import alloy.policy
+import alloy.remote
 import alloy.report
 import alloy.scope
 import alloy.session
@@ -57,7 +60,7 @@ type Shortcut = { id: String, what: String, keys: String, run: fn() }
 
 /// `window` is the first window, called "main": `app.window.width = 1200` before `run`. `id` is the app's name for the system,
 /// like "org.example.notes": alloy.toml has it, or set it first, and never change it, because what the app and its pages store is found by it.
-pub type App = { id: String, desk: Desk, window: engine.Options, web: List[u8], api: command.Api, policy: policy.Policy, link: Link, closing: Option[fn(Window) -> bool], stay: bool, menu: List[menu.Item], chosen: Option[fn(String, Window)], files: Option[fn(List[String], Window)], grants: List[(String, List[List[u8]])], provided: List[(List[u8], fn(String) -> Option[assets.Answer])], forgets: bool, back: Mutex[List[backend.Backend]] }
+pub type App = { id: String, desk: Desk, window: engine.Options, web: List[u8], api: command.Api, policy: policy.Policy, link: Link, closing: Option[fn(Window) -> bool], stay: bool, menu: List[menu.Item], chosen: Option[fn(String, Window)], files: Option[fn(List[String], Window)], grants: List[(String, List[List[u8]])], provided: List[(List[u8], fn(String) -> Option[assets.Answer])], forgets: bool, back: Mutex[List[backend.Backend]], far: remote.Far }
 
 /// An app whose first window shows `index.html` of `web`: a directory packed with `comptime embed_dir(..)`.
 pub fn app(title: str, web: List[u8]) -> App uses ffi {
@@ -71,7 +74,7 @@ pub fn app(title: str, web: List[u8]) -> App uses ffi {
     api.crashed = Some(|name: List[u8], why: String| -> () { link.tell(session.Reported("handler", utf8.lossy(name), why)) })
     let back: Mutex[List[backend.Backend]] = Mutex.new(List.new())
     if backend.there() { api.rest = Some(|name: List[u8], kind: command.Kind, input: List[u8], call: command.Call, push: fn(List[u8]) -> bool| -> Result[List[u8], List[u8]] { back.get()[0].ask(name, kind, input, call, push) }) }
-    App(if about[0].len() > 0 { about[0] } else { utf8.lossy(name) }, Desk(program, None, None, None, None, None, List.new()), window("main", title), web, api, policy.standard(), link, None, false, List.new(), None, None, List.new(), List.new(), false, back)
+    App(if about[0].len() > 0 { about[0] } else { utf8.lossy(name) }, Desk(program, None, None, None, None, None, List.new()), window("main", title), web, api, policy.standard(), link, None, false, List.new(), None, None, List.new(), List.new(), false, back, remote.far())
 }
 
 /// What a window is to be like, for `Windows.open`. Its page is the app's first one, or that of `path`.
@@ -289,7 +292,7 @@ impl App {
     }
 
     /// What a window of this name may use.
-    fn for_window(self, name: String) -> command.Api {
+    fn for_window(self, name: String) -> command.Api uses ffi {
         let mut all: List[List[u8]] = List.new()
         let mut found = false
         for (window, names) in self.grants {
@@ -298,7 +301,15 @@ impl App {
                 all.extend(names)
             }
         }
-        if !found && name == String.from("main") { return self.api }
+        if name == String.from("main") { if !found { return self.api } } else {
+            for (window, names) in self.far.grants.get() {
+                if window == name {
+                    all.extend(names)
+                    let theirs = self.far.names.get() // none before it is ready
+                    if theirs.len() > 0 { self.complain(name, names, theirs) }
+                }
+            }
+        }
         self.api.limited(all)
     }
 
@@ -309,6 +320,15 @@ impl App {
                 for (path, run) in self.provided { known = known || path == n }
                 if !known && !backend.there() { panic("alloy: {window} is granted {utf8.lossy(n)}, which does not exist") }
             }
+        }
+    }
+
+    /// Says what a window is granted that neither the app nor its backend has.
+    fn complain(self, window: String, granted: List[List[u8]], names: List[String]) uses ffi {
+        for g in granted {
+            let mut known = self.api.has(g) || names.contains(utf8.lossy(g))
+            for (path, run) in self.provided { known = known || path == g }
+            if !known { host.complain("alloy: {window} is granted {utf8.lossy(g)}, which does not exist") }
         }
     }
 
@@ -407,6 +427,7 @@ impl App {
     /// The commands in TypeScript (alloy.backend), for an app that has them.
     fn backend(self) -> backend.Backend uses ffi {
         let link = self.link
+        let far = self.far
         let own = self.system()
         let report = |kind: str, place: String, text: String| -> () { link.tell(session.Reported(kind, place, text)) }
         backend.new(own.beside("bao").unwrap_or(String.from("bao")), strings.fields(host.about()[4]), own, report, |names: List[String]| -> () { compare(self, names) }, |window: String, name: String, value: List[u8]| -> () {
@@ -416,7 +437,7 @@ impl App {
             text.extend(value)
             text.push(93)
             if link.credits.recv().is_some() { link.tell(session.Emitted(window, name.bytes(), text)) }
-        })
+        }, |what: String, input: List[u8]| -> Result[List[u8], String] { desk(link, far, what, input) })
     }
 
     fn show[E: engine.Engine](self, ui: E) uses threads, ffi {
@@ -437,12 +458,151 @@ impl App {
 /// Says when the backend in TypeScript does not fit the rest of the app; the build cannot know its commands.
 fn compare(app: App, names: List[String]) uses ffi {
     for n in names { if app.api.has(n.bytes()) { host.complain("alloy: {n} is in main.ei and in the backend: the one in main.ei is used") } }
-    for (window, granted) in app.grants {
-        for g in granted {
-            let mut known = app.api.has(g) || names.contains(utf8.lossy(g))
-            for (path, run) in app.provided { known = known || path == g }
-            if !known { host.complain("alloy: {window} is granted {utf8.lossy(g)}, which does not exist") }
+    for (window, granted) in app.grants { app.complain(window, granted, names) }
+    app.far.names.set(names)
+}
+
+fn asked_for[A: serialization.Deserialize](input: List[u8]) -> Result[A, String] {
+    let most = command.LIMIT * 16
+    let r: Result[A, serialization.Error] = json.from_bytes_with(input, json.Limits(most, 64, most, 10000000, false))
+    match r {
+        Ok(a) => Ok(a)
+        Err(e) => Err(utf8.lossy(serialization.error_text(e)))
+    }
+}
+
+fn written[T: serialization.Serialize + types.Typed](value: T) -> Result[List[u8], String] {
+    match command.encode(value) {
+        Ok(b) => Ok(b)
+        Err(why) => Err(utf8.lossy(why))
+    }
+}
+
+/// What the backend in TypeScript asks of the desktop (alloy.remote). What the user chooses in a dialog, the app reads and writes for it:
+/// the backend itself may open nothing but the app's own directories.
+fn desk(link: Link, far: remote.Far, what: String, input: List[u8]) -> Result[List[u8], String] uses ffi {
+    let is = |name: str| -> bool { what == String.from(name) }
+    let none = "null".bytes()
+    let windows = Windows(link)
+    if is("open") {
+        let o: remote.Open = asked_for(input)?
+        let mut names: List[List[u8]] = List.new()
+        for n in o.grant { names.push(n.bytes()) }
+        let name = o.name.copy()
+        let ready = remote.options(o)?
+        far.grants.update(|all: List[(String, List[List[u8]])]| -> List[(String, List[List[u8]])] {
+            let mut left = List[(name, names)]
+            for (n, granted) in all { if n != name { left.push((n, granted)) } }
+            left
+        })
+        let w = windows.open(ready)
+        return Ok(none)
+    }
+    if is("change") {
+        let c: remote.Change = asked_for(input)?
+        let w = windows.named(c.window)
+        let to = |name: str| -> bool { c.what == String.from(name) }
+        if to("title") { w.title(c.title) } else if to("size") { w.size(c.width, c.height) } else if to("maximize") { w.maximize(c.on) } else if to("fullscreen") { w.fullscreen(c.on) } else if to("minimize") { w.minimize() } else if to("show") { w.show() } else if to("hide") { w.hide() } else if to("focus") { w.focus() } else if to("above") { w.above(c.on) } else if to("close") { w.close() } else { return Err("a window cannot {c.what}") }
+        return Ok(none)
+    }
+    if is("state") {
+        let name: String = asked_for(input)?
+        return match windows.named(name).state() {
+            Some(s) => written(remote.Looks(s.width, s.height, s.maximized, s.fullscreen, s.visible, s.focused))
+            None => Ok(none)
         }
+    }
+    if is("displays") {
+        let mut all: List[remote.Display] = List.new()
+        for d in windows.displays() { all.push(remote.Display(d.name, d.x, d.y, d.width, d.height, d.scale)) }
+        return written(all)
+    }
+    if is("offers") {
+        let o = windows.offers()
+        return written(remote.Offers(o.above, o.clear, o.blurred, o.badge))
+    }
+    if is("badge") {
+        windows.badge(asked_for(input)?)
+        return Ok(none)
+    }
+    if is("progress") {
+        windows.progress(asked_for(input)?)
+        return Ok(none)
+    }
+    if is("menu") || is("popup") {
+        let bar: remote.Bar = asked_for(input)?
+        let items = remote.items(bar.items)?
+        if is("menu") { Menus(link).set(items) } else { windows.named(bar.window).popup(items) }
+        return Ok(none)
+    }
+    if is("mark") {
+        let m: remote.Mark = asked_for(input)?
+        link.tell(session.Mark(m.id, m.enabled, m.checked))
+        return Ok(none)
+    }
+    if is("choose") {
+        let c: remote.Choose = asked_for(input)?
+        let folder = c.what == String.from("folder")
+        let mut out: List[remote.Picked] = List.new()
+        for path in windows.named(c.window.copy()).choose(remote.files(c)) {
+            if folder {
+                let id = utf8.lossy(bytes.hex(clib.random(16)))
+                far.folders.modify(|inout all: Map[String, scope.Scope]| -> () { all.insert(id, scope.dir(path)) })
+                out.push(remote.Picked(id, scope.of_file(path).1, path))
+            } else {
+                let chosen = far.files.add(scope.file(path))
+                out.push(remote.Picked(chosen.id, chosen.name, path))
+            }
+        }
+        return written(out)
+    }
+    if is("message") {
+        let m: remote.Show = asked_for(input)?
+        return written(windows.named(m.window).message(dialog.Message(m.text, m.detail, m.buttons)))
+    }
+    if is("file") {
+        let t: remote.Touch = asked_for(input)?
+        let to = |name: str| -> bool { t.what == String.from(name) }
+        if to("forget") {
+            far.files.forget(t.id)
+            return Ok(none)
+        }
+        let f = far.files.get(t.id)?
+        if to("read") { return written(encoding.base64(f.read()?)) }
+        f.write(data(t.data)?)?
+        return Ok(none)
+    }
+    if is("folder") {
+        let t: remote.Touch = asked_for(input)?
+        let to = |name: str| -> bool { t.what == String.from(name) }
+        if to("forget") {
+            far.folders.modify(|inout all: Map[String, scope.Scope]| -> () { all.remove(t.id) })
+            return Ok(none)
+        }
+        let dir = match far.folders.get().get(t.id) {
+            Some(d) => d
+            None => { return Err(String.from("this folder was not chosen")) }
+        }
+        if to("read") { return written(encoding.base64(dir.read(t.name)?)) }
+        if to("list") { return written(dir.list(t.name)?) }
+        if to("remove") { dir.remove(t.name)? } else if to("make") { dir.make_dir(t.name)? } else { dir.write(t.name, data(t.data)?)? }
+        return Ok(none)
+    }
+    if is("closing") {
+        far.closing.store(1, atomic.SeqCst)
+        return Ok(none)
+    }
+    if is("quit") {
+        quit()
+        return Ok(none)
+    }
+    Err("alloy: there is no {what}")
+}
+
+fn data(text: String) -> Result[List[u8], String] {
+    match encoding.unbase64(text.bytes()) {
+        Ok(b) => Ok(b)
+        Err(e) => Err(String.from("alloy: this is no base64"))
     }
 }
 
@@ -492,7 +652,7 @@ fn drive[E: engine.Engine](app: App, ui: E) uses threads, ffi {
     })
     let state = app.system().dirs().state
     if let Some(r) = report.begin(state) { notes.send(session.Reported(r.kind, r.place, r.text)) }
-    let mut run = Run(app, List[session.new(app.api, String.from(""), 0, List.new(), notes, host.wake)], 0, 0, Map.new(), Map.new(), 0, 0, false, false, List.new(), List.new(), List.new(), host.variable("ALLOY_TRACE").len() > 0, host.marked("alloy_dev"), List.new())
+    let mut run = Run(app, List[session.new(app.api, String.from(""), 0, List.new(), notes, host.wake)], 0, 0, Map.new(), Map.new(), 0, 0, false, false, List.new(), List.new(), List.new(), host.variable("ALLOY_TRACE").len() > 0, host.marked("alloy_dev"), List.new(), List.new())
     run.pages[0].open = false // no window: it has the tasks that belong to none
     run.settle_in(ui)
     run.open(ui, app.window)
@@ -618,8 +778,20 @@ fn failed(why: String) -> List[u8] {
     "{{\"ok\":false,\"error\":{text}}}".bytes()
 }
 
+/// The entries of a menu and of those in it, as a test finds them: id, label, and whether it can be chosen.
+fn entries(items: List[menu.Item], inout all: List[(String, String, bool)]) {
+    for item in items {
+        match item {
+            menu.Entry(id, label, key, enabled, checked) => { all.push((id, label, enabled)) }
+            menu.Sub(label, inside) => { entries(inside, inout all) }
+            menu.Standard(what) => { all.push(("alloy:{what}", strings.replace(String.from(menu.standard(what).0), "_", ""), true)) }
+            menu.Line => {}
+        }
+    }
+}
+
 /// The app while it runs, on the main thread.
-type Run = { app: App, pages: List[session.Session], opened: u64, tokens: u64, asked: Map[u64, Chan[dialog.Answer]], clips: Map[u64, Chan[List[u8]]], trays: u64, broke: i64, themed: bool, testing: bool, answers: List[dialog.Answer], clip: List[(String, List[u8])], noticed: List[(i64, List[String])], tracing: bool, dev: bool, held: List[(String, String, List[u8], List[u8])] }
+type Run = { app: App, pages: List[session.Session], opened: u64, tokens: u64, asked: Map[u64, Chan[dialog.Answer]], clips: Map[u64, Chan[List[u8]]], trays: u64, broke: i64, themed: bool, testing: bool, answers: List[dialog.Answer], clip: List[(String, List[u8])], noticed: List[(i64, List[String])], tracing: bool, dev: bool, held: List[(String, String, List[u8], List[u8])], popped: List[menu.Item] }
 
 fn number(text: List[u8]) -> i32 {
     if text.len() > 0 && text[0] == 45 { return 0 - number(bytes.slice(text, 1, text.len())) }
@@ -844,6 +1016,20 @@ impl Run {
             for (kind, data) in self.clip { if kind == String.from("text/plain") { now = command.encode(utf8.lossy(data)).unwrap_or(now) } }
             self.reply(ui, id, now)
         }
+        if what == "menu".bytes() {
+            let mut all: List[(String, String, bool)] = List.new()
+            entries(self.app.menu, inout all)
+            entries(self.popped, inout all)
+            let mut labels: List[String] = List.new()
+            let mut found: Option[String] = None
+            for (entry, label, enabled) in all {
+                if label.bytes() == rest && enabled { found = Some(entry) }
+                if enabled { labels.push(label) }
+            }
+            self.popped = List.new()
+            if let Some(entry) = found { if let Some(i) = self.named(String.from("main")) { self.chosen(ui, i, entry) } }
+            self.reply(ui, id, if found.is_some() { "null".bytes() } else { command.encode(labels).unwrap_or("[]".bytes()) })
+        }
         if what == "copied".bytes() {
             self.clip = List[(String.from("text/plain"), rest)]
             self.reply(ui, id, "null".bytes())
@@ -912,6 +1098,15 @@ impl Run {
     /// An entry of a menu: Alloy does the standard ones.
     fn chosen[E: engine.Engine](inout self, ui: E, i: usize, id: String) uses threads, ffi {
         let text = id.bytes()
+        if bytes.starts_with(text, "ts:".bytes()) { // of a menu that the backend has made
+            let all = self.app.back.get()
+            if all.len() > 0 {
+                let b = all[0]
+                let input = command.encode(List[id, self.pages[i].name]).unwrap_or("[]".bytes())
+                self.pages[i].work(|| -> () { let done = b.on("menu", input) })
+            }
+            return
+        }
         if !bytes.starts_with(text, "alloy:".bytes()) {
             if let Some(run) = self.app.chosen {
                 let w = Window(self.pages[i].name, self.app.link)
@@ -935,13 +1130,20 @@ impl Run {
     }
 
     fn closing[E: engine.Engine](inout self, ui: E, i: usize) uses threads, ffi {
-        match self.app.closing {
-            Some(may) => {
-                let window = Window(self.pages[i].name, self.app.link)
-                self.pages[i].ask(|| -> bool { may(window) })
-            }
-            None => { self.close(ui, i) }
+        let back = if self.app.far.closing.load(atomic.SeqCst) != 0 { self.app.back.get() } else { List.new() }
+        if self.app.closing.is_none() && back.len() == 0 {
+            self.close(ui, i)
+            return
         }
+        let (own, window) = (self.app.closing, Window(self.pages[i].name, self.app.link))
+        self.pages[i].ask(|| -> bool {
+            if let Some(may) = own { if !may(window) { return false } }
+            if back.len() == 0 { return true }
+            match back[0].on("closing", command.encode(window.name).unwrap_or("\"\"".bytes())) {
+                Ok(text) => text != "false".bytes()
+                Err(why) => true // its handler has failed, and a window that nobody can close is worse
+            }
+        })
     }
 
     fn state(self) -> String uses ffi { self.app.system().dirs().state }
@@ -1132,11 +1334,18 @@ impl Run {
                 }
             }
             session.Mark(id, enabled, checked) => {
+                self.app.menu = menu.marked(self.app.menu, id, enabled, checked) // for the windows that open later
                 for i in 0..self.pages.len() {
                     if self.pages[i].open { ui.mark(self.pages[i].window, id, enabled, checked) }
                 }
             }
-            session.Popup(name, items) => { if let Some(i) = self.named(name) { ui.popup(self.pages[i].window, items) } }
+            session.Popup(name, items) => {
+                if self.testing { // it would wait for a user
+                    self.popped = items
+                    return
+                }
+                if let Some(i) = self.named(name) { ui.popup(self.pages[i].window, items) }
+            }
             session.Dialog(name, what, to) => {
                 let parent = match self.named(name) {
                     Some(i) => self.pages[i].window

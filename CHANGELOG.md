@@ -1,6 +1,11 @@
 # Changelog
 
-## 0.12.5 (not released)
+## 0.12.5 (2027-01-01)
+
+- Windows, menus and dialogs from TypeScript (#43): `windows.open`, `windows.onClosing`, `menu.set`, `popup` and `dialog` in `backend/alloy.ts` (docs/typescript.md). A menu entry has its function beside it, and a window its grants.
+- Files and folders that the user chooses in a dialog can be read and written by the backend without a grant in `alloy.toml`: the app does it, and nothing beside them is open.
+- `app.menu('Save')` in a test chooses an entry of a menu.
+- A menu entry that the app has enabled or checked is so in the windows that open later too.
 
 - `alloy dev` builds when the content of a file has changed, and not when it was only saved again or touched.
 - A backend in TypeScript runs on bao 0.0.16. `backend_allow` can name a directory that is not there yet, and bao itself names the lines of the source in errors.

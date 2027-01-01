@@ -10,6 +10,8 @@
 //! {"kind": "ok", "id": 1, "text": "<json>", "stack": ""}                ok, error, argument, unknown, cancelled, crash; ready and died without an id
 //! {"kind": "item", "id": 1, "text": "<json>", "stack": ""}              a value of a stream
 //! {"kind": "event", "id": 1, "text": "<name>\n<window>\n<json>", "stack": ""}      the id counts events
+//! {"kind": "do", "id": 1, "text": "<name>\n<json>", "stack": ""}      something of the desktop (remote.ei); `ask` when that takes its time
+//! {"answer": 1, "value": <json>}   {"answer": 1, "error": "<text>"}
 //! ```
 //!
 //! Binary data is base64 in them.
@@ -23,6 +25,7 @@ import json
 import std.atomic
 import std.bytes
 import std.encoding
+import std.task
 import std.serialization
 import std.strings
 import std.utf8
@@ -73,7 +76,7 @@ type Now = { number: u64, socket: i32, ready: bool, why: String, calls: Map[u64,
 
 /// `report` takes what goes wrong (alloy.report): the kind, the place and the text. `ready` gets the names of all that it has at each start.
 /// `emit` tells the pages an event: the window or "", the name and the JSON. It may wait.
-pub type Backend = { bao: String, grants: List[String], system: system.System, report: fn(str, String, String), ready: fn(List[String]), emit: fn(String, String, List[u8]), now: Mutex[Now], events: Chan[(u64, u64, List[u8])], pen: Mutex[bool], next: atomic.Atomic, over: atomic.Atomic }
+pub type Backend = { bao: String, grants: List[String], system: system.System, report: fn(str, String, String), ready: fn(List[String]), emit: fn(String, String, List[u8]), desk: fn(String, List[u8]) -> Result[List[u8], String], now: Mutex[Now], events: Chan[(u64, u64, List[u8])], pen: Mutex[bool], next: atomic.Atomic, over: atomic.Atomic }
 
 /// Whether this app has one.
 pub fn there() -> bool uses ffi { clib.address("alloy_backend") != 0 }
@@ -88,8 +91,8 @@ fn current() -> List[u8] uses ffi {
 }
 
 /// `bao` is its file, and `grants` are what alloy.toml allows it beside the app's own directories.
-pub fn new(bao: String, grants: List[String], system: system.System, report: fn(str, String, String), ready: fn(List[String]), emit: fn(String, String, List[u8])) -> Backend {
-    Backend(bao, grants, system, report, ready, emit, Mutex.new(Now(0, 0 - 1, false, String.from(""), Map.new())), Chan.new(), Mutex.new(false), atomic.new(1), atomic.new(0))
+pub fn new(bao: String, grants: List[String], system: system.System, report: fn(str, String, String), ready: fn(List[String]), emit: fn(String, String, List[u8]), desk: fn(String, List[u8]) -> Result[List[u8], String]) -> Backend {
+    Backend(bao, grants, system, report, ready, emit, desk, Mutex.new(Now(0, 0 - 1, false, String.from(""), Map.new())), Chan.new(), Mutex.new(false), atomic.new(1), atomic.new(0))
 }
 
 /// The options of bao for what the backend may reach. Pure.
@@ -173,6 +176,30 @@ fn sent(to: i32, text: List[u8]) -> bool uses ffi {
         from = from + n as usize
     }
     true
+}
+
+fn put(now: Mutex[Now], pen: Mutex[bool], number: u64, line: List[u8]) uses ffi {
+    pen.update(|b: bool| -> bool {
+        let n = now.get()
+        if n.number == number && n.socket >= 0 { let all = sent(n.socket, line) } // if not, it has ended, and `run` sees that too
+        b
+    })
+}
+
+fn answered(id: u64, answer: Result[List[u8], String]) -> List[u8] {
+    let mut line = "{{\"answer\":{id},".bytes()
+    match answer {
+        Ok(value) => {
+            line.extend("\"value\":".bytes())
+            line.extend(value)
+        }
+        Err(why) => {
+            line.extend("\"error\":".bytes())
+            line.extend(json.quote(why.bytes()))
+        }
+    }
+    line.extend("}}\n".bytes())
+    line
 }
 
 /// Starts a program with `input` and `channel` as its descriptors 0 and `number`. Its process, or 0.
@@ -338,19 +365,19 @@ impl Backend {
     }
 
     /// One line to the process `number`, if that still runs. Lines do not mix, and the socket is not closed meanwhile.
-    fn write(self, number: u64, line: List[u8]) uses ffi {
-        self.pen.update(|b: bool| -> bool {
-            let n = self.now.get()
-            if n.number == number && n.socket >= 0 { let all = sent(n.socket, line) } // if not, it has ended, and `run` sees that too
-            b
-        })
-    }
+    fn write(self, number: u64, line: List[u8]) uses ffi { put(self.now, self.pen, number, line) }
+
+    /// Asks a handler of its own, for what has happened on the desktop: "menu", "closing".
+    fn on(self, what: str, input: List[u8]) -> Answer uses ffi { self.call(what.bytes(), "on", input, command.call(String.from("")), |b: List[u8]| -> bool { true }) }
 
     /// Calls `name` and waits; `push` takes the values of a stream. When it is down for good, or nobody waits any more, this returns at once.
     fn ask(self, name: List[u8], kind: command.Kind, input: List[u8], call: command.Call, push: fn(List[u8]) -> bool) -> Answer uses ffi {
-        let raw = kind == command.Raw
+        self.call(name, if kind == command.Raw { "raw" } else if kind == command.Many { "many" } else { "once" }, input, call, push)
+    }
+
+    fn call(self, name: List[u8], way: str, input: List[u8], call: command.Call, push: fn(List[u8]) -> bool) -> Answer uses ffi {
+        let raw = way == "raw"
         let id = self.next.add(1, atomic.SeqCst) as u64
-        let way = if raw { "raw" } else if kind == command.Many { "many" } else { "once" }
         let mut line = "{{\"id\":{id},\"kind\":\"{way}\",\"name\":".bytes()
         line.extend(json.quote(name))
         line.extend(",\"window\":".bytes())
@@ -365,7 +392,7 @@ impl Backend {
         let to: Chan[Got] = Chan.new()
         self.now.update(|n: Now| -> Now {
             let mut calls = others(n.calls, id)
-            calls.insert(id, Waits(if n.socket < 0 { n.number + 1 } else { n.number }, utf8.lossy(name), to, if n.ready && n.socket >= 0 { None } else { Some(line) }))
+            calls.insert(id, Waits(if n.socket < 0 { n.number + 1 } else { n.number }, if way == "on" { String.from("") } else { utf8.lossy(name) }, to, if n.ready && n.socket >= 0 { None } else { Some(line) }))
             Now(n.number, n.socket, n.ready, n.why, calls)
         })
         let n = self.now.get()
@@ -487,7 +514,7 @@ impl Backend {
     }
 
     /// One line of it. True when it says why it ends.
-    fn said(self, text: List[u8]) -> bool uses ffi {
+    fn said(self, text: List[u8]) -> bool uses threads, ffi {
         let most = command.LIMIT * 16 // js/backend.ts sends nothing that is longer
         let r: Result[Said, serialization.Error] = json.from_bytes_with(text, json.Limits(most, 64, most, 10000000, false))
         let s = match r {
@@ -508,6 +535,15 @@ impl Backend {
         }
         if s.kind == String.from("event") {
             self.events.send((self.now.get().number, s.id, s.text.bytes()))
+            return false
+        }
+        if s.kind == String.from("do") || s.kind == String.from("ask") {
+            let (number, now, pen, desk) = (self.now.get().number, self.now, self.pen, self.desk)
+            let (name, input) = strings.split_once(s.text, "\n").unwrap_or((s.text, String.from("null")))
+            let id = s.id
+            let answer = || -> () { put(now, pen, number, answered(id, desk(name, input.bytes()))) }
+            // A dialog may still be open when the app ends: nobody waits for that task.
+            if s.kind == String.from("ask") { task.background(answer) } else { answer() }
             return false
         }
         let w = match self.now.get().calls.get(s.id) {

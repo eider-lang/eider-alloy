@@ -2,7 +2,7 @@ import alloy
 
 const WEB: List[u8] = comptime embed_dir("WEBDIR")
 
-// The app's commands are in backend/main.ts. Here are its windows, menus and the rest of the desktop, and there may be commands too.
+// The app's commands, menus and other windows are in backend/main.ts. Here is its first window, and there may be commands too.
 export fn app_main() uses threads {
     let mut app = alloy.app("NAME", WEB)
     app.run()

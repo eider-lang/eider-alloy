@@ -95,6 +95,7 @@ real one. It exits with 1 when a test fails. The same file runs on Linux, macOS 
 | `click(at)`, `type(at, text)`, `press(key, at)`, `find(at)` | `at` is what a control is called, its label or its text, or a CSS selector. They wait up to five seconds until it is there |
 | `see(text)`, `gone(text)`, `wait(condition)` | wait until the page shows a text, does not, or the condition holds |
 | `answer(path)`, `answer([paths])`, `answer(number)` | what the next dialog answers: files, or a button. A dialog without an answer is closed |
+| `menu(label)` | chooses an entry of the menu bar, or of a menu that the app has opened at the pointer |
 | `picture(name)` | writes what the window shows into `target/<app>.build/pictures/`, and gives the path of the PNG |
 | `console()` | what the page has told its console in this test: `[{ level, text }]` |
 | `clipboard()`, `clipboard(text)` | the text on the clipboard, or puts one there |

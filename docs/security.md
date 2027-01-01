@@ -73,6 +73,9 @@ shows whether that is so.
 `app.provide` answers addresses of the app's own. An answer is `assets.Bytes(kind, body)`, `assets.Disk(path)` or what `Scope.give` gives; a page can ask for
 parts of it, as a video does.
 
+In a backend in TypeScript, `dialog.open` gives the same: the backend cannot open the file by its path, and the app reads and writes it ([typescript.md](typescript.md#dialogs-and-the-files-that-the-user-chooses)).
+The backend can open windows and grant them what it has, so an npm package in it can do that too. It cannot choose a file in the user's place.
+
 ## What Alloy does not stop
 
 - **Faults in the webview.** They are fixed by the system's updates. WebKit runs pages in a process of their own, in a sandbox, unless

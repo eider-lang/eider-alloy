@@ -35,8 +35,8 @@ live() { # beside the template's own page, a component that uses the helpers for
 typescript() {
   app=$T/new-typescript out=${ALLOY_OUT:-$T/new-typescript/target}
   sh "$here/scripts/alloy.sh" new react "$app" --typescript &&
-  sed 's/^    app.run()$/    app.grant("main", List["greet", "when", "nothing", "echo", "older", "refused", "wait", "stopped", "keep", "granted", "outside", "program", "pid", "end", "crash", "toString", "made", "tell", "count", "letters", "turned", "broken", "told"])\n    app.run()/' "$app/main.ei" > "$T/ts.ei" && cat "$T/ts.ei" > "$app/main.ei" &&
-  cp "$here/tests/templates/backend/main.ts" "$app/backend/" && cp "$here/tests/templates/backend/types.ts" "$app/src/" && sed "s#GRANTED#$T/granted#" "$here/tests/templates/backend/backend.test.js" > "$app/tests/backend.test.js" &&
+  sed 's/^    app.run()$/    app.grant("main", List["greet", "when", "nothing", "echo", "older", "refused", "wait", "stopped", "keep", "granted", "outside", "program", "pid", "end", "crash", "toString", "made", "tell", "count", "letters", "turned", "broken", "told", "chosen", "able", "context", "pick", "folder", "question", "second", "looks", "away", "release"])\n    app.run()/' "$app/main.ei" > "$T/ts.ei" && cat "$T/ts.ei" > "$app/main.ei" &&
+  cp "$here/tests/templates/backend/main.ts" "$app/backend/" && cp "$here/tests/templates/backend/types.ts" "$app/src/" && mkdir -p "$app/public" && cp "$here"/tests/templates/backend/second.* "$app/public/" && mkdir "$T/chosen" && printf "of a" > "$T/chosen/a.txt" && sed "s#GRANTED#$T/granted#; s#CHOSEN#$T/chosen#" "$here/tests/templates/backend/backend.test.js" > "$app/tests/backend.test.js" &&
   sed -i.old "s#^backend = .*#&\\nbackend_allow = \"write:$T/granted\"#" "$app/alloy.toml" &&
   sh "$here/scripts/alloy.sh" test "$app" || return 1
   # `backend.test.js` ran last of the two, and its last report is that of a command which has thrown.

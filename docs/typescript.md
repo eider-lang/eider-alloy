@@ -4,7 +4,7 @@
 alloy new react notes --typescript    # or html, vue, solid, svelte, preact, lit
 ```
 
-The app's commands, streams and events are then in `backend/main.ts`. Its windows, menus and the rest of the desktop stay in `main.ei`. This runs on **Linux and
+The app's commands, streams and events are then in `backend/main.ts`, and it opens windows, menus and dialogs from there. `main.ei` has the first window and the rest of the desktop. This runs on **Linux and
 on macOS with Apple silicon, not on Windows yet**.
 
 ```ts
@@ -90,6 +90,67 @@ const small = await alloy.binary('thumbnail', await file.arrayBuffer())
 
 A window with an `app.grant` needs the names of its streams, events and binary functions in it too.
 
+## Windows
+
+```ts
+import { windows } from './alloy'
+
+const settings = await windows.open({
+  name: 'settings', title: 'Settings', path: '/settings', width: 500, parent: 'main',
+  grant: ['load', 'save'],          // what its page may use. Without this: nothing
+})
+await settings.title('Settings of Ada')
+await windows.get('main').maximize()
+
+windows.onClosing(async (window) => saved || (await askToDiscard(window)))   // false keeps it open
+```
+
+- A window has a name. Opening one that is open brings it to the front. `windows.get(name)` has `title, size, maximize, fullscreen, minimize, show, hide, focus, above, close, state` and `popup`.
+- In a command, `context.window` is the name of the window that asks.
+- The options are those of [windows.md](windows.md), with `minWidth` and `minHeight`. `windows.offers()` says what the desktop can do; `badge`, `progress` and `displays` are there too.
+- The first window, "main", opens before the backend has started. Its size and the like are in `main.ei`: `app.window.width = 1200`.
+
+## Menus
+
+```ts
+import { menu } from './alloy'
+
+await menu.set([
+  { label: 'File', items: [
+    { label: 'Open…', key: 'CmdOrCtrl+O', run: (window) => open(window) },
+    { label: 'Wrap lines', id: 'wrap', checked: true, run: () => wrap() },
+    'line', 'quit',
+  ] },
+  'edit',
+])
+await menu.change('wrap', { checked: false })   // a click does not change the mark: the app does
+```
+
+`'line'`, `'edit'`, `'quit'`, `'close'`, `'undo'`, `'redo'`, `'cut'`, `'copy'`, `'paste'` and `'select_all'` are named by the system and need no code. `windows.get(context.window).popup([..])` opens a menu
+at the pointer, in a command that the page calls on `contextmenu`. An error in `run` goes into the app's reports, with its line.
+
+## Dialogs, and the files that the user chooses
+
+```ts
+import { dialog } from './alloy'
+
+const [file] = await dialog.open({ title: 'Open a note', filters: { Notes: ['*.txt', '*.md'] } })   // `many: true` for several
+if (file) await file.write((await file.text()).trim())
+
+const to = await dialog.save({ title: 'Save', name: 'note.txt' })   // undefined when the user has cancelled
+await to?.write(text)
+
+const folder = await dialog.folder({ title: 'Open a folder' })
+for (const name of await folder?.list() ?? []) ..          // and text, bytes, write, makeFolder, remove
+
+const button = await dialog.message({ text: 'Throw it away?', detail: 'It is not saved.', buttons: ['Discard', 'Keep'] })
+```
+
+**What the user has chosen is what the backend may use**, without a line in `backend_allow`: a file has `text()`, `bytes()` and `write()`, and the app itself reads and writes it. `node:fs` cannot open
+its `path`. A folder gives what is in it by names like `sub/a.txt`, and nothing outside. The choice is good until the app ends, or until the backend calls `forget()`.
+
+If the backend starts again, all this is asked again by its code: a menu is set once more, and a window that is open comes to the front.
+
 ## What it may reach
 
 The backend reads and writes the app's own directories, `dirs.data`, `dirs.config`, `dirs.cache` and `dirs.state`, and **nothing else**: no other files, no network, no other programs.
@@ -116,7 +177,7 @@ would allow it. bao, which runs the backend, refuses these calls by itself; wher
 - All that `backend/main.ts` imports, also from `node_modules`, becomes one script inside your program. Packages with native code (`.node` files) do not work.
 - If it ends, its calls fail and it starts again, up to three times within a minute. It ends with the app.
 - `alloy dev` starts only the backend again when its code changes. The window stays as it is, and so does what the page has in memory.
-- `alloy test` tests it like any other command, with directories of their own for each test file.
+- `alloy test` tests it like any other command, with directories of their own for each test file. `app.answer` answers its dialogs, and `app.menu('Open…')` chooses from its menus.
 
 ## What it costs
 
@@ -126,4 +187,4 @@ An app without a backend in TypeScript has none of that.
 
 ## Not there yet
 
-Windows, menus and dialogs from TypeScript, and Windows, the system ([#43](https://github.com/eider-lang/eider-alloy/issues/43)). Until then those are in `main.ei`.
+The tray, notices, the clipboard, links that the browser opens, files that are dropped on a window or opened with the app, and Windows, the system ([#43](https://github.com/eider-lang/eider-alloy/issues/43)). Until then those are in `main.ei`.

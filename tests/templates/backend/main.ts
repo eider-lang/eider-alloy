@@ -1,11 +1,26 @@
 // The backend of scripts/templates.sh, in place of the template's.
 import { spawnSync } from 'node:child_process'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { backend, checked, dirs, event, refuse } from './alloy'
+import { backend, checked, dialog, dirs, event, menu, refuse, windows } from './alloy'
 
 await new Promise((go) => setTimeout(go, 200)) // calls wait for it
 let stopped = 0
 let made = 0
+let chosen = ''
+let keeps = true
+let heard = ''
+await menu.set([
+  { label: 'File', items: [
+    { label: 'Save', key: 'CmdOrCtrl+S', id: 'save', enabled: false, run: (window) => { chosen = `save in ${window.name}` } },
+    'line', 'quit',
+  ] },
+  'edit',
+  { label: 'Broken', run() { throw new Error('a menu that fails') } },
+])
+windows.onClosing((window) => {
+  if (!chosen.startsWith('asked')) chosen = `asked ${heard}`
+  return window.name !== 'kept' || !keeps
+})
 const told = event<{ n: number }>()
 // What Zod and others make
 const aged = {
@@ -55,6 +70,38 @@ export default backend({
     },
     crash: () => JSON.parse('null').name as string,
     made: () => made,
+    chosen: () => chosen,
+    able: () => menu.change('save', { enabled: true }),
+    context: (_: void, { window }) => windows.get(window).popup([{ label: 'Rename', run: () => { chosen = 'rename' } }]),
+    async pick(text: string) {
+      const [file] = await dialog.open({ title: 'Open', filters: { Notes: ['*.txt'] } })
+      if (!file) return null
+      const before = await file.text()
+      await file.write(text)
+      let direct = 'read'
+      try { readFileSync(file.path) } catch (error) { direct = (error as { code: string }).code }
+      return { name: file.name, before, after: await file.text(), direct }
+    },
+    async folder(name: string) {
+      const folder = await dialog.folder({ title: 'Open' })
+      if (!(await folder!.list()).includes('sub')) await folder!.makeFolder('sub')
+      await folder!.write('sub/new.txt', 'x')
+      return { all: (await folder!.list()).sort(), text: await folder!.text(name) }
+    },
+    question: () => dialog.message({ text: 'Sure?', buttons: ['No', 'Yes'] }),
+    async second(name: string) {
+      const window = await windows.open({ name, title: 'Second', path: '/second.html', width: 500, height: 400, grant: ['hear'] })
+      await window.title('Another')
+      return (await window.state())!.width
+    },
+    looks: async (name: string) => (await windows.get(name).state()) ?? null,
+    hear(kind: string) {
+      heard = kind
+    },
+    release() {
+      keeps = false
+    },
+    away: (name: string) => windows.get(name).close(),
     async tell(count: number, { window }) {
       for (let n = 0; n < count; n++) await told.emit({ n }, n % 2 ? { window } : undefined)
       await told.emit({ n: -1 }, { window: 'another' })

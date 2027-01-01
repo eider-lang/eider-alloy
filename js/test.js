@@ -32,6 +32,16 @@ DRIVE
     console: async () => said(),
     /** The text on the clipboard of the test, or puts one there. The user's own is not touched. */
     clipboard: async (words) => { if (words === undefined) return ask('clipboard'); await ask('copied', words) },
+    /** Chooses an entry of the menu bar, or of the menu that has opened at the pointer, by its label. */
+    async menu(label) {
+      let labels
+      for (let i = 0; i < 50; i++) {
+        labels = await ask('menu', label)
+        if (!labels) return
+        await pause(100)
+      }
+      throw new Error(`no menu has "${label}" to choose, only: ${labels.join(', ') || 'nothing'}`)
+    },
     /** The notices that the app shows: `{ number, title, body, actions }` each. The desktop shows none in a test. */
     notices: async () => (await ask('notices')).map(([number, [title, body, ...actions]]) => ({ number, title, body, actions })),
     /** Clicks the notice of this title, or one of its buttons by its id. */

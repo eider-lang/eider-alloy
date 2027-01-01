@@ -76,6 +76,44 @@ test('binary data is the same on the other side', async () => {
   same((await fails('error', alloy.binary('broken', data))).data, 'not a picture')
 })
 
+test('its menus', async (app) => {
+  same(await app.menu('Save').catch((e) => e.message.slice(0, 50)), 'no menu has "Save" to choose, only: Quit, Undo, Re')
+  await alloy.invoke('able')
+  await app.menu('Save')
+  await app.wait(async () => (await alloy.invoke('chosen')) === 'save in main', 'the entry to be chosen')
+  await alloy.invoke('context')
+  await app.menu('Rename')
+  await app.wait(async () => (await alloy.invoke('chosen')) === 'rename', 'the entry to be chosen')
+  await app.menu('Broken') // it says so in the reports, and goes on
+  same(await alloy.invoke('chosen'), 'rename')
+})
+
+test('its dialogs, and the files that the user has chosen', async (app) => {
+  await app.answer('CHOSEN/a.txt')
+  same(await alloy.invoke('pick', 'new'), { name: 'a.txt', before: 'of a', after: 'new', direct: 'ERR_ACCESS_DENIED' })
+  same(await alloy.invoke('pick', ''), null)
+  await app.answer('CHOSEN')
+  same(await alloy.invoke('folder', 'a.txt'), { all: ['a.txt', 'sub'], text: 'new' })
+  await app.answer('CHOSEN')
+  await fails('crash', alloy.invoke('folder', '../outside.txt'), 'cannot open ../outside.txt')
+  await app.answer(1)
+  same(await alloy.invoke('question'), 1)
+  same(await alloy.invoke('question'), -1)
+})
+
+test('its windows', async (app) => {
+  same(await alloy.invoke('looks', 'kept'), null)
+  same(await alloy.invoke('second', 'kept'), 500)
+  // Its page, second.js, closes it again and again, and says what it may not call.
+  await app.wait(async () => (await alloy.invoke('chosen')) === 'asked denied', 'the question whether it may close')
+  same((await alloy.invoke('looks', 'kept')).width, 500)
+  await alloy.invoke('release')
+  await app.wait(async () => (await alloy.invoke('looks', 'kept')) === null, 'the window to close')
+  await alloy.invoke('second', 'kept')
+  await alloy.invoke('away', 'kept')
+  await app.wait(async () => (await alloy.invoke('looks', 'kept')) === null, 'the window to close')
+})
+
 test('it starts again after it has ended', async () => {
   const before = await alloy.invoke('pid')
   await fails('crash', alloy.invoke('end'), 'ended before it answered')
