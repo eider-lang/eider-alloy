@@ -1,10 +1,12 @@
 // The backend of scripts/templates.sh, in place of the template's.
 import { spawnSync } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
-import { backend, checked, dirs, refuse } from './alloy'
+import { backend, checked, dirs, event, refuse } from './alloy'
 
 await new Promise((go) => setTimeout(go, 200)) // calls wait for it
 let stopped = 0
+let made = 0
+const told = event<{ n: number }>()
 // What Zod and others make
 const aged = {
   '~standard': {
@@ -47,5 +49,30 @@ export default backend({
       return new Promise<void>(() => {})
     },
     crash: () => JSON.parse('null').name as string,
+    made: () => made,
+    async tell(count: number, { window }) {
+      for (let n = 0; n < count; n++) await told.emit({ n }, n % 2 ? { window } : undefined)
+      await told.emit({ n: -1 }, { window: 'another' })
+    },
   },
+  streams: {
+    async *count(to: number, { signal }) {
+      try {
+        for (made = 0; made < to && !signal.aborted; made++) yield { n: made }
+        if (to === 3) throw refuse({ code: 8 })
+      } finally {
+        stopped++
+      }
+    },
+    *letters() {
+      yield* 'abc'
+    },
+  },
+  binary: {
+    turned: (data) => data.reverse(),
+    broken() {
+      throw refuse('not a picture')
+    },
+  },
+  events: { told },
 })

@@ -12,5 +12,15 @@ export async function types() {
   await alloy.invoke('welcome', 'Ada')
   // @ts-expect-error
   await alloy.invoke('older', { age: '1' })
+  for await (const { n } of alloy.stream('count', 3)) n.toFixed()
+  for await (const letter of alloy.stream('letters')) letter.toUpperCase()
+  alloy.on('told', ({ n }) => n.toFixed())
+  await alloy.binary('turned', new Uint8Array(1))
+  // @ts-expect-error
+  alloy.stream('count', '3')
+  // @ts-expect-error
+  alloy.on('told', ({ m }) => m)
+  // @ts-expect-error
+  await alloy.binary('greet', new Uint8Array(1))
   return [text, when, nothing, older, number]
 }

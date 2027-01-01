@@ -109,7 +109,7 @@ fn spelled(path: String) -> String {
     "'{p}'"
 }
 
-/// What the page knows of the backend's commands: what TypeScript finds in its source.
+/// What the page knows of the backend's commands, streams and events: what TypeScript finds in its source.
 pub fn types(a: build.App) -> String {
     if a.about.backend.len() == 0 { return String.from("") }
     let mut from = a.about.backend.copy()
@@ -123,6 +123,10 @@ pub fn types(a: build.App) -> String {
     out.push_str("type AlloyJson<T> = unknown extends T ? T : T extends {{ toJSON(): infer J }} ? AlloyJson<J> : T extends object ? {{ [K in keyof T]: AlloyJson<T[K]> }} : T\n")
     out.push_str("type AlloyResult<T> = [T] extends [void] ? null : AlloyJson<T>\n")
     out.push_str("type AlloyBackend<B> = B extends {{ commands: infer C }} ? {{\n  [K in keyof C]: C[K] extends (...given: infer A) => infer R ? {{ argument: A extends [] ? undefined : A[0]; result: AlloyResult<Awaited<R>>; error: unknown }} : never\n}} : {{}}\n")
-    out.append("interface AlloyCommands extends AlloyBackend<typeof import('../../{from}').default> {{}}\n")
+    out.push_str("type AlloyBackendStreams<B> = B extends {{ streams: infer C }} ? {{\n  [K in keyof C]: C[K] extends (...given: infer A) => AsyncIterable<infer V> | Iterable<infer V> ? {{ argument: A extends [] ? undefined : A[0]; value: AlloyResult<V>; error: unknown }} : never\n}} : {{}}\n")
+    out.push_str("type AlloyBackendBinary<B> = B extends {{ binary: infer C }} ? {{ [K in keyof C]: true }} : {{}}\n")
+    out.push_str("type AlloyBackendEvents<B> = B extends {{ events: infer C }} ? {{ [K in keyof C]: C[K] extends {{ emit(value: infer V, ...more: never[]): unknown }} ? AlloyResult<V> : never }} : {{}}\n")
+    out.append("type AlloyOwnBackend = typeof import('../../{from}').default\n")
+    for (name, of) in List[("AlloyCommands", "AlloyBackend"), ("AlloyStreams", "AlloyBackendStreams"), ("AlloyBinary", "AlloyBackendBinary"), ("AlloyEvents", "AlloyBackendEvents")] { out.append("interface {name} extends {of}<AlloyOwnBackend> {{}}\n") }
     out
 }

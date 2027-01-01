@@ -37,6 +37,44 @@ test('a cancelled call ends', async (app) => {
   await app.wait(async () => (await alloy.invoke('stopped')) === 1, 'the command to hear of it')
 })
 
+test('a stream gives its values in order, and waits for a slow page', async (app) => {
+  const all = async (stream) => {
+    const got = []
+    for await (const value of stream) got.push(value)
+    return got
+  }
+  same(await all(alloy.stream('letters')), ['a', 'b', 'c'])
+  const many = await all(alloy.stream('count', 2000))
+  same([many.length, many.every((v, i) => v.n === i)], [2000, true])
+  same((await fails('error', all(alloy.stream('count', 3)))).data, { code: 8 })
+  const before = await alloy.invoke('stopped')
+  for await (const { n } of alloy.stream('count', 1e9)) {
+    if (n < 5) continue
+    await new Promise((go) => setTimeout(go, 300))
+    const made = await alloy.invoke('made')
+    if (made > 5000) throw new Error(`${made} values for a page that has taken 5`)
+    break
+  }
+  await app.wait(async () => (await alloy.invoke('stopped')) === before + 1, 'the stream to end')
+})
+
+test('events come in order, to the window that they are for', async (app) => {
+  const got = []
+  const off = alloy.on('told', ({ n }) => got.push(n))
+  await alloy.invoke('tell', 500)
+  await app.wait(() => got.length >= 500, 'the events')
+  off()
+  same([got.length, got.every((n, i) => n === i)], [500, true])
+})
+
+test('binary data is the same on the other side', async () => {
+  const data = new Uint8Array(3000001).map((_, i) => i % 251)
+  const back = new Uint8Array(await alloy.binary('turned', data))
+  same([back.length, back.every((b, i) => b === data[data.length - 1 - i])], [data.length, true])
+  same((await alloy.binary('turned', new Uint8Array(0))).byteLength, 0)
+  same((await fails('error', alloy.binary('broken', data))).data, 'not a picture')
+})
+
 test('it starts again after it has ended', async () => {
   const before = await alloy.invoke('pid')
   await fails('crash', alloy.invoke('end'), 'ended before it answered')

@@ -55,7 +55,7 @@ pub type Kind = | Once | Many | Raw
 
 type Command = { name: List[u8], kind: Kind, run: Run }
 
-pub type Api = { commands: List[Command], defs: types.Defs, once: List[String], many: List[String], raw: List[String], events: List[String], told: List[List[u8]], only: Option[List[List[u8]]], crashed: Option[fn(List[u8], String)], rest: Option[fn(List[u8], List[u8], Call) -> Result[List[u8], List[u8]]] }
+pub type Api = { commands: List[Command], defs: types.Defs, once: List[String], many: List[String], raw: List[String], events: List[String], told: List[List[u8]], only: Option[List[List[u8]]], crashed: Option[fn(List[u8], String)], rest: Option[fn(List[u8], Kind, List[u8], Call, fn(List[u8]) -> bool) -> Result[List[u8], List[u8]]] }
 
 pub fn new() -> Api { Api(List.new(), types.defs(), List.new(), List.new(), List.new(), List.new(), List.new(), None, None, None) }
 
@@ -206,9 +206,9 @@ impl Api {
         }
         // The commands of a backend in another language (alloy.backend). What is in Eider comes first.
         if let Some(run) = self.rest {
-            if kind == Once && !self.has(name) {
+            if !self.has(name) {
                 if !self.may(name) { return Err(failure("denied", "alloy: this window may not call it: app.grant".bytes())) }
-                return run(name, input, call)
+                return run(name, kind, input, call, push)
             }
         }
         Err(failure("unknown", "alloy: no such command".bytes()))

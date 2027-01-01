@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.12.4 (2027-01-01)
+
+- Streams, events and binary data in TypeScript (#43): `streams`, `events` and `binary` beside `commands` in `backend/main.ts`. A stream is a generator, which waits while the page is slow and ends when the page leaves the loop. `const saved = event<Note>()` makes an event, and `saved.emit(note)` tells the windows. The page gets the types of all of them from the source (docs/typescript.md).
+- Checked with Eider 0.12.9.
+
 ## 0.12.3 (2027-01-01)
 
 - Commands in TypeScript (#43): `alloy new react notes --typescript`, or `backend = "backend/main.ts"` in `alloy.toml`. The page calls them like those in Eider, and gets their types from their source. They run in a process of their own, by [bao](https://github.com/eider-lang/eider-bao) with most of Node's modules, which the build fetches and the packages contain. On Linux and macOS, not on Windows yet (docs/typescript.md).

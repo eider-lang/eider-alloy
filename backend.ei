@@ -5,9 +5,14 @@
 //! JSON on a socket, as Node has it between processes (NODE_CHANNEL_FD); js/backend.ts is at the other end:
 //!
 //! ```text
-//! {"id": 1, "name": "search", "input": "<json>", "window": "main"}      {"cancel": 1}
+//! {"id": 1, "kind": "once", "name": "search", "input": "<json>", "window": "main"}      once, many, raw: a command, a stream, binary data
+//! {"cancel": 1}   {"more": 1}   {"heard": 1}                            MORE values of a stream have been taken; an event has
 //! {"kind": "ok", "id": 1, "text": "<json>", "stack": ""}                ok, error, argument, unknown, cancelled, crash; ready and died without an id
+//! {"kind": "item", "id": 1, "text": "<json>", "stack": ""}              a value of a stream
+//! {"kind": "event", "id": 1, "text": "<name>\n<window>\n<json>", "stack": ""}      the id counts events
 //! ```
+//!
+//! Binary data is base64 in them.
 //!
 //! What a page sends goes as a text within the JSON, so that it can never be more than an argument.
 //!
@@ -17,6 +22,7 @@ import core.sys
 import json
 import std.atomic
 import std.bytes
+import std.encoding
 import std.serialization
 import std.strings
 import std.utf8
@@ -53,14 +59,21 @@ type Said = { kind: String, id: u64, text: String, stack: String }
 
 type Answer = Result[List[u8], List[u8]]
 
+/// What a call gets: the values of a stream, and then the end of it.
+type Got = | Item(value: List[u8]) | Done(answer: Answer)
+
+/// So many values of a stream are taken before the backend hears of it. js/backend.ts sends at most four times as many ahead.
+const MORE: usize = 16
+
 /// A call that waits for its answer from the process `number`. `held` is its line when it came before that one was ready.
-type Waits = { number: u64, name: String, to: Chan[Answer], held: Option[List[u8]] }
+type Waits = { number: u64, name: String, to: Chan[Got], held: Option[List[u8]] }
 
 /// The process that runs: `number` counts them. `socket` is -1 when there is none, and with `why` there will be none any more.
 type Now = { number: u64, socket: i32, ready: bool, why: String, calls: Map[u64, Waits] }
 
-/// `report` takes what goes wrong (alloy.report): the kind, the place and the text. `ready` gets the names of its commands at each start.
-pub type Backend = { bao: String, grants: List[String], system: system.System, report: fn(str, String, String), ready: fn(List[String]), now: Mutex[Now], pen: Mutex[bool], next: atomic.Atomic, over: atomic.Atomic }
+/// `report` takes what goes wrong (alloy.report): the kind, the place and the text. `ready` gets the names of all that it has at each start.
+/// `emit` tells the pages an event: the window or "", the name and the JSON. It may wait.
+pub type Backend = { bao: String, grants: List[String], system: system.System, report: fn(str, String, String), ready: fn(List[String]), emit: fn(String, String, List[u8]), now: Mutex[Now], events: Chan[(u64, u64, List[u8])], pen: Mutex[bool], next: atomic.Atomic, over: atomic.Atomic }
 
 /// Whether this app has one.
 pub fn there() -> bool uses ffi { clib.address("alloy_backend") != 0 }
@@ -75,8 +88,8 @@ fn current() -> List[u8] uses ffi {
 }
 
 /// `bao` is its file, and `grants` are what alloy.toml allows it beside the app's own directories.
-pub fn new(bao: String, grants: List[String], system: system.System, report: fn(str, String, String), ready: fn(List[String])) -> Backend {
-    Backend(bao, grants, system, report, ready, Mutex.new(Now(0, 0 - 1, false, String.from(""), Map.new())), Mutex.new(false), atomic.new(1), atomic.new(0))
+pub fn new(bao: String, grants: List[String], system: system.System, report: fn(str, String, String), ready: fn(List[String]), emit: fn(String, String, List[u8])) -> Backend {
+    Backend(bao, grants, system, report, ready, emit, Mutex.new(Now(0, 0 - 1, false, String.from(""), Map.new())), Chan.new(), Mutex.new(false), atomic.new(1), atomic.new(0))
 }
 
 /// The options of bao for what the backend may reach. Pure.
@@ -214,6 +227,24 @@ fn others(calls: Map[u64, Waits], id: u64) -> Map[u64, Waits] {
 impl Backend {
     /// Runs it until `stop`, in a task of its own.
     fn run(self) uses threads, ffi {
+        // Events wait for the pages, and what else the backend says must not.
+        let teller = spawn(|| -> () { while let Some((number, id, text)) = self.events.recv() { self.pass(number, id, text) } })
+        self.follow()
+        self.events.close()
+        teller.join()
+    }
+
+    /// `<name>\n<window>\n<json>`
+    fn pass(self, number: u64, id: u64, text: List[u8]) uses ffi {
+        let a = bytes.find_byte(text, 10, 0).unwrap_or(text.len())
+        if let Some(b) = bytes.find_byte(text, 10, a + 1) {
+            let emit = self.emit
+            emit(utf8.lossy(bytes.slice(text, a + 1, b)), utf8.lossy(bytes.slice(text, 0, a)), bytes.slice(text, b + 1, text.len()))
+        }
+        self.write(number, "{{\"heard\":{id}}}\n".bytes())
+    }
+
+    fn follow(self) uses threads, ffi {
         let mut starts: List[i64] = List.new()
         let mut last: List[u8] = List.new()
         while self.over.load(atomic.SeqCst) == 0 {
@@ -292,7 +323,7 @@ impl Backend {
     fn give(self, id: u64, answer: Answer) uses ffi {
         if let Some(w) = self.now.get().calls.get(id) {
             self.forget(id)
-            w.to.send(answer)
+            w.to.send(Done(answer))
         }
     }
 
@@ -311,17 +342,23 @@ impl Backend {
         })
     }
 
-    /// Calls `name` and waits. When it is down for good, or nobody waits any more, this returns at once.
-    fn ask(self, name: List[u8], input: List[u8], call: command.Call) -> Answer uses ffi {
+    /// Calls `name` and waits; `push` takes the values of a stream. When it is down for good, or nobody waits any more, this returns at once.
+    fn ask(self, name: List[u8], kind: command.Kind, input: List[u8], call: command.Call, push: fn(List[u8]) -> bool) -> Answer uses ffi {
+        let raw = kind == command.Raw
         let id = self.next.add(1, atomic.SeqCst) as u64
-        let mut line = "{{\"id\":{id},\"name\":".bytes()
+        let way = if raw { "raw" } else if kind == command.Many { "many" } else { "once" }
+        let mut line = "{{\"id\":{id},\"kind\":\"{way}\",\"name\":".bytes()
         line.extend(json.quote(name))
         line.extend(",\"window\":".bytes())
         line.extend(json.quote(call.window.bytes()))
         line.extend(",\"input\":".bytes())
-        line.extend(json.quote(input))
+        if raw {
+            line.push(34)
+            line.extend(encoding.base64(input).bytes())
+            line.push(34)
+        } else { line.extend(json.quote(input)) }
         line.extend("}}\n".bytes())
-        let to: Chan[Answer] = Chan.new()
+        let to: Chan[Got] = Chan.new()
         self.now.update(|n: Now| -> Now {
             let mut calls = others(n.calls, id)
             calls.insert(id, Waits(if n.socket < 0 { n.number + 1 } else { n.number }, utf8.lossy(name), to, if n.ready && n.socket >= 0 { None } else { Some(line) }))
@@ -334,9 +371,29 @@ impl Backend {
             return Err(command.failure("crash", "alloy: {why}".bytes()))
         }
         if let Some(w) = n.calls.get(id) { if w.held.is_none() { self.write(w.number, line) } }
+        let mut count: usize = 0
         while true {
-            if let Some(answer) = to.recv_timeout(100) { return answer }
-            if call.cancelled() {
+            let mut wanted = true
+            match to.recv_timeout(100) {
+                Some(Done(answer)) => {
+                    return match answer {
+                        Ok(text) => if !raw { Ok(text) } else {
+                            match encoding.unbase64(text) {
+                                Ok(data) => Ok(data)
+                                Err(e) => Err(command.failure("crash", "alloy: the backend has sent no base64".bytes()))
+                            }
+                        }
+                        Err(why) => Err(why)
+                    }
+                }
+                Some(Item(value)) => {
+                    wanted = push(value)
+                    count = count + 1
+                    if wanted && count % MORE == 0 { if let Some(w) = self.now.get().calls.get(id) { self.write(w.number, "{{\"more\":{id}}}\n".bytes()) } }
+                }
+                None => {}
+            }
+            if !wanted || call.cancelled() {
                 if let Some(w) = self.now.get().calls.get(id) { self.write(w.number, "{{\"cancel\":{id}}}\n".bytes()) }
                 self.forget(id)
                 break
@@ -426,7 +483,7 @@ impl Backend {
 
     /// One line of it. True when it says why it ends.
     fn said(self, text: List[u8]) -> bool uses ffi {
-        let most = command.LIMIT * 2
+        let most = command.LIMIT * 16 // js/backend.ts sends nothing that is longer
         let r: Result[Said, serialization.Error] = json.from_bytes_with(text, json.Limits(most, 64, most, 10000000, false))
         let s = match r {
             Ok(s) => s
@@ -444,11 +501,19 @@ impl Backend {
             self.tell(String.from(""), "{s.text}\n{s.stack}")
             return true
         }
+        if s.kind == String.from("event") {
+            self.events.send((self.now.get().number, s.id, s.text.bytes()))
+            return false
+        }
         let w = match self.now.get().calls.get(s.id) {
             Some(w) => w
             None => { return false }
         }
         let is = |what: str| -> bool { s.kind == String.from(what) }
+        if is("item") {
+            w.to.send(Item(s.text.bytes()))
+            return false
+        }
         self.give(s.id, if is("ok") { Ok(s.text.bytes()) } else { Err(if is("error") { command.refusal(s.text.bytes()) } else if is("argument") || is("unknown") { command.failure(if is("argument") { "argument" } else { "unknown" }, s.text.bytes()) } else if is("cancelled") { command.failure("crash", "cancelled".bytes()) } else {
             self.tell(w.name, "{s.text}\n{s.stack}")
             command.failure("crash", s.text.bytes())

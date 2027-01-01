@@ -11,9 +11,26 @@ export interface Context {
 
 type Handler = (argument: any, context: Context) => unknown
 
+type Data = Uint8Array | ArrayBuffer
+
+/** Something that the backend tells the pages. */
+export interface AppEvent<T> {
+  /**
+   * Tells the page of every window that listens, or of one: `{ window: 'main' }`. The promise ends when the app has taken it, which
+   * takes longer while the pages are slow: await it where you send many.
+   */
+  emit(value: T, to?: { window: string }): Promise<void>
+}
+
 export interface Backend {
   /** What the page calls: `await alloy.invoke('name', argument)`. Each takes one argument, or none. */
-  commands: Record<string, Handler>
+  commands?: Record<string, Handler>
+  /** What it reads: `for await (const line of alloy.stream('name', argument))`. Each is a generator, `async *name(argument) { yield .. }`. */
+  streams?: Record<string, (argument: any, context: Context) => AsyncIterable<unknown> | Iterable<unknown>>
+  /** Bytes for bytes: `await alloy.binary('name', data)`. */
+  binary?: Record<string, (data: Uint8Array, context: Context) => Data | Promise<Data>>
+  /** What it listens to: `alloy.on('name', (value) => ..)`. Each is made with `event`. */
+  events?: Record<string, AppEvent<any>>
 }
 
 /** The app's backend. The page gets the types of its commands from what this returns. */
@@ -47,6 +64,27 @@ export function checked<T, R>(schema: Schema<T>, run: (argument: T, context: Con
   return Object.assign((argument: T, context: Context) => run(argument, context), { [CHECKED]: schema })
 }
 
+interface Named { name?: string }
+let begun: () => void
+const started = new Promise<void>((go) => (begun = go))
+const unheard = new Map<number, () => void>()
+let events = 0
+
+/** An event: `const saved = event<Note>()`, then `events: { saved }` in the backend, and `saved.emit(note)` in any command. */
+export function event<T>(): AppEvent<T> {
+  const own: AppEvent<T> & Named = {
+    async emit(value, to) {
+      if (!own.name) await started
+      if (!own.name) throw new Error('alloy: this event is not in `events` of the backend')
+      if (!process.connected) return
+      const id = ++events
+      process.send!({ kind: 'event', id, text: `${own.name}\n${to?.window ?? ''}\n${JSON.stringify(value) ?? 'null'}`, stack: '' })
+      await new Promise<void>((go) => unheard.set(id, go))
+    },
+  }
+  return own
+}
+
 const folder = (name: string) => process.env[`ALLOY_${name}`] ?? ''
 
 /** The app's own directories. It reaches others only when `backend_allow` in alloy.toml says so. */
@@ -62,12 +100,12 @@ export const dirs = {
 
 // ---- the other end: backend.ei
 
-type Call = { id: number; name: string; input: string; window: string } | { cancel: number }
-type Map = { sources: string[]; mappings: string }
+type Call = { id: number; kind: 'once' | 'many' | 'raw'; name: string; input: string; window: string }
+type Places = { sources: string[]; mappings: string }
 
 /** The places of a stack as they are in the source, by the map that the build has put before the script. */
 function placed(stack: string): string {
-  const map = (globalThis as { __alloy_map?: Map }).__alloy_map
+  const map = (globalThis as { __alloy_map?: Places }).__alloy_map
   if (!map) return stack
   const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
   const lines: number[][][] = []
@@ -119,23 +157,44 @@ if (process.env.ALLOY_STATE && process.send) {
   process.on('unhandledRejection', died)
 }
 
+/** What backend.ei takes, in letters: 100 MB as base64, and more than a command of the page may send. */
+const MOST = 150_000_000
+/** Values of a stream that are on their way, and how many of them one `more` is for (MORE in backend.ei). */
+const AHEAD = 64
+const MORE = 16
+
+interface Running { stop: AbortController; left: number; go?: () => void }
+
 /** Answers the app until it ends. The build calls it. */
 export function serve(what: Backend): void {
-  const running = new Map<number, AbortController>()
+  const running = new Map<number, Running>()
   const send = (kind: string, id: number, text: string, stack = '') => {
+    if (text.length > MOST) throw new Error('alloy: that is too large to send at once: 100 MB is the most')
     // The app may have gone in the meantime.
     if (process.connected) process.send!({ kind, id, text, stack })
   }
   process.on('disconnect', () => process.exit(0))
 
-  async function answer(id: number, name: string, input: string, window: string) {
+  const own = (all: Record<string, unknown> | undefined, name: string) => {
+    const one = all && Object.hasOwn(all, name) ? all[name] : undefined
+    return typeof one === 'function' ? (one as Handler & { [CHECKED]?: Schema<unknown> }) : undefined
+  }
+
+  async function answer({ id, kind, name, input, window }: Call) {
     const stop = new AbortController()
-    running.set(id, stop)
+    const call: Running = { stop, left: AHEAD }
+    const context = { signal: stop.signal, window }
+    running.set(id, call)
     try {
-      const command = Object.hasOwn(what.commands, name) ? what.commands[name] : undefined
-      if (typeof command !== 'function') return send('unknown', id, 'alloy: no such command')
+      const run = own(kind === 'once' ? what.commands : kind === 'many' ? what.streams : what.binary, name)
+      if (!run) return send('unknown', id, 'alloy: no such command')
+      if (kind === 'raw') {
+        const data = (await run(new Uint8Array(Buffer.from(input, 'base64')), context)) as Data
+        const bytes = data instanceof Uint8Array ? Buffer.from(data.buffer, data.byteOffset, data.byteLength) : Buffer.from(data)
+        return send('ok', id, bytes.toString('base64'))
+      }
       let argument: unknown = input === 'null' ? undefined : JSON.parse(input)
-      const schema = (command as { [CHECKED]?: Schema<unknown> })[CHECKED]
+      const schema = run[CHECKED]
       if (schema) {
         const found = (await schema['~standard'].validate(argument)) as { value?: unknown; issues?: readonly { message: string; path?: readonly unknown[] }[] }
         if (found.issues) {
@@ -144,7 +203,14 @@ export function serve(what: Backend): void {
         }
         argument = found.value
       }
-      send('ok', id, JSON.stringify(await command(argument, { signal: stop.signal, window })) ?? 'null')
+      if (kind === 'once') return send('ok', id, JSON.stringify(await run(argument, context)) ?? 'null')
+      for await (const value of run(argument, context) as AsyncIterable<unknown>) {
+        if (!call.left) await new Promise<void>((go) => (call.go = go))
+        if (stop.signal.aborted) break
+        call.left--
+        send('item', id, JSON.stringify(value) ?? 'null')
+      }
+      send('ok', id, 'null')
     } catch (error) {
       if (error instanceof Error && REFUSED in error) send('error', id, JSON.stringify((error as { data?: unknown }).data) ?? 'null')
       else if (stop.signal.aborted) send('cancelled', id, '')
@@ -155,9 +221,20 @@ export function serve(what: Backend): void {
   }
 
   process.on('message', (message: unknown) => {
-    const call = message as Call
-    if ('cancel' in call) running.get(call.cancel)?.abort()
-    else void answer(call.id, call.name, call.input, call.window)
+    const { cancel, more, heard, ...call } = message as Call & { cancel?: number; more?: number; heard?: number }
+    const one = running.get(cancel ?? more ?? 0)
+    if (cancel) one?.stop.abort()
+    else if (more && one) one.left += MORE
+    else if (heard) {
+      unheard.get(heard)?.()
+      unheard.delete(heard)
+    } else if (call.id) void answer(call)
+    if (one?.go) {
+      one.go()
+      one.go = undefined
+    }
   })
-  process.send!({ kind: 'ready', id: 0, text: Object.keys(what.commands).join('\n'), stack: '' })
+  for (const [name, one] of Object.entries(what.events ?? {})) (one as AppEvent<unknown> & Named).name = name
+  begun()
+  process.send!({ kind: 'ready', id: 0, text: [what.commands, what.streams, what.binary, what.events].flatMap((all) => Object.keys(all ?? {})).join('\n'), stack: '' })
 }

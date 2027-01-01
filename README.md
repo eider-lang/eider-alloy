@@ -14,7 +14,7 @@ Windows.** In the family of Tauri and Electron: the page runs in the system's we
   about 560 KB.
 - **Commands with types.** A page calls Eider functions. The build writes their types as TypeScript, so a page that disagrees with its
   backend does not compile.
-- **Or commands in TypeScript**, with Node's modules, in a process that reaches only the app's own directories unless you say more. On Linux and macOS: [typescript.md](docs/typescript.md).
+- **Or commands, streams and events in TypeScript**, with Node's modules, in a process that reaches only the app's own directories unless you say more. On Linux and macOS: [typescript.md](docs/typescript.md).
 - **A closed page.** It runs only the app's own scripts, calls only registered commands and cannot leave the app, without any setting.
 - **Your framework, or none.** React, Vue, Solid 2, Svelte, Preact, Lit and Angular are each tested in a real window, with hot reload.
 - **It keeps running.** Handlers run beside each other and never on the UI thread. One that crashes rejects its call, and the app goes on.

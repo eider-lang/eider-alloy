@@ -15,6 +15,7 @@
 //! `Typed` (alloy.types), and the page gets their TypeScript.
 
 import core.sys
+import json
 import std.atomic
 import std.bytes
 import std.serialization
@@ -69,7 +70,7 @@ pub fn app(title: str, web: List[u8]) -> App uses ffi {
     let mut api = command.new()
     api.crashed = Some(|name: List[u8], why: String| -> () { link.tell(session.Reported("handler", utf8.lossy(name), why)) })
     let back: Mutex[List[backend.Backend]] = Mutex.new(List.new())
-    if backend.there() { api.rest = Some(|name: List[u8], input: List[u8], call: command.Call| -> Result[List[u8], List[u8]] { back.get()[0].ask(name, input, call) }) }
+    if backend.there() { api.rest = Some(|name: List[u8], kind: command.Kind, input: List[u8], call: command.Call, push: fn(List[u8]) -> bool| -> Result[List[u8], List[u8]] { back.get()[0].ask(name, kind, input, call, push) }) }
     App(if about[0].len() > 0 { about[0] } else { utf8.lossy(name) }, Desk(program, None, None, None, None, None, List.new()), window("main", title), web, api, policy.standard(), link, None, false, List.new(), None, None, List.new(), List.new(), false, back)
 }
 
@@ -408,7 +409,14 @@ impl App {
         let link = self.link
         let own = self.system()
         let report = |kind: str, place: String, text: String| -> () { link.tell(session.Reported(kind, place, text)) }
-        backend.new(own.beside("bao").unwrap_or(String.from("bao")), strings.fields(host.about()[4]), own, report, |names: List[String]| -> () { compare(self, names) })
+        backend.new(own.beside("bao").unwrap_or(String.from("bao")), strings.fields(host.about()[4]), own, report, |names: List[String]| -> () { compare(self, names) }, |window: String, name: String, value: List[u8]| -> () {
+            let mut text = List[91 as u8]
+            text.extend(json.quote(name.bytes()))
+            text.push(44)
+            text.extend(value)
+            text.push(93)
+            if link.credits.recv().is_some() { link.tell(session.Emitted(window, name.bytes(), text)) }
+        })
     }
 
     fn show[E: engine.Engine](self, ui: E) uses threads, ffi {
@@ -428,7 +436,7 @@ impl App {
 
 /// Says when the backend in TypeScript does not fit the rest of the app; the build cannot know its commands.
 fn compare(app: App, names: List[String]) uses ffi {
-    for n in names { if app.api.has(n.bytes()) { host.complain("alloy: {n} is a command in main.ei and in the backend: the one in main.ei is called") } }
+    for n in names { if app.api.has(n.bytes()) { host.complain("alloy: {n} is in main.ei and in the backend: the one in main.ei is used") } }
     for (window, granted) in app.grants {
         for g in granted {
             let mut known = app.api.has(g) || names.contains(utf8.lossy(g))

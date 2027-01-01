@@ -4,7 +4,7 @@
 alloy new react notes --typescript    # or html, vue, solid, svelte, preact, lit
 ```
 
-The app's commands are then in `backend/main.ts`. Its windows, menus and the rest of the desktop stay in `main.ei`. This is new in Alloy 0.12.3, and runs on **Linux and
+The app's commands, streams and events are then in `backend/main.ts`. Its windows, menus and the rest of the desktop stay in `main.ei`. This runs on **Linux and
 on macOS with Apple silicon, not on Windows yet**.
 
 ```ts
@@ -51,6 +51,45 @@ rename: checked(z.object({ id: z.number(), name: z.string() }), ({ id, name }) =
 Commands in Eider and in TypeScript can be in one app. If two have the same name, the one in Eider is called, and the app says so on its standard error. `app.grant`
 ([security.md](security.md#what-each-window-may-use)) is for both.
 
+## Streams, events and binary data
+
+```ts
+import { backend, event } from './alloy'
+
+const saved = event<{ id: number }>()
+
+export default backend({
+  commands: {
+    async save(text: string) {
+      await saved.emit({ id: 1 })
+    },
+  },
+  streams: {
+    async *lines(path: string, { signal }) {
+      for await (const line of createInterface(createReadStream(path, { signal }))) yield line
+    },
+  },
+  binary: {
+    thumbnail: (picture, context) => smaller(picture),
+  },
+  events: { saved },
+})
+```
+
+```ts
+for await (const line of alloy.stream('lines', path)) show(line)
+alloy.on('saved', ({ id }) => reload(id))
+const small = await alloy.binary('thumbnail', await file.arrayBuffer())
+```
+
+- **A stream** is a generator. It waits while the page is slow, with at most 64 values on their way to the app. When the page leaves the loop, `signal` fires and the generator
+  ends at its `yield`, so `finally` runs. One that waits for something else than a `yield` has to heed `signal`. `refuse` and `checked` work as in a command.
+- **An event** goes to every window that listens, or to one with `saved.emit(value, { window: 'main' })`. The promise that `emit` returns ends when the app has taken the event: await it
+  where you send many, and they come no faster than the pages read them.
+- **Binary data** is a `Uint8Array` on both sides, at most 100 MB from the backend. On its way between the two processes it is text, which costs time: see below.
+
+A window with an `app.grant` needs the names of its streams, events and binary functions in it too.
+
 ## What it may reach
 
 The backend reads and writes the app's own directories, `dirs.data`, `dirs.config`, `dirs.cache` and `dirs.state`, and **nothing else**: no other files, no network, no other programs.
@@ -82,8 +121,9 @@ would allow it. bao, which runs the backend, refuses these calls by itself; wher
 ## What it costs
 
 Measured on Linux, x86-64, with bao 0.0.13: 82 MB on the disk and about 30 MB in a `.deb`, about 66 MB of memory, and 25 to 35 ms until it answers. A call takes about 1 ms, where one to Eider takes 0.6 ms.
+A stream gives about 40,000 small values a second. Binary data of 10 MB takes about 0.6 s there and back; for large files let the page name the file instead, or use `app.binary` in `main.ei`.
 An app without a backend in TypeScript has none of that.
 
 ## Not there yet
 
-Streams, events and binary data from TypeScript, windows, menus and dialogs from TypeScript, and Windows ([#43](https://github.com/eider-lang/eider-alloy/issues/43)). Until then those are in `main.ei`.
+Windows, menus and dialogs from TypeScript, and Windows, the system ([#43](https://github.com/eider-lang/eider-alloy/issues/43)). Until then those are in `main.ei`.
