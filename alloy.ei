@@ -387,7 +387,8 @@ impl App {
                 }))
             })
         }
-        system.System(self.id, self.window.title, self.desk.program, host.about()[1], stand)
+        let went: Option[fn(String)] = if !host.marked("alloy_test") { None } else { Some(|address: String| -> () { link.tell(session.Linked(address)) }) }
+        system.System(self.id, self.window.title, self.desk.program, host.about()[1], stand, went)
     }
 
     /// New versions of the app (alloy.updater), from a directory of a web server that `alloy release` writes: `url` ends with a slash. `keys` are the public
@@ -437,7 +438,7 @@ impl App {
             text.extend(value)
             text.push(93)
             if link.credits.recv().is_some() { link.tell(session.Emitted(window, name.bytes(), text)) }
-        }, |what: String, input: List[u8]| -> Result[List[u8], String] { desk(link, far, what, input) })
+        }, |what: String, input: List[u8]| -> Result[List[u8], String] { desk(link, far, own, what, input) })
     }
 
     fn show[E: engine.Engine](self, ui: E) uses threads, ffi {
@@ -480,7 +481,7 @@ fn written[T: serialization.Serialize + types.Typed](value: T) -> Result[List[u8
 
 /// What the backend in TypeScript asks of the desktop (alloy.remote). What the user chooses in a dialog, the app reads and writes for it:
 /// the backend itself may open nothing but the app's own directories.
-fn desk(link: Link, far: remote.Far, what: String, input: List[u8]) -> Result[List[u8], String] uses ffi {
+fn desk(link: Link, far: remote.Far, own: system.System, what: String, input: List[u8]) -> Result[List[u8], String] uses ffi {
     let is = |name: str| -> bool { what == String.from(name) }
     let none = "null".bytes()
     let windows = Windows(link)
@@ -545,11 +546,7 @@ fn desk(link: Link, far: remote.Far, what: String, input: List[u8]) -> Result[Li
         let folder = c.what == String.from("folder")
         let mut out: List[remote.Picked] = List.new()
         for path in windows.named(c.window.copy()).choose(remote.files(c)) {
-            if folder {
-                let id = utf8.lossy(bytes.hex(clib.random(16)))
-                far.folders.modify(|inout all: Map[String, scope.Scope]| -> () { all.insert(id, scope.dir(path)) })
-                out.push(remote.Picked(id, scope.of_file(path).1, path))
-            } else {
+            if folder { out.push(folder_for(far, path)) } else {
                 let chosen = far.files.add(scope.file(path))
                 out.push(remote.Picked(chosen.id, chosen.name, path))
             }
@@ -592,11 +589,72 @@ fn desk(link: Link, far: remote.Far, what: String, input: List[u8]) -> Result[Li
         far.closing.store(1, atomic.SeqCst)
         return Ok(none)
     }
+    if is("files") {
+        link.tell(session.TakeFiles)
+        return Ok(none)
+    }
+    if is("notify") {
+        let t: remote.Tell = asked_for(input)?
+        let mut actions: List[(String, String)] = List.new()
+        for a in t.actions { if a.len() == 2 { actions.push((a[0], a[1])) } }
+        return written(own.notify(system.Notice(t.title, t.body, t.icon, actions))?)
+    }
+    if is("withdraw") {
+        own.withdraw(asked_for(input)?)?
+        return Ok(none)
+    }
+    if is("link") {
+        own.open(asked_for(input)?)?
+        return Ok(none)
+    }
+    if is("clip") {
+        let kind: String = asked_for(input)?
+        let to: Chan[List[u8]] = Chan.new()
+        link.tell(session.ReadClip(kind, to))
+        return match to.recv() {
+            Some(b) => written(encoding.base64(b))
+            None => Ok(none)
+        }
+    }
+    if is("copy") {
+        let all: List[remote.Part] = asked_for(input)?
+        let mut parts: List[(String, List[u8])] = List.new()
+        for p in all { parts.push((p.kind, data(p.data)?)) }
+        link.tell(session.WriteClip(parts))
+        return Ok(none)
+    }
+    if is("tray") {
+        let t: remote.Icon = asked_for(input)?
+        link.tell(session.SetTray(tray.Tray(t.icon, own.name, remote.items(t.items)?)))
+        return Ok(none)
+    }
+    if is("has_tray") { return written(own.has_tray()) }
     if is("quit") {
         quit()
         return Ok(none)
     }
     Err("alloy: there is no {what}")
+}
+
+/// What the user has dropped or opened, for the backend: each file as one that was chosen in a dialog.
+fn given_to(far: remote.Far, window: String, all: List[String]) -> List[u8] uses ffi {
+    let mut out = remote.Given(window, List.new(), List.new(), List.new(), List.new())
+    for word in all {
+        if host.is_there(word) {
+            let dir = scope.dir(word)
+            if dir.list(String.from(".")).is_ok() { out.folders.push(folder_for(far, word)) } else {
+                let chosen = far.files.add(scope.file(word))
+                out.files.push(remote.Picked(chosen.id, chosen.name, word))
+            }
+        } else if remote.is_link(word) { out.links.push(word) } else { out.words.push(word) }
+    }
+    written(out).unwrap_or("null".bytes())
+}
+
+fn folder_for(far: remote.Far, path: String) -> remote.Picked uses ffi {
+    let id = utf8.lossy(bytes.hex(clib.random(16)))
+    far.folders.modify(|inout all: Map[String, scope.Scope]| -> () { all.insert(id, scope.dir(path)) })
+    remote.Picked(id, scope.of_file(path).1, path)
 }
 
 fn data(text: String) -> Result[List[u8], String] {
@@ -617,8 +675,9 @@ fn first_page() -> List[u8] uses ffi {
 
 /// Whether the app runs already, and has been told what this start was for.
 fn handed_over[E: engine.Engine](app: App, ui: E) -> bool uses ffi {
-    if app.desk.opened.is_none() { return false }
-    if bytes.find_byte(app.id.bytes(), 46, 0).is_none() { panic("alloy: on_opened needs an app.id like org.example.notes") }
+    if app.desk.opened.is_none() && !(backend.there() && host.about()[5] == String.from("opens")) { return false }
+    if host.marked("alloy_test") { return false } // the user's own may be running
+    if bytes.find_byte(app.id.bytes(), 46, 0).is_none() { panic("alloy: an app that opens links or files needs an id like org.example.notes") }
     comptime if sys.OS == "macos" { false } else { freedesktop.handed_over(app.id, given(), ui.outside()) }
 }
 
@@ -652,7 +711,7 @@ fn drive[E: engine.Engine](app: App, ui: E) uses threads, ffi {
     })
     let state = app.system().dirs().state
     if let Some(r) = report.begin(state) { notes.send(session.Reported(r.kind, r.place, r.text)) }
-    let mut run = Run(app, List[session.new(app.api, String.from(""), 0, List.new(), notes, host.wake)], 0, 0, Map.new(), Map.new(), 0, 0, false, false, List.new(), List.new(), List.new(), host.variable("ALLOY_TRACE").len() > 0, host.marked("alloy_dev"), List.new(), List.new())
+    let mut run = Run(app, List[session.new(app.api, String.from(""), 0, List.new(), notes, host.wake)], 0, 0, Map.new(), Map.new(), 0, 0, false, false, List.new(), List.new(), List.new(), host.variable("ALLOY_TRACE").len() > 0, host.marked("alloy_dev"), List.new(), List.new(), app.files.is_some(), List.new())
     run.pages[0].open = false // no window: it has the tasks that belong to none
     run.settle_in(ui)
     run.open(ui, app.window)
@@ -708,12 +767,7 @@ fn drive[E: engine.Engine](app: App, ui: E) uses threads, ffi {
                     run.clips.remove(token)
                 }
                 engine.Dropped(window, paths) => {
-                    if let Some(i) = run.at(window) {
-                        if let Some(take) = app.files {
-                            let w = Window(run.pages[i].name, app.link)
-                            run.pages[i].work(|| -> () { take(paths, w) })
-                        }
-                    }
+                    if let Some(i) = run.at(window) { run.dropped(i, paths) }
                 }
                 engine.Heard(said) => { run.heard(ui, said) }
                 engine.Broken(window) => { if let Some(i) = run.at(window) { run.broken(ui, i) } }
@@ -791,7 +845,7 @@ fn entries(items: List[menu.Item], inout all: List[(String, String, bool)]) {
 }
 
 /// The app while it runs, on the main thread.
-type Run = { app: App, pages: List[session.Session], opened: u64, tokens: u64, asked: Map[u64, Chan[dialog.Answer]], clips: Map[u64, Chan[List[u8]]], trays: u64, broke: i64, themed: bool, testing: bool, answers: List[dialog.Answer], clip: List[(String, List[u8])], noticed: List[(i64, List[String])], tracing: bool, dev: bool, held: List[(String, String, List[u8], List[u8])], popped: List[menu.Item] }
+type Run = { app: App, pages: List[session.Session], opened: u64, tokens: u64, asked: Map[u64, Chan[dialog.Answer]], clips: Map[u64, Chan[List[u8]]], trays: u64, broke: i64, themed: bool, testing: bool, answers: List[dialog.Answer], clip: List[(String, List[u8])], noticed: List[(i64, List[String])], tracing: bool, dev: bool, held: List[(String, String, List[u8], List[u8])], popped: List[menu.Item], takes: bool, linked: List[String] }
 
 fn number(text: List[u8]) -> i32 {
     if text.len() > 0 && text[0] == 45 { return 0 - number(bytes.slice(text, 1, text.len())) }
@@ -855,7 +909,7 @@ impl Run {
         let mut page = session.new(self.app.for_window(options.name), options.name, self.opened, secret, self.app.link.notes, host.wake)
         if self.tracing || self.dev { page.clock = Some(host.now) }
         let mut wanted = options.copy()
-        wanted.files = self.app.files.is_some()
+        wanted.files = self.takes
         if options.remember || host.marked("alloy_dev") {
             for line in bytes.split(host.file("{self.state()}/windows"), 10) {
                 if let Some((name, width, height, full)) = size_in(line) {
@@ -1020,15 +1074,29 @@ impl Run {
             let mut all: List[(String, String, bool)] = List.new()
             entries(self.app.menu, inout all)
             entries(self.popped, inout all)
+            let own = all.len()
+            if let Some(t) = self.app.desk.tray { entries(t.items, inout all) }
             let mut labels: List[String] = List.new()
             let mut found: Option[String] = None
-            for (entry, label, enabled) in all {
-                if label.bytes() == rest && enabled { found = Some(entry) }
+            let mut of_tray = false
+            for n in 0..all.len() {
+                let (entry, label, enabled) = all[n]
+                if label.bytes() == rest && enabled && found.is_none() {
+                    found = Some(entry)
+                    of_tray = n >= own
+                }
                 if enabled { labels.push(label) }
             }
             self.popped = List.new()
-            if let Some(entry) = found { if let Some(i) = self.named(String.from("main")) { self.chosen(ui, i, entry) } }
+            if let Some(entry) = found { if of_tray { self.from_tray(entry) } else if let Some(i) = self.named(String.from("main")) { self.chosen(ui, i, entry) } }
             self.reply(ui, id, if found.is_some() { "null".bytes() } else { command.encode(labels).unwrap_or("[]".bytes()) })
+        }
+        if what == "links".bytes() { self.reply(ui, id, command.encode(self.linked).unwrap_or("[]".bytes())) }
+        if what == "dropped".bytes() || what == "opened".bytes() {
+            let mut all: List[String] = List.new()
+            for i in 1..parts.len() { all.push(host.whole(utf8.lossy(parts[i]))) }
+            if what == "opened".bytes() { self.opened_with(all) } else if let Some(i) = self.named(String.from("main")) { self.dropped(i, all) }
+            self.reply(ui, id, "null".bytes())
         }
         if what == "copied".bytes() {
             self.clip = List[(String.from("text/plain"), rest)]
@@ -1048,7 +1116,7 @@ impl Run {
         }
         if what == "notice".bytes() && parts.len() == 3 {
             let (n, action) = (bytes.parse_u64(parts[1]).unwrap_or(0) as i64, utf8.lossy(parts[2]))
-            if let Some(take) = self.app.desk.noticed { self.work(|| -> () { take(n, action) }) }
+            self.clicked(n, action)
             self.reply(ui, id, "null".bytes())
         }
         if what == "done".bytes() {
@@ -1170,15 +1238,47 @@ impl Run {
         let kept = host.put_file(self.state(), String.from("windows"), out)
     }
 
+    /// Tells the backend in TypeScript what has happened on the desktop, if there is one. `input` is made in the task.
+    fn remote(inout self, what: str, input: fn() -> List[u8]) uses threads, ffi {
+        let all = self.app.back.get()
+        if all.len() > 0 {
+            let b = all[0]
+            self.work(|| -> () { let done = b.on(what, input()) })
+        }
+    }
+
+    /// Files for the app, that were dropped on this window.
+    fn dropped(inout self, i: usize, paths: List[String]) uses threads, ffi {
+        let name = self.pages[i].name
+        if let Some(take) = self.app.files {
+            let w = Window(name, self.app.link)
+            self.pages[i].work(|| -> () { take(paths, w) })
+        } else {
+            let far = self.app.far
+            self.remote("files", || -> List[u8] { given_to(far, name, paths) })
+        }
+    }
+
+    /// What the user has opened with the app.
+    fn opened_with(inout self, words: List[String]) uses threads, ffi {
+        if let Some(take) = self.app.desk.opened { self.work(|| -> () { take(words) }) } else {
+            let far = self.app.far
+            self.remote("opened", || -> List[u8] { given_to(far, String.from(""), words) })
+        }
+    }
+
+    fn clicked(inout self, number: i64, action: String) uses threads, ffi {
+        if let Some(take) = self.app.desk.noticed { self.work(|| -> () { take(number, action) }) }
+        self.remote("notice", || -> List[u8] { written(remote.Clicked(number, action)).unwrap_or("null".bytes()) })
+    }
+
     /// Runs something that belongs to no window.
     fn work(inout self, run: fn()) uses threads { self.pages[0].work(run) }
 
     /// Makes the app known to the desktop. What waits for an answer is done in a task.
     fn settle_in[E: engine.Engine](inout self, ui: E) uses threads, ffi {
-        if let Some(take) = self.app.desk.opened {
-            let words = given()
-            if words.len() > 0 { self.work(|| -> () { take(words) }) }
-        }
+        let words = given()
+        if words.len() > 0 { self.opened_with(words) }
         let s = self.app.system()
         comptime if sys.OS == "macos" {
             if let Some(t) = self.app.desk.tray { dock.show_tray(t) }
@@ -1196,11 +1296,11 @@ impl Run {
     }
 
     /// What the app wants to hear of from the desktop.
-    fn wants(self) -> freedesktop.Wants {
+    fn wants(self) -> freedesktop.Wants uses ffi {
         let desk = self.app.desk
         let mut keys: List[(String, String, String)] = List.new()
         for k in desk.shortcuts { keys.push((k.id, k.what, k.keys)) }
-        freedesktop.Wants(desk.noticed.is_some(), desk.changed.is_some(), keys, desk.tray.is_some())
+        freedesktop.Wants(desk.noticed.is_some() || backend.there(), desk.changed.is_some(), keys, desk.tray.is_some())
     }
 
     fn tell_system(inout self, c: system.Change) uses threads {
@@ -1225,9 +1325,9 @@ impl Run {
         match what {
             freedesktop.Opened(words) => {
                 if let Some(i) = self.front() { self.show(ui, i) }
-                if let Some(take) = self.app.desk.opened { self.work(|| -> () { take(words) }) }
+                self.opened_with(words)
             }
-            freedesktop.Noticed(number, action) => { if let Some(take) = self.app.desk.noticed { self.work(|| -> () { take(number, action) }) } }
+            freedesktop.Noticed(number, action) => { self.clicked(number, action) }
             freedesktop.Changed(change) => {
                 if let system.Dark(on) = change {
                     ui.dark(on)
@@ -1249,6 +1349,11 @@ impl Run {
         let name = match self.front() {
             Some(i) => self.pages[i].name
             None => String.from("main")
+        }
+        if id == String.from("tray") || bytes.starts_with(id.bytes(), "ts:".bytes()) { // a click on the icon may be for both
+            let about = List[id, name]
+            self.remote("menu", || -> List[u8] { command.encode(about).unwrap_or("[]".bytes()) })
+            if id != String.from("tray") { return }
         }
         if let Some(run) = self.app.chosen {
             let w = Window(name, self.app.link)
@@ -1384,7 +1489,13 @@ impl Run {
                 to.close()
             }
             session.Sign(what) => { comptime if sys.OS == "macos" { dock.sign(what) } else { freedesktop.sign(self.app.id, what) } }
+            session.TakeFiles => {
+                if !self.takes { for p in self.pages { if p.open { ui.take_files(p.window) } } }
+                self.takes = true
+            }
+            session.Linked(address) => { self.linked.push(address) }
             session.SetTray(t) => {
+                comptime if sys.OS == "linux" { if self.app.desk.tray.is_none() { self.work(freedesktop.take_tray(ui.outside())) } }
                 self.app.desk.tray = Some(t)
                 self.trays = self.trays + 1
                 comptime if sys.OS == "macos" { dock.show_tray(t) } else { freedesktop.renew_tray(self.trays) }
@@ -1493,7 +1604,7 @@ export fn start() -> i32 uses ffi {
     let words = host.words()
     if words.len() == 1 && words[0] == String.from(REPORTS) { // `alloy dev` and `alloy crash` ask at once
         let about = host.about()
-        let state = system.System(about[0], about[2], program, about[1], None).dirs().state
+        let state = system.System(about[0], about[2], program, about[1], None, None).dirs().state
         if let Some(r) = report.left(state) { report.keep(state, about[1], r) }
         host.leave_with(0)
     }

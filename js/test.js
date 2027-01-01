@@ -32,7 +32,7 @@ DRIVE
     console: async () => said(),
     /** The text on the clipboard of the test, or puts one there. The user's own is not touched. */
     clipboard: async (words) => { if (words === undefined) return ask('clipboard'); await ask('copied', words) },
-    /** Chooses an entry of the menu bar, or of the menu that has opened at the pointer, by its label. */
+    /** Chooses an entry of the menu bar, of the menu that has opened at the pointer, or of that in the tray, by its label. */
     async menu(label) {
       let labels
       for (let i = 0; i < 50; i++) {
@@ -42,6 +42,12 @@ DRIVE
       }
       throw new Error(`no menu has "${label}" to choose, only: ${labels.join(', ') || 'nothing'}`)
     },
+    /** Drops files or folders on the first window, for the app. Paths are from the app's directory. */
+    drop: async (...paths) => { await ask('dropped', paths.join('\n')) },
+    /** Opens files or links with the app, as the desktop does. */
+    open: async (...words) => { await ask('opened', words.join('\n')) },
+    /** The addresses that the app has opened in the browser since this file of tests began. No browser opens in a test. */
+    links: () => ask('links'),
     /** The notices that the app shows: `{ number, title, body, actions }` each. The desktop shows none in a test. */
     notices: async () => (await ask('notices')).map(([number, [title, body, ...actions]]) => ({ number, title, body, actions })),
     /** Clicks the notice of this title, or one of its buttons by its id. */

@@ -929,6 +929,9 @@ impl engine.Engine for WebView2 {
         self.show_page(window)
     }
 
+    /// Only a backend in TypeScript needs it, which Windows does not have yet.
+    fn take_files(self, window: u64) {}
+
     fn evaluate(self, window: u64, script: List[u8]) uses ffi {
         let text = win32.wide(script)
         win32.tell(has(window, VIEW), VIEW_EXECUTE, List[text, 0])

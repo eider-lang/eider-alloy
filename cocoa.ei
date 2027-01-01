@@ -248,10 +248,13 @@ export fn on_press(block: u64, event: u64) -> u64 uses ffi {
 /// draggingSession:sourceOperationMaskForDraggingContext: Others get a copy.
 export fn on_carry(self: u64, selector: u64, drag: u64, context: u64) -> u64 { 1 }
 
+/// How many files the drag has for the app: none when the page is to have them.
+fn ours(view: u64, drag: u64) -> u64 uses ffi { if objc.noted(view, "alloy-files") == 0 { 0 } else { objc.get(appkit.carried(drag), "count") } }
+
 /// draggingEntered: and draggingUpdated: with files it is a copy for us, and all else is the page's.
 export fn on_drag(self: u64, selector: u64, drag: u64) -> u64 uses ffi {
     comptime if sys.OS == "macos" {
-        if objc.get(appkit.carried(drag), "count") > 0 { return 1 }
+        if ours(self, drag) > 0 { return 1 }
         objc.above(self, "draggingUpdated:", drag)
     } else { 0 }
 }
@@ -259,7 +262,7 @@ export fn on_drag(self: u64, selector: u64, drag: u64) -> u64 uses ffi {
 /// prepareForDragOperation:
 export fn on_ready(self: u64, selector: u64, drag: u64) -> i32 uses ffi {
     comptime if sys.OS == "macos" {
-        if objc.get(appkit.carried(drag), "count") > 0 || objc.above(self, "prepareForDragOperation:", drag) % 256 != 0 { 1 } else { 0 }
+        if ours(self, drag) > 0 || objc.above(self, "prepareForDragOperation:", drag) % 256 != 0 { 1 } else { 0 }
     } else { 0 }
 }
 
@@ -267,7 +270,7 @@ export fn on_ready(self: u64, selector: u64, drag: u64) -> i32 uses ffi {
 export fn on_drop(self: u64, selector: u64, drag: u64) -> i32 uses ffi {
     comptime if sys.OS == "macos" {
         let files = appkit.carried(drag)
-        if objc.get(files, "count") == 0 { return if objc.above(self, "performDragOperation:", drag) % 256 != 0 { 1 } else { 0 } }
+        if ours(self, drag) == 0 { return if objc.above(self, "performDragOperation:", drag) % 256 != 0 { 1 } else { 0 } }
         put(clib.DROP, objc.get(self, "window"), objc.get(files, "retain"), 0)
         1
     } else { 0 }
@@ -386,9 +389,10 @@ impl engine.Engine for Cocoa {
         let (w, h) = (options.width as f64, options.height as f64)
         let window = objc.send_rect(objc.get(objc.class("AlloyWindow"), "alloc"), "initWithContentRect:styleMask:backing:defer:", 0.0, 0.0, w, h, style, 2, 0)
         objc.tell(window, "setReleasedWhenClosed:", 0)
-        let view = objc.send_rect(objc.get(objc.class(if options.files { "AlloyView" } else { "WKWebView" }), "alloc"), "initWithFrame:configuration:", 0.0, 0.0, w, h, config, 0, 0)
+        let view = objc.send_rect(objc.get(objc.class("AlloyView"), "alloc"), "initWithFrame:configuration:", 0.0, 0.0, w, h, config, 0, 0)
         objc.tell(config, "release", 0)
         objc.tell(view, "setNavigationDelegate:", self.object)
+        if options.files { objc.note(view, "alloy-files", 1) }
         if host.marked("alloy_dev") && objc.is(view, "respondsToSelector:", objc.selector("setInspectable:")) { objc.tell(view, "setInspectable:", 1) } // macOS 13.3
         objc.note(window, "alloy-view", view)
         if options.backdrop == engine.Solid { objc.tell(window, "setContentView:", view) } else { reveal(window, view, w, h, options.backdrop == engine.Blurred) }
@@ -542,6 +546,8 @@ impl engine.Engine for Cocoa {
     }
 
     fn reload(self, window: u64, safe: bool) uses ffi { objc.tell(view_of(window), "reload", 0) }
+
+    fn take_files(self, window: u64) uses ffi { objc.note(view_of(window), "alloy-files", 1) }
 
     fn evaluate(self, window: u64, script: List[u8]) uses ffi {
         let pool = objc.pool()

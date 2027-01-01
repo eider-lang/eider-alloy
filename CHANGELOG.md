@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.13.1 (2027-01-01)
+
+- Notices, the tray, the clipboard and links from TypeScript (#43): `notify`, `tray`, `clipboard` and `openLink` in `backend/alloy.ts`. Each button and each entry has its function beside it (docs/typescript.md).
+- Files and folders that the user drops on a window (`windows.onDrop`) or opens with the app (`onOpen`) come to the backend as files it may use, without a grant in `alloy.toml`.
+- With `links` or `files` in `alloy.toml`, an app with a backend in TypeScript runs once: a second start goes to the first.
+- In tests, `app.drop` and `app.open` stand for the user, `app.links()` has the addresses that the app opened, and `app.menu` also chooses from the tray. No browser opens in a test any more.
+- `alloy test` no longer hands the test to an app of the same id that is running.
+
 ## 0.13.0 (2027-01-01)
 
 - Needs Eider 0.13. In your app set `eider = "0.13"`, and Alloy, `json` and `sqlite` to 0.13.0. Alloy's own functions are as they were.

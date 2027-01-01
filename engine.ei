@@ -89,6 +89,8 @@ pub trait Engine {
     fn open(self, options: Options, parent: u64, url: List[u8], bridge: List[u8]) -> u64
     fn change(self, window: u64, change: Change)
     fn state(self, window: u64) -> State
+    /// As `Options.files`, for a window that was opened without it.
+    fn take_files(self, window: u64)
     fn displays(self) -> List[Display]
     /// Of `badge` it does not know: that is the desktop's (alloy.freedesktop).
     fn offers(self) -> Offers

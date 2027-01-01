@@ -508,6 +508,8 @@ impl engine.Engine for WebKitGtk {
         unsafe { webkit_web_view_reload(view) }
     }
 
+    fn take_files(self, window: u64) uses ffi { gtk.take_files(self.gtk4, unsafe { g_object_get_data(window, "alloy-view") }, self.queue) }
+
     fn evaluate(self, window: u64, script: List[u8]) uses ffi {
         unsafe { webkit_web_view_evaluate_javascript(g_object_get_data(window, "alloy-view"), script, 0, 0, 0, 0, 0) }
     }

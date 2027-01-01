@@ -26,7 +26,7 @@ pub extern "c" fn g_filename_to_uri(path: u64, host: u64, error: u64) -> u64
 
 /// `id` is the app's name for the system, like "org.example.notes"; `name` the one for people, `program` its file, and `version`
 /// that of the app's eider.toml.
-pub type System = { id: String, name: String, program: String, version: String, stand: Option[fn(Option[Notice], i64)] }
+pub type System = { id: String, name: String, program: String, version: String, stand: Option[fn(Option[Notice], i64)], went: Option[fn(String)] }
 
 /// `actions` are buttons: an id, and what is on it. A click on the notice itself has the id "default" (`App.on_notice`).
 pub type Notice = { title: String, body: String, icon: String, actions: List[(String, String)] }
@@ -128,7 +128,13 @@ impl System {
     fn open(self, address: String) -> Result[(), String] uses ffi {
         let b = address.bytes()
         for scheme in List["https://", "http://", "mailto:"] {
-            if bytes.starts_with(b, scheme.bytes()) { return self.open_with(address) }
+            if bytes.starts_with(b, scheme.bytes()) {
+                if let Some(take) = self.went { // `alloy test`
+                    take(address)
+                    return Ok(())
+                }
+                return self.open_with(address)
+            }
         }
         Err("not an address of the web or of mail: {address}")
     }

@@ -68,6 +68,8 @@ pub type Note =
     | Offers(to: Chan[engine.Offers])
     | Sign(what: engine.Sign)
     | Notice(number: i64, text: Option[List[String]]) // in `alloy test`: its title, text, and the ids of its buttons; None takes it back
+    | TakeFiles                 // files that are dropped on a window are the app's from now on
+    | Linked(address: String)   // in `alloy test`: an address that would have been opened
     | SetTray(tray: tray.Tray)
     | Dark(on: bool)
     | Found(request: u64, file: assets.File, policy: List[u8], range: List[u8])

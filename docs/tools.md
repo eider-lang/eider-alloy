@@ -95,7 +95,9 @@ real one. It exits with 1 when a test fails. The same file runs on Linux, macOS 
 | `click(at)`, `type(at, text)`, `press(key, at)`, `find(at)` | `at` is what a control is called, its label or its text, or a CSS selector. They wait up to five seconds until it is there |
 | `see(text)`, `gone(text)`, `wait(condition)` | wait until the page shows a text, does not, or the condition holds |
 | `answer(path)`, `answer([paths])`, `answer(number)` | what the next dialog answers: files, or a button. A dialog without an answer is closed |
-| `menu(label)` | chooses an entry of the menu bar, or of a menu that the app has opened at the pointer |
+| `menu(label)` | chooses an entry of the menu bar, of a menu that the app has opened at the pointer, or of that in the tray |
+| `drop(path, ..)`, `open(path or link, ..)` | drops files on the first window, for an app that takes them, or opens them with the app |
+| `links()` | the addresses that the app has opened in the browser, since this file of tests began |
 | `picture(name)` | writes what the window shows into `target/<app>.build/pictures/`, and gives the path of the PNG |
 | `console()` | what the page has told its console in this test: `[{ level, text }]` |
 | `clipboard()`, `clipboard(text)` | the text on the clipboard, or puts one there |
@@ -109,7 +111,7 @@ are not tested. A page that is loaded again ends its tests. A program from `allo
 
 In a container, WebKit's own sandbox may not start. `WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1` turns it off; use it for tests only.
 
-In a test the app has a clipboard of its own, and the desktop shows none of its notices: the test does not touch what you are doing.
+In a test the app has a clipboard of its own, the desktop shows none of its notices, and no browser opens its links: the test does not touch what you are doing.
 
 A test that fails says where: `tests/app.test.js:5`, what the page told its console, and where a picture of the window is. With `--json` it also has the text of the page.
 
@@ -172,7 +174,7 @@ name = "Notes"
 | `linux_icon` | another one for Linux, such as an SVG. Without it Linux gets `icon`, of any size |
 | `categories`, `links`, `files` | where menus show the app, and what it opens |
 | `programs` | programs that come with the app: [below](#more-than-one-program) |
-| `backend`, `backend_allow` | commands in TypeScript, and what they may reach: [typescript.md](typescript.md) |
+| `backend`, `backend_allow` | commands in TypeScript, and what they may reach. With `links` or `files` such an app runs once: [typescript.md](typescript.md) |
 | `build`, `dev`, `dev_url` | how the page is built, and its dev server |
 
 `alloy schema` gives them as a JSON schema, for editors. The version is that of `eider.toml`, and `app.system().version` in the code.

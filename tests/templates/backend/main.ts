@@ -1,7 +1,8 @@
 // The backend of scripts/templates.sh, in place of the template's.
 import { spawnSync } from 'node:child_process'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { backend, checked, dialog, dirs, event, menu, refuse, windows } from './alloy'
+import { backend, checked, clipboard, dialog, dirs, event, menu, notify, onOpen, openLink, refuse, tray, windows } from './alloy'
+import type { Notice } from './alloy'
 
 await new Promise((go) => setTimeout(go, 200)) // calls wait for it
 let stopped = 0
@@ -21,6 +22,12 @@ windows.onClosing((window) => {
   if (!chosen.startsWith('asked')) chosen = `asked ${heard}`
   return window.name !== 'kept' || !keeps
 })
+windows.onDrop(async ({ files, folders }, window) => {
+  await files[0].write(`${await files[0].text()}, dropped on ${window.name}`)
+  chosen = `${await files[0].text()} beside ${await folders[0].list()}`
+})
+onOpen(async ({ files, links, words }) => { chosen = `opened ${files.map((f) => f.name)} ${links} ${words}` })
+let notice: Notice | undefined
 const told = event<{ n: number }>()
 // What Zod and others make
 const aged = {
@@ -98,6 +105,21 @@ export default backend({
     hear(kind: string) {
       heard = kind
     },
+    async copy(text: string) {
+      const before = await clipboard.text()
+      await clipboard.write({ 'text/plain': text, 'image/png': new Uint8Array([0, 255]) })
+      return [before ?? null, [...(await clipboard.read('image/png'))!], (await clipboard.read('text/html')) ?? null]
+    },
+    async remind(body: string) {
+      notice = await notify({
+        title: 'Tea', body, run: () => { chosen = 'the notice' },
+        actions: [{ label: 'Later', id: 'later', run: () => { chosen = 'later' } }],
+      })
+    },
+    enough: () => notice!.withdraw(),
+    browse: (address: string) => openLink(address),
+    icon: () => tray.set({ icon: 'mail-unread', items: [{ label: 'New note', run: (window) => { chosen = `new in ${window.name}` } }, 'line', 'quit'] }),
+    has: () => tray.there(),
     release() {
       keeps = false
     },

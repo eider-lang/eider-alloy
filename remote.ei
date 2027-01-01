@@ -58,6 +58,32 @@ pub type Display = { name: String, x: i32, y: i32, width: i32, height: i32, scal
 @[derive(Serialize, Deserialize, Typed)]
 pub type Offers = { above: bool, clear: bool, blurred: bool, badge: bool }
 
+/// A notice. Each of `actions` is an id and what is on the button.
+@[derive(Serialize, Deserialize, Typed)]
+pub type Tell = { title: String, body: String, icon: String, actions: List[List[String]] }
+
+@[derive(Serialize, Deserialize, Typed)]
+pub type Clicked = { number: i64, action: String }
+
+/// What is on the clipboard as one kind, in base64.
+@[derive(Serialize, Deserialize, Typed)]
+pub type Part = { kind: String, data: String }
+
+@[derive(Serialize, Deserialize, Typed)]
+pub type Icon = { icon: String, items: List[Row] }
+
+/// What was dropped on `window`, or opened with the app. `words` are neither files nor links.
+@[derive(Serialize, Deserialize, Typed)]
+pub type Given = { window: String, files: List[Picked], folders: List[Picked], links: List[String], words: List[String] }
+
+/// Whether `word` is an address like `notes://open/7`. One letter is a drive of Windows.
+pub fn is_link(word: String) -> bool {
+    let b = word.bytes()
+    let mut i: usize = 0
+    while i < b.len() && (b[i] >= 97 && b[i] <= 122 || b[i] >= 65 && b[i] <= 90 || i > 0 && (b[i] >= 48 && b[i] <= 57 || b[i] == 43 || b[i] == 45 || b[i] == 46)) { i = i + 1 }
+    i > 1 && i < b.len() && b[i] == 58
+}
+
 pub fn items(rows: List[Row]) -> Result[List[menu.Item], String] {
     let (all, end) = level(rows, 0, 0)?
     Ok(all)

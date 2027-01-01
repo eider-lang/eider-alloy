@@ -101,6 +101,35 @@ test('its dialogs, and the files that the user has chosen', async (app) => {
   same(await alloy.invoke('question'), -1)
 })
 
+test('files that are dropped or opened, and links', async (app) => {
+  const chosen = (wanted) => app.wait(async () => (await alloy.invoke('chosen')) === wanted, wanted)
+  await app.drop('CHOSEN/a.txt', 'CHOSEN/sub')
+  await chosen('new, dropped on main beside new.txt')
+  await app.open('CHOSEN/a.txt', 'notes://open/7', 'other')
+  await chosen('opened a.txt notes://open/7 other')
+  await alloy.invoke('browse', 'https://example.com/?a=1&b')
+  await fails('crash', alloy.invoke('browse', 'file:///etc/passwd'), 'not an address of the web')
+  same(await app.links(), ['https://example.com/?a=1&b'])
+})
+
+test('the clipboard, notices and the tray', async (app) => {
+  const chosen = (wanted) => app.wait(async () => (await alloy.invoke('chosen')) === wanted, wanted)
+  same(await alloy.invoke('copy', 'ä\n'), [null, [0, 255], null])
+  same(await app.clipboard(), 'ä\n')
+  await alloy.invoke('remind', 'is ready')
+  same((await app.notices()).map(({ title, body, actions }) => [title, body, actions]), [['Tea', 'is ready', ['later']]])
+  await app.notice('Tea')
+  await chosen('the notice')
+  await app.notice('Tea', 'later')
+  await chosen('later')
+  await alloy.invoke('enough')
+  same(await app.notices(), [])
+  await alloy.invoke('icon')
+  await app.menu('New note')
+  await chosen('new in main')
+  same(typeof (await alloy.invoke('has')), 'boolean')
+})
+
 test('its windows', async (app) => {
   same(await alloy.invoke('looks', 'kept'), null)
   same(await alloy.invoke('second', 'kept'), 500)

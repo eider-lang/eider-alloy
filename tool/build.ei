@@ -186,7 +186,8 @@ fn windows(name: String) -> bool {
 /// What the program knows of itself (alloy/host.ei, `about`), for the assembler.
 fn known(a: App, build: String) -> String {
     let may = strings.join(strings.fields(a.about.backend_allow), " ")
-    quoted("{a.about.id}\n{a.about.version}\n{a.about.name}\n{build}\n{may}")
+    let opens = if a.about.backend.len() > 0 && a.about.links.len() + a.about.files.len() > 0 { "opens" } else { "" }
+    quoted("{a.about.id}\n{a.about.version}\n{a.about.name}\n{build}\n{may}\n{opens}")
 }
 
 /// The script of the backend (bao.ei), in the program. It stands where `about` does.

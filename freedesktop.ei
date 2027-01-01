@@ -84,13 +84,17 @@ pub fn begin(s: system.System, wants: Wants, queue: u64) -> List[fn()] uses ffi 
             if let Err(why) = s.want_shortcuts() { host.complain("alloy: {why}") }
         })
     }
-    if wants.tray {
-        b.listen(DBUS, DBUS, "NameOwnerChanged", WATCHER, queue)
-        let item = b.offer(String.from(tray.ITEM), tray.ITEM_XML, "org.kde.StatusNotifierItem", queue)
-        let menu = b.offer(String.from(tray.MENU), tray.MENU_XML, "com.canonical.dbusmenu", queue)
-        work.push(enter_tray())
-    }
+    if wants.tray { work.push(take_tray(queue)) }
     work
+}
+
+/// Makes the icon and its menu known, once. What it gives is to be done in a task.
+pub fn take_tray(queue: u64) -> fn() uses ffi {
+    let b = bus.session()
+    b.listen(DBUS, DBUS, "NameOwnerChanged", WATCHER, queue)
+    let item = b.offer(String.from(tray.ITEM), tray.ITEM_XML, "org.kde.StatusNotifierItem", queue)
+    let menu = b.offer(String.from(tray.MENU), tray.MENU_XML, "com.canonical.dbusmenu", queue)
+    enter_tray()
 }
 
 fn enter_tray() -> fn() uses ffi {

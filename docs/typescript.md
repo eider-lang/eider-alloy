@@ -4,7 +4,7 @@
 alloy new react notes --typescript    # or html, vue, solid, svelte, preact, lit
 ```
 
-The app's commands, streams and events are then in `backend/main.ts`, and it opens windows, menus and dialogs from there. `main.ei` has the first window and the rest of the desktop. This runs on **Linux and
+The app's commands, streams and events are then in `backend/main.ts`, and so are windows, menus, dialogs, notices and the tray. `main.ei` has the first window. This runs on **Linux and
 on macOS with Apple silicon, not on Windows yet**.
 
 ```ts
@@ -151,6 +151,46 @@ its `path`. A folder gives what is in it by names like `sub/a.txt`, and nothing 
 
 If the backend starts again, all this is asked again by its code: a menu is set once more, and a window that is open comes to the front.
 
+## Files and links that the user opens or drops
+
+```ts
+import { onOpen, openLink, windows } from './alloy'
+
+windows.onDrop(async ({ files, folders }, window) => { for (const file of files) await add(await file.text()) })
+
+onOpen(({ files, folders, links, words }) => { .. })   // also what the app was started with
+
+await openLink('https://example.com')   // in the user's browser or mail program: https, http and mailto
+```
+
+Files and folders are like those from a dialog: the backend may use them, and needs no grant. Once `windows.onDrop` is called, the pages no longer see files that are dropped on them.
+
+What the system opens with the app is in `alloy.toml`: `links = "notes"` for `notes://..`, and `files = "text/markdown"`. With one of them the app runs once: a second start hands what it was given to
+the first, whose window comes to the front. **Anybody can make a link**: check what is in it, and never use it as an address, a path or a command.
+
+## Notices, the tray and the clipboard
+
+```ts
+import { clipboard, notify, tray, windows } from './alloy'
+
+const notice = await notify({ title: 'Saved', body: '3 notes', run: () => show(), actions: [{ label: 'Undo', run: () => undo() }] })
+await notice.withdraw()
+
+await tray.set({ icon: 'mail-unread', items: [{ label: 'New note', run: () => add() }, 'line', 'quit'], run: (window) => window.show() })
+
+await clipboard.write('Milk')     // or { 'text/plain': .., 'text/html': .., 'image/png': bytes }
+const text = await clipboard.text()             // undefined without one
+const picture = await clipboard.read('image/png')
+```
+
+`notify` fails on a desktop that shows no notices. `icon` in the tray is the path of a picture, or a name: of the icon theme on Linux, of an SF Symbol on macOS. To change the icon or its menu, call `tray.set` again.
+
+An app that stays in the tray hides its window where others close it. **GNOME shows no tray without an extension**, so ask first:
+
+```ts
+if (await tray.there()) await windows.onClosing((window) => { window.hide(); return false })
+```
+
 ## What it may reach
 
 The backend reads and writes the app's own directories, `dirs.data`, `dirs.config`, `dirs.cache` and `dirs.state`, and **nothing else**: no other files, no network, no other programs.
@@ -177,7 +217,8 @@ would allow it. bao, which runs the backend, refuses these calls by itself; wher
 - All that `backend/main.ts` imports, also from `node_modules`, becomes one script inside your program. Packages with native code (`.node` files) do not work.
 - If it ends, its calls fail and it starts again, up to three times within a minute. It ends with the app.
 - `alloy dev` starts only the backend again when its code changes. The window stays as it is, and so does what the page has in memory.
-- `alloy test` tests it like any other command, with directories of their own for each test file. `app.answer` answers its dialogs, and `app.menu('Open…')` chooses from its menus.
+- `alloy test` tests it like any other command, with directories of their own for each test file. `app.answer` answers its dialogs, `app.menu('Open…')` chooses from its menus, and `app.drop`, `app.open`,
+  `app.notice` and `app.clipboard` are the user for the rest ([Tests](tools.md#tests)).
 
 ## What it costs
 
@@ -187,4 +228,5 @@ An app without a backend in TypeScript has none of that.
 
 ## Not there yet
 
-The tray, notices, the clipboard, links that the browser opens, files that are dropped on a window or opened with the app, and Windows, the system ([#43](https://github.com/eider-lang/eider-alloy/issues/43)). Until then those are in `main.ei`.
+Windows, the system ([#43](https://github.com/eider-lang/eider-alloy/issues/43)). Settings of the system, shortcuts that work in other apps, secrets, files dragged out of a page and updates are in `main.ei`
+([system.md](system.md)).

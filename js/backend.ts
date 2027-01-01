@@ -164,6 +164,17 @@ export class AppWindow {
   }
 }
 
+/** What the user has dropped on a window, or opened with the app. What is here the backend may use, like what was chosen in a dialog. */
+export interface Dropped { files: PickedFile[]; folders: PickedFolder[] }
+export interface Opened extends Dropped {
+  /** Links of the app's own, `notes://open/7`. Anybody can make one: check what is in it. */
+  links: string[]
+  /** What else the app was started with. */
+  words: string[]
+}
+
+let dropped: ((what: Dropped, window: AppWindow) => unknown) | undefined
+let opened: ((what: Opened) => unknown) | undefined
 let closing: ((window: AppWindow) => boolean | Promise<boolean>) | undefined
 
 export const windows = {
@@ -190,6 +201,11 @@ export const windows = {
     closing = may
     return ask('do', 'closing')
   },
+  /** Called with the files that the user drops on a window. From then on the pages do not see such a drop. */
+  onDrop(run: (what: Dropped, window: AppWindow) => unknown) {
+    dropped = run
+    return ask('do', 'files')
+  },
 }
 
 /** An entry, a menu in the menu, or what the system names and does itself. */
@@ -200,6 +216,7 @@ export type MenuItem =
 
 type Runs = Map<string, ((window: AppWindow) => unknown) | undefined>
 const bar: Runs = new Map()
+const inTray: Runs = new Map()
 const popped: Runs = new Map()
 
 function rows(items: MenuItem[], runs: Runs, begin: string, deep = 0): object[] {
@@ -223,6 +240,74 @@ export const menu = {
   /** Changes the entry with this `id`. A click changes no check mark: the app does, here. */
   change: (id: string, { enabled, checked }: { enabled?: boolean; checked?: boolean }) =>
     ask('do', 'mark', { id: `ts:${id}`, enabled: enabled ?? null, checked: checked ?? null }),
+}
+
+let onIcon: ((window: AppWindow) => unknown) | undefined
+
+/** The app's icon in the tray, or in the menu bar of macOS. */
+export const tray = {
+  /**
+   * Shows it, or changes it. `icon` is the path of a picture or a name: of the icon theme on Linux, of an SF Symbol on macOS. `run` is for a click
+   * on the icon; the window is the first one that is open.
+   */
+  set({ icon, items = [], run }: { icon: string; items?: MenuItem[]; run?: (window: AppWindow) => unknown }) {
+    inTray.clear()
+    onIcon = run
+    return ask('do', 'tray', { icon, items: rows(items, inTray, 'ts:in:') })
+  },
+  /** Whether this desktop has one: GNOME does not without an extension. Ask before you hide the only window. */
+  there: () => ask<boolean>('ask', 'has_tray'),
+}
+
+const clicks = new Map<number, Map<string, (() => unknown) | undefined>>()
+
+/** A notice that the desktop shows. */
+export class Notice {
+  readonly #number: number
+  constructor(number: number) { this.#number = number }
+  /** Takes it back. */
+  withdraw() {
+    clicks.delete(this.#number)
+    return ask('ask', 'withdraw', this.#number)
+  }
+}
+
+/** Shows a notice of the desktop. `run` is for a click on it; `id` is how a test names a button, otherwise its label. */
+export async function notify({ title, body = '', icon = '', actions = [], run }: {
+  title: string; body?: string; icon?: string; run?: () => unknown; actions?: { label: string; id?: string; run?: () => unknown }[]
+}): Promise<Notice> {
+  const all = new Map(actions.map((a) => [a.id ?? a.label, a.run]))
+  const number = await ask<number>('ask', 'notify', { title, body, icon, actions: actions.map((a) => [a.id ?? a.label, a.label]) })
+  clicks.set(number, all.set('default', run))
+  for (const old of clicks.keys()) if (clicks.size > 200) clicks.delete(old) // most are never clicked
+  return new Notice(number)
+}
+
+/** The system's clipboard. Kinds are media types: 'text/plain', 'text/html', 'image/png'. */
+export const clipboard = {
+  /** undefined when there is no text on it. */
+  async text(): Promise<string | undefined> {
+    const data = await clipboard.read('text/plain')
+    return data && new TextDecoder().decode(data)
+  },
+  async read(kind: string): Promise<Uint8Array | undefined> {
+    const data = await ask<string | null>('ask', 'clip', kind)
+    return data === null ? undefined : new Uint8Array(Buffer.from(data, 'base64'))
+  },
+  /** A text, or one thing in several kinds for the other program to choose from: `{ 'text/plain': .., 'text/html': .. }`. */
+  write: (what: string | Record<string, string | Data>) =>
+    ask('do', 'copy', Object.entries(typeof what === 'string' ? { 'text/plain': what } : what).map(([kind, data]) => ({ kind, data: plain(data) }))),
+}
+
+/** Opens an address in the user's browser or mail program: https, http and mailto, and no other. */
+export const openLink = (address: string | URL) => ask('ask', 'link', String(address))
+
+/**
+ * Called with files and links that the user opens with the app, also those that it was started with. alloy.toml says which, in `files` and `links`. The app then
+ * runs once: a second start hands what it was given to the first, whose window comes to the front.
+ */
+export function onOpen(run: (what: Opened) => unknown): void {
+  opened = run
 }
 
 type Found = { id: string; name: string; path: string }
@@ -293,9 +378,17 @@ export const dialog = {
 /** Ends the app. `windows.onClosing` is not asked. */
 export const quit = () => ask('do', 'quit')
 
+interface Given { window: string; files: Found[]; folders: Found[]; links: string[]; words: string[] }
+const picked = ({ files, folders }: Pick<Given, 'files' | 'folders'>): Dropped => ({ files: files.map((f) => new PickedFile(f)), folders: folders.map((f) => new PickedFolder(f)) })
+
 /** What the app asks of this file: what has happened on the desktop. */
 const happened: Record<string, (value: any) => unknown> = {
-  menu: async ([id, window]: [string, string]) => { await (bar.get(id) ?? popped.get(id))?.(new AppWindow(window)) },
+  menu: async ([id, window]: [string, string]) => {
+    await (id === 'tray' ? onIcon : bar.get(id) ?? popped.get(id) ?? inTray.get(id))?.(new AppWindow(window))
+  },
+  notice: async ({ number, action }: { number: number; action: string }) => { await clicks.get(number)?.get(action)?.() },
+  files: async ({ window, files, folders }: Given) => { await dropped?.(picked({ files, folders }), new AppWindow(window)) },
+  opened: async ({ files, folders, links, words }: Given) => { await opened?.({ ...picked({ files, folders }), links, words }) },
   closing: async (window: string) => (await closing?.(new AppWindow(window))) !== false,
 }
 
