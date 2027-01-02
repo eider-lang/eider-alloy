@@ -2,13 +2,13 @@
 
 ## When not to choose Alloy
 
-- **You need macOS or Windows today.** Alloy runs on Linux, and on macOS only as a [first version](macos.md). The others run on all three.
+- **Your users have an Intel Mac, or Windows on ARM and a core in TypeScript.** Alloy runs on Linux, [macOS](macos.md) with Apple silicon and [Windows](on-windows.md), and every change is tested on all three, but the last two are younger: their pages say what nobody has tried yet.
 - **You need phones.** Tauri has them; Alloy does not plan them before 1.0.
 - **The page must look the same everywhere.** Electron brings its own Chromium. Alloy, like Tauri, shows the page in the system's engine.
 - **You need a plugin that exists.** Both others have years of them. Alloy has one, an example.
 - **You want something settled.** Alloy is young, has few users, and changes between releases; the changelog says what breaks.
 - **Your team knows JavaScript or Rust and does not want another language.** Commands and most of the desktop can be in [TypeScript](typescript.md), but the first window, secrets and updates are in Eider.
-- **It has to be accessible, and proven so.** The page is as accessible as WebKitGTK makes it; `alloy test` finds [the usual mistakes](tools.md#can-everyone-use-it) in it, but nobody has tested Alloy with a screen reader.
+- **It has to be accessible, and proven so.** The page is as accessible as the system's engine makes it; `alloy test` finds [the usual mistakes](tools.md#can-everyone-use-it) in it, but nobody has tested Alloy with a screen reader.
 
 ## What corresponds to what
 
@@ -26,12 +26,12 @@
 | Secrets | `safeStorage` | a plugin | `system.keep` and `secret` |
 | Files of the app's own scheme | `protocol.handle` | `register_uri_scheme_protocol` | `app.provide` |
 | Development | a tool such as Electron Forge | `tauri dev` | `alloy dev` |
-| Packages | a tool such as electron-builder | `tauri build` | `alloy package`: deb and rpm |
-| Updates on Linux | through the package manager | the updater plugin | `app.updates`: [shipping.md](shipping.md#updates) |
+| Packages | a tool such as electron-builder | `tauri build` | `alloy package`: deb and rpm, app and dmg, and an installer for Windows: [shipping.md](shipping.md) |
+| Updates | `autoUpdater`, on Linux through the package manager | the updater plugin | `app.updates`: [shipping.md](shipping.md#updates) |
 | Tests in the real app | Playwright, WebdriverIO | tauri-driver | `alloy test` |
 | Global shortcuts | `globalShortcut` | a plugin | `app.shortcut`, where the desktop has the portal for it |
 | Dragging files out | `webContents.startDrag` | a package | `window.drag` |
-| Printing, spell checking, downloads | yes | partly | **only what WebKitGTK does by itself** |
+| Printing, spell checking, downloads | yes | partly | **only what the system's engine does by itself** |
 | AppImage, Flatpak, Snap | yes | yes | **missing** |
 
 The sources for what is said about the others are in [research.md](research.md); their names of functions were written down in December 2026.

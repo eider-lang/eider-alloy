@@ -24,11 +24,12 @@ jobs:
       - name: Install Eider
         env:
           GH_TOKEN: ${{ github.token }}
-          EIDER_VERSION: 0.14.0
+          EIDER_VERSION: 0.14.2
         run: |
           curl -fsSL --retry 5 -o "$RUNNER_TEMP/install.sh" "https://raw.githubusercontent.com/eider-lang/eider-lang/v$EIDER_VERSION/install.sh"
           sh "$RUNNER_TEMP/install.sh" --version "$EIDER_VERSION" --toolchain-version "$EIDER_VERSION"
           echo "$HOME/.eider/bin" >> "$GITHUB_PATH"
+      - run: sh scripts/alloy.sh doctor
       - name: The smoke test's app, built by alloy
         run: sh tests/macos/smoke.sh
       - name: alloy test, dev, page and crash

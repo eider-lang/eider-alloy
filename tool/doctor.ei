@@ -1,13 +1,17 @@
 //! `alloy doctor`: what this machine lacks to build and run apps, and the command that installs it.
 
+import core.sys
+import std.error
 import std.fs
+import std.io
 import std.strings
 import alloy_tool.build
 import alloy_tool.run
 import alloy_tool.setup
 import alloy_tool.win
 
-type Finding = { what: String, ok: bool, needed: bool, detail: String, fix: String }
+/// `fix` is the command that installs it, or what to do; `packages` what of it a package manager has.
+type Finding = { what: String, ok: bool, needed: bool, detail: String, fix: String, packages: String }
 
 /// The system's family by /etc/os-release: "fedora", "debian", "arch", "suse" or "".
 fn family(release: String) -> str {
@@ -26,14 +30,46 @@ fn family(release: String) -> str {
     ""
 }
 
-private fn install(system: str, fedora: str, debian: str, arch: str, suse: str) -> String {
-    match system {
-        "fedora" => "sudo dnf install {fedora}"
-        "debian" => "sudo apt install {debian}"
-        "arch" => "sudo pacman -S {arch}"
-        "suse" => "sudo zypper install {suse}"
-        _ => "install {fedora}"
+private fn packed(system: str, what: String, ok: bool, needed: bool, detail: String, fedora: str, debian: str, arch: str, suse: str) -> Finding {
+    let (by, names) = match system {
+        "fedora" => ("sudo dnf install", fedora)
+        "debian" => ("sudo apt install", debian)
+        "arch" => ("sudo pacman -S", arch)
+        "suse" => ("sudo zypper install", suse)
+        _ => ("install", fedora)
     }
+    Finding(what, ok, needed, detail, "{by} {names}", if by == "install" { String.from("") } else { String.from(names) })
+}
+
+private fn own(what: String, ok: bool, needed: bool, detail: String, fix: str) -> Finding { Finding(what, ok, needed, detail, String.from(fix), String.from("")) }
+
+/// Installs all that is needed and missing, and says each command before it runs. Whether nothing is missing now.
+fn install() -> Result[bool, error.Failure] uses io, fs, net {
+    let system = family(fs.read_text("/etc/os-release".bytes()).unwrap_or(String.from("")))
+    let mut names: List[String] = List.new()
+    for f in look() {
+        if f.ok || !f.needed { continue }
+        if f.packages.len() > 0 { names.push(f.packages) } else if f.what == String.from("Eider") { return error.fail("Eider first: {f.fix}") } else { let code = told(f.fix)? }
+    }
+    if names.len() > 0 {
+        let root = run.said(run.words(List["id", "-u"])).unwrap_or(String.from("")) == String.from("0\n")
+        let who = if root { "" } else { "sudo " }
+        let all = strings.join(names, " ")
+        let code = told(match system {
+            "fedora" => "{who}dnf install -y {all}"
+            "debian" => "{who}apt-get update -q && {who}apt-get install -y {all}"
+            "arch" => "{who}pacman -S --needed --noconfirm {all}"
+            _ => "{who}zypper --non-interactive install {all}"
+        })?
+    }
+    let mut good = true
+    for f in look() { good = good && (f.ok || !f.needed) }
+    Ok(good)
+}
+
+private fn told(command: String) -> Result[i32, error.Failure] uses io, fs, net {
+    io.outln("alloy: {command}".bytes())
+    run.loud(win.shell(command), String.from("."))
 }
 
 /// The path of a library that the linker of this system knows, or "".
@@ -65,44 +101,61 @@ private fn webview2() -> String uses io, fs, net {
 
 private fn look_on_windows() -> List[Finding] uses io, fs, net {
     let mut out: List[Finding] = List.new()
-    let eider = run.said(run.words(List["eider", "eiderc", "--version"]))
-    out.push(Finding(String.from("Eider"), eider.is_some(), true, first_line(eider), String.from("see github.com/eider-lang/eider-lang")))
+    out.push(eider())
     let clang = run.said(run.words(List["clang", "--version"]))
     let tools = clang.is_some() && run.has("windres")
-    out.push(Finding(String.from("clang and windres, of LLVM-MinGW"), tools, true, first_line(clang), String.from("winget install MartinStorsjo.LLVM-MinGW.UCRT")))
+    out.push(own(String.from("clang and windres, of LLVM-MinGW"), tools, true, first_line(clang), "eider toolchain clang"))
     let page = webview2()
-    out.push(Finding(String.from("WebView2"), page.len() > 0, true, page, String.from("winget install Microsoft.EdgeWebView2Runtime")))
+    out.push(own(String.from("WebView2"), page.len() > 0, true, page, "winget install Microsoft.EdgeWebView2Runtime"))
     let node = run.said(run.words(List["node", "--version"]))
-    out.push(Finding(String.from("Node, for pages with a web framework"), node.is_some() && run.has("npm"), false, first_line(node), String.from("winget install OpenJS.NodeJS.LTS")))
+    out.push(own(String.from("Node, for pages with a web framework"), node.is_some() && run.has("npm"), false, first_line(node), "winget install OpenJS.NodeJS.LTS"))
     let maker = setup.nsis()
-    out.push(Finding(String.from("NSIS, for alloy package exe"), maker.is_some(), false, maker.unwrap_or(String.from("")), String.from("winget install NSIS.NSIS")))
+    out.push(own(String.from("NSIS, for alloy package exe"), maker.is_some(), false, maker.unwrap_or(String.from("")), "winget install NSIS.NSIS"))
     out
+}
+
+private fn eider() -> Finding uses io, fs, net {
+    let there = run.said(run.words(List["eider", "eiderc", "--version"]))
+    own(String.from("Eider"), there.is_some(), true, first_line(there), "mise use -g github:eider-lang/eider-lang, or see https://github.com/eider-lang/eider-lang#get-started")
+}
+
+private fn look_on_mac() -> List[Finding] uses io, fs, net {
+    let clang = if run.said(run.words(List["xcode-select", "-p"])).is_some() { run.said(run.words(List["clang", "--version"])) } else { None } // without them clang only opens a window
+    let node = run.said(run.words(List["node", "--version"]))
+    List[eider(), own(String.from("clang, of Apple's command line tools"), clang.is_some(), true, first_line(clang), "xcode-select --install"),
+        own(String.from("Node, for pages with a web framework"), node.is_some() && run.has("npm"), false, first_line(node), "brew install node")]
 }
 
 fn look() -> List[Finding] uses io, fs, net {
     if win.on() { return look_on_windows() }
+    if sys.OS == "macos" { return look_on_mac() }
     let system = family(fs.read_text("/etc/os-release".bytes()).unwrap_or(String.from("")))
     let mut out: List[Finding] = List.new()
-    let eider = run.said(run.words(List["eider", "eiderc", "--version"]))
-    out.push(Finding(String.from("Eider"), eider.is_some(), true, first_line(eider), String.from("mise use -g github:eider-lang/eider-lang, or see https://github.com/eider-lang/eider-lang#get-started")))
+    out.push(eider())
     let clang = run.said(run.words(List["clang", "--version"]))
-    out.push(Finding(String.from("clang"), clang.is_some(), true, first_line(clang), install(system, "clang lld", "clang lld", "clang lld", "clang lld")))
+    out.push(packed(system, String.from("clang"), clang.is_some(), true, first_line(clang), "clang lld", "clang lld", "clang lld", "clang lld"))
 
     let mut cache = run.said(run.words(List["ldconfig", "-p"]))
     if cache.is_none() { cache = run.said(run.words(List["/sbin/ldconfig", "-p"])) }
     let libraries = cache.unwrap_or(String.from(""))
     let six = library(libraries, "libwebkitgtk-6.0.so.4")
     let four = library(libraries, "libwebkit2gtk-4.1.so.0")
-    out.push(Finding(String.from("WebKitGTK 6.0 (GTK 4)"), six.len() > 0, four.len() == 0, six, install(system, "webkitgtk6.0", "libwebkitgtk-6.0-4", "webkitgtk-6.0", "libwebkitgtk-6_0-4")))
-    out.push(Finding(String.from("WebKitGTK 4.1 (GTK 3)"), four.len() > 0, six.len() == 0, four, install(system, "webkit2gtk4.1", "libwebkit2gtk-4.1-0", "webkit2gtk-4.1", "libwebkit2gtk-4_1-0")))
+    // Either will do. An app takes 6.0 when it is there; some older systems have only the other.
+    let old = six.len() == 0 && (four.len() > 0 || (system == "debian" && run.said(run.words(List["apt-cache", "show", "libwebkitgtk-6.0-4"])).is_none() && run.said(run.words(List["apt-cache", "show", "libwebkit2gtk-4.1-0"])).is_some()))
+    if old { out.push(packed(system, String.from("WebKitGTK 4.1, the web engine"), four.len() > 0, true, four, "webkit2gtk4.1", "libwebkit2gtk-4.1-0", "webkit2gtk-4.1", "libwebkit2gtk-4_1-0")) } else {
+        out.push(packed(system, String.from("WebKitGTK 6.0, the web engine"), six.len() > 0, true, six, "webkitgtk6.0", "libwebkitgtk-6.0-4", "webkitgtk-6.0", "libwebkitgtk-6_0-4"))
+    }
 
     let node = run.said(run.words(List["node", "--version"]))
-    out.push(Finding(String.from("Node, for pages with a web framework"), node.is_some() && run.has("npm"), false, first_line(node), install(system, "nodejs npm", "nodejs npm", "nodejs npm", "nodejs npm")))
+    out.push(packed(system, String.from("Node, for pages with a web framework"), node.is_some() && run.has("npm"), false, first_line(node), "nodejs npm", "nodejs npm", "nodejs npm", "nodejs npm"))
     let screen = build.variable("WAYLAND_DISPLAY").len() > 0 || build.variable("DISPLAY").len() > 0
-    out.push(Finding(String.from("A desktop to open windows on"), screen, false, build.variable("XDG_CURRENT_DESKTOP"), String.from("run apps in a desktop session")))
+    if screen { out.push(own(String.from("A desktop to open windows on"), true, false, build.variable("XDG_CURRENT_DESKTOP"), "")) } else {
+        // A server, a container, an agent's machine: `alloy dev` and `alloy test` make a display that nobody sees.
+        out.push(packed(system, String.from("Xvfb and dbus-run-session, for there is no desktop here"), run.has("Xvfb") && run.has("dbus-run-session"), true, String.from(""), "xorg-x11-server-Xvfb dbus-daemon", "xvfb dbus", "xorg-server-xvfb dbus", "xorg-x11-server-Xvfb dbus-1-daemon"))
+    }
     if fs.exists("/proc/driver/nvidia/version".bytes()) {
         let what = if build.variable("WAYLAND_DISPLAY").len() > 0 { "__NV_DISABLE_EXPLICIT_SYNC=1" } else { "WEBKIT_DISABLE_DMABUF_RENDERER=1" }
-        out.push(Finding(String.from("NVIDIA's driver"), true, false, "apps set {what}, for faults of WebKitGTK with it", String.from("")))
+        out.push(own(String.from("NVIDIA's driver"), true, false, "apps set {what}, for faults of WebKitGTK with it", ""))
     }
     out
 }

@@ -7,9 +7,17 @@ cd notes
 alloy dev
 ```
 
-The installer builds the command on your machine, into `~/.local/share/alloy` and `~/.local/bin`. It needs [Eider](https://github.com/eider-lang/eider-lang) 0.14 and
-clang. `alloy doctor` says what else is missing, with the command that installs it. In a checkout of Alloy, `sh scripts/alloy.sh` is the same command.
+## Install
+The installer builds the command on your machine, into `~/.local/share/alloy` and `~/.local/bin`. What is missing it offers to install, and asks first:
 
+- [Eider](https://github.com/eider-lang/eider-lang) 0.14, with Eider's own installer, which checks its signature, into `~/.eider`. One that you have, from mise for instance, is used as it is.
+- clang and the web engine, WebKitGTK 6.0 or 4.1, with the system's package manager and `sudo`. No development packages. macOS and Windows have the engine.
+- On a machine without a desktop, such as a container: Xvfb, for a display that nobody sees.
+
+`curl .. | sh -s -- --deps` does all of it without a question, for scripts and agents. Later, `alloy doctor` says what is missing and `alloy doctor --install` gets it.
+[Windows](on-windows.md) needs Eider first. In a checkout of Alloy, `sh scripts/alloy.sh` is the same command.
+
+## Commands
 | | |
 |---|---|
 | `alloy new <framework> <directory>` | an app from a template. It uses Alloy's release from GitHub; in a checkout, or with `--local`, the Alloy beside the command. `--typescript`: with its commands in TypeScript ([typescript.md](typescript.md)) |
@@ -23,7 +31,8 @@ clang. `alloy doctor` says what else is missing, with the command that installs 
 | `alloy package deb`, `rpm`, `app`, `dmg`, `exe` | a package for the system: [shipping.md](shipping.md) |
 | `alloy key`, `alloy release` | signed updates: [shipping.md](shipping.md#updates) |
 | `alloy caps` | which package can reach files, the network, C and the like |
-| `alloy doctor`, `alloy schema`, `alloy version` | |
+| `alloy doctor` | what is missing on this machine, and the command that installs it; with `--install` it runs them |
+| `alloy schema`, `alloy version` | |
 
 They take the app's directory as an argument, or use the one you are in. `--json` makes all but `dev` and `run` answer in one line for other
 programs; code that does not build then has a list `problems`, with the file, line, message and fix of each. `alloy new` writes an `AGENTS.md` that tells coding agents

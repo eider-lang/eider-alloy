@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.14.3 (2027-01-02)
+
+- From nothing to an open window in three commands, tried on a fresh Fedora 44 and Ubuntu 24.04 (#23). `install.sh` offers to install what is missing, after one question: Eider, with its own installer and in the version that this Alloy needs, clang, and the system's web engine. `| sh -s -- --deps` does not ask, for scripts and agents.
+- `alloy doctor --install` runs the commands that `alloy doctor` shows. Of the two WebKitGTKs it asks for one only, on a machine without a desktop for Xvfb too, and on a Mac for what a Mac needs: it used to ask for WebKitGTK there.
+- The installed `alloy` finds Eider in `~/.eider` also when that is not in your PATH. On Windows it uses the clang that Eider 0.14.2 brings along, so LLVM-MinGW need not be installed by itself.
+- The pages that said that Alloy is mostly for Linux say what is so now: [compare.md](docs/compare.md), [reference.md](docs/reference.md).
+
 ## 0.14.2 (2027-01-02)
 
 - Can everyone use the app? `await app.accessible()` in a test, and `alloy page accessible` for the app that `alloy dev` runs, find what keeps people out who use a screen reader or only the keyboard, or see less well: controls without a name, things to click that the Tab key does not reach, text that is too pale, and pictures that nothing describes. Each comes with its place and a way to fix it ([tools.md](docs/tools.md#can-everyone-use-it), #47). It needs no package, and is in no program that you ship.

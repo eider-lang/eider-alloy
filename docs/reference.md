@@ -1,6 +1,6 @@
 # What works, and what is planned
 
-The state of Alloy on Linux, in full. A first version runs on macOS ([macos.md](macos.md)) and on Windows ([on-windows.md](on-windows.md)).
+The state of Alloy on Linux, in full. Nearly all of it is on macOS and Windows too; [macos.md](macos.md) and [on-windows.md](on-windows.md) say what differs and what nobody has tried there. Each change is tested on all three.
 
 ## What works
 
@@ -13,7 +13,7 @@ The state of Alloy on Linux, in full. A first version runs on macOS ([macos.md](
 - Typed commands: arguments, answers and errors are Eider types, checked when a call arrives, and the build writes them as
   TypeScript, so that a page that disagrees with its backend does not compile. Also streams, events, cancelling with an
   `AbortSignal`, and binary data without JSON: [commands.md](commands.md).
-- Commands, streams, events, windows, menus, dialogs, notices, the tray and the clipboard in TypeScript, in a process that reaches only the app's own directories unless you say more; on Linux and macOS: [typescript.md](typescript.md).
+- Commands, streams, events, windows, menus, dialogs, notices, the tray and the clipboard in TypeScript, in a process that reaches only the app's own directories unless you say more; not on Windows on ARM: [typescript.md](typescript.md).
 - Several windows, with a title bar of your own if you like, and a word in whether one may close: [windows.md](windows.md).
 - Menus, dialogs, the clipboard and dropped files: [desktop.md](desktop.md).
 - Notices, the tray, links, one running app, settings, secrets, the theme and more: [system.md](system.md).

@@ -1,17 +1,8 @@
 # macOS
 
 A first version ([#28](https://github.com/eider-lang/eider-alloy/issues/28)), for macOS 11 and later on Apple silicon. Intel Macs are not supported. The smoke test runs on macOS 15 and 27,
-with real keys and a real pointer. It needs Eider 0.14, with [mise](https://mise.jdx.dev):
-
-```sh
-mise use -g github:eider-lang/eider-lang
-```
-
-mise offers a release about a day after it is made; `--minimum-release-age 0s` gets it at once. Or without mise:
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/eider-lang/eider-lang/v0.14.0/install.sh | sh -s -- --toolchain-version 0.14
-```
+with real keys and a real pointer. [Install it](tools.md#install) as on Linux. The web engine is part of
+macOS, so all it needs is Eider and Apple's command line tools, and the installer offers both.
 
 **Build apps again that Eider 0.11.0 or 0.11.1 has built for macOS.** With those a program can end without a word, rarely, when one of its threads ends
 ([eider-lang#311](https://github.com/eider-lang/eider-lang/issues/311)).

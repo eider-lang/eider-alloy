@@ -1,7 +1,14 @@
 # Windows
 
 A first version ([#29](https://github.com/eider-lang/eider-alloy/issues/29)), for Windows 10 and 11 with WebView2, which Windows 11 has. It is tested on Windows 11 with an x86-64
-processor. It needs an Eider that runs on Windows, LLVM-MinGW, and a shell such as Git's for the scripts here; `alloy doctor` says what is missing.
+processor. [Install it](tools.md#install) from a shell such as Git's (`winget install Git.Git`), after Eider, in PowerShell:
+
+```powershell
+irm https://github.com/eider-lang/eider-lang/releases/latest/download/install.ps1 -OutFile install.ps1
+powershell -ExecutionPolicy Bypass -File install.ps1 -Toolchain
+```
+
+Eider brings its own clang, LLVM-MinGW, which Alloy uses as well; one in your PATH comes first. `alloy doctor` says what is missing, and `alloy doctor --install` gets it.
 
 **Works:** `alloy new`, `build`, `run`, `dev`, `test`, `caps`, `release` and `package exe`, an installer ([shipping.md](shipping.md#windows)); windows, commands, streams, events and binary data; files and scopes; the clipboard; the menu bar, shortcuts
 and menus at the pointer; dialogs for files and messages; files dropped on a window and dragged out of one; windows above all others, clear or blurred; a badge and progress on the button in the taskbar; updates; settings, secrets, links that open the app, starting with the login, and a second

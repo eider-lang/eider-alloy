@@ -24,18 +24,13 @@ jobs:
       run:
         shell: bash
     env:
-      EIDER_VERSION: 0.14.0
+      EIDER_VERSION: 0.14.2
     steps:
       - name: Keep line ends
         run: git config --global core.autocrlf false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: LLVM-MinGW
-        run: |
-          curl -fsSL --retry 5 -o "$RUNNER_TEMP/fetch.sh" "https://raw.githubusercontent.com/eider-lang/eider-lang/v$EIDER_VERSION/scripts/fetch-llvm-mingw.sh"
-          sh "$RUNNER_TEMP/fetch.sh" "$RUNNER_TEMP/llvm-mingw"
-          cygpath -w "$RUNNER_TEMP/llvm-mingw/bin" >> "$GITHUB_PATH"
       - name: Eider
         env:
           GH_TOKEN: ${{ github.token }}
@@ -43,6 +38,9 @@ jobs:
           curl -fsSL --retry 5 -o "$RUNNER_TEMP/install.ps1" "https://raw.githubusercontent.com/eider-lang/eider-lang/v$EIDER_VERSION/install.ps1"
           powershell -ExecutionPolicy Bypass -File "$(cygpath -w "$RUNNER_TEMP/install.ps1")" -Version "$EIDER_VERSION" -ToolchainVersion "$EIDER_VERSION"
           cygpath -w "$HOME/.eider/bin" >> "$GITHUB_PATH"
+          # Its own clang, which Alloy uses too
+          "$HOME/.eider/bin/eider.exe" toolchain clang
+          cygpath -w "$HOME/.eider/llvm-mingw/bin" >> "$GITHUB_PATH"
       - name: NSIS
         if: matrix.run == 'package'
         run: choco install nsis -y --no-progress

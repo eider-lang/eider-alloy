@@ -6,15 +6,15 @@ Windows.** In the family of Tauri and Electron: the page runs in the system's we
 [Guide](docs/guide.md) · [Coming from Tauri or Electron](docs/compare.md) · [Security](docs/security.md) · [What works](docs/reference.md)
 
 > [!WARNING]
-> **Early: a prototype.** Linux has the most; first versions run on macOS with Apple silicon ([what works](docs/macos.md)) and Windows
-> ([what works](docs/on-windows.md)), and each change is tested on all three. Like Eider it is alpha, and releases can break your
+> **Alpha.** It runs on Linux, macOS with Apple silicon ([what works](docs/macos.md)) and Windows ([what works](docs/on-windows.md)), and each
+> change is tested on all three; Linux has had the most use. Like Eider it is young, and releases can break your
 > code. The [open issues](https://github.com/eider-lang/eider-alloy/issues) are the roadmap. iOS and Android are not planned before 1.0.
 
-- **Small programs.** The page is packed into the program and shown by the system's WebKitGTK, so no browser is shipped. The example is
+- **Small programs.** The page is packed into the program and shown by the system's web engine, so no browser is shipped. The example is
   about 560 KB.
 - **Commands with types.** A page calls Eider functions. The build writes their types as TypeScript, so a page that disagrees with its
   backend does not compile.
-- **Or commands, windows, menus, notices and the tray in TypeScript**, with Node's modules, in a process that reaches only the app's own directories unless you say more. On Linux and macOS: [typescript.md](docs/typescript.md).
+- **Or commands, windows, menus, notices and the tray in TypeScript**, with Node's modules, in a process that reaches only the app's own directories unless you say more: [typescript.md](docs/typescript.md).
 - **A closed page.** It runs only the app's own scripts, calls only registered commands and cannot leave the app, without any setting.
 - **Your framework, or none.** React, Vue, Solid 2, Svelte, Preact, Lit and Angular are each tested in a real window, with hot reload.
 - **It keeps running.** Handlers run beside each other and never on the UI thread. One that crashes rejects its call, and the app goes on.
@@ -22,23 +22,19 @@ Windows.** In the family of Tauri and Electron: the page runs in the system's we
 
 ## Get started
 
-You need [Eider](https://github.com/eider-lang/eider-lang#get-started) 0.14, `mise use -g github:eider-lang/eider-lang`, and clang to build. To run, WebKitGTK 6.0 or 4.1:
-`webkitgtk6.0` or `webkit2gtk4.1` on Fedora, `libwebkitgtk-6.0-4` or `libwebkit2gtk-4.1-0` on Debian and Ubuntu. No development packages.
+From nothing to an open window, on Linux and macOS:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/eider-lang/eider-alloy/main/install.sh | sh
-alloy doctor
-```
-
-The first command builds `alloy` on your machine and puts it into `~/.local/bin`. `alloy doctor` says what is missing, and what installs it.
-
-An app of your own, from a template (`html`, `react`, `vue`, `solid`, `svelte`, `preact` or `lit`):
-
-```sh
-alloy new html hello       # with --typescript its commands are in TypeScript
+curl -fsSL https://raw.githubusercontent.com/eider-lang/eider-alloy/main/install.sh | sh && export PATH="$HOME/.local/bin:$PATH"
+alloy new html hello       # or react, vue, solid, svelte, preact, lit; with --typescript its commands are in TypeScript
 cd hello && alloy dev      # opens the app and follows your changes
-alloy build                # target/hello, a single program
 ```
+
+The first line builds `alloy` on your machine and puts it into `~/.local/bin`. It asks before it installs what is missing: Eider, clang and the system's web engine. `| sh -s -- --deps` does
+not ask. [Windows](docs/on-windows.md) needs Eider first. Later, `alloy doctor` says what is missing. If you have [mise](https://mise.jdx.dev), get Eider with it before:
+`mise use -g github:eider-lang/eider-lang`; with `--minimum-release-age 0s` also a version of today.
+
+`alloy build` then makes `target/hello`, a single program.
 
 `ALLOY_CONSOLE=1` prints the page's console to the terminal.
 

@@ -55,7 +55,7 @@ fn help() -> String {
         "  alloy caps [directory]              which package can reach files, the network, C ..",
         "                 --check                  fails when that is more than alloy.caps says",
         "                 --accept                 writes alloy.caps",
-        "  alloy doctor                        what this machine lacks, and what installs it",
+        "  alloy doctor                        what this machine lacks, and what installs it; with --install it does",
         "  alloy schema                        a JSON schema of alloy.toml, for editors",
         "  alloy version",
         "",
@@ -101,7 +101,7 @@ fn main() uses io, fs, net, clock {
     if args.len() > 0 { args.remove(0) } // the program
     let json = flags.contains(String.from("--json"))
     for f in flags {
-        let known = List["--json", "--all", "--check", "--accept", "--local", "--typescript", "--dev", "--help", "--version"]
+        let known = List["--json", "--all", "--check", "--accept", "--local", "--install", "--typescript", "--dev", "--help", "--version"]
         let mut fine = false
         for k in known { fine = fine || f == String.from(k) }
         for k in List["--window=", "--in=", "--log="] { fine = fine || strings.starts_with(f, k) }
@@ -123,6 +123,12 @@ fn main() uses io, fs, net, clock {
     } else if what == String.from("schema") {
         io.outln(manifest.schema().bytes())
     } else if what == String.from("doctor") {
+        if flags.contains(String.from("--install")) {
+            match doctor.install() {
+                Ok(good) => {}
+                Err(e) => { fail(json, "{e}") }
+            }
+        }
         doctor_(json)
     } else if what == String.from("key") {
         if args.len() < 2 { fail(json, String.from("alloy key <file>")) }

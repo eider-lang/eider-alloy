@@ -1,18 +1,17 @@
 # From nothing to an app that updates itself
 
 This builds Notes, a small app that keeps notes, searches them and exports them. The finished one is [examples/notes](../examples/notes); CI builds it and
-runs its tests. You need Linux, and no Eider: what is new is said as it comes.
+runs its tests. You need Linux, macOS or Windows, and to know no Eider: what is new is said as it comes.
 
 ## 1. Start
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/eider-lang/eider-alloy/main/install.sh | sh
-alloy doctor              # says what is missing, and what installs it
 alloy new html notes      # or react, vue, solid, svelte, preact, lit
 cd notes && alloy dev
 ```
 
-`web/` is the page, plain HTML and JavaScript here. `main.ei` is the app's core, in Eider. `alloy dev` follows changes of both.
+The first line offers to install what is missing; [more about that](tools.md#install). `web/` is the page, plain HTML and JavaScript here. `main.ei` is the app's core, in Eider. `alloy dev` follows changes of both.
 
 ## 2. A command
 
