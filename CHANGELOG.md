@@ -4,6 +4,7 @@
 
 - Backends in TypeScript run on Windows too, on x64 (#43), with the same code: commands, streams, events, windows, menus, dialogs, notices, the tray, and files that are dropped or opened. An installer brings bao and its licences.
 - Files that the user has picked can be read and written in parts on Windows: `file.reader()` and `file.writer()`, and `scope.File.reader` and `writer` in Eider.
+- `alloy test` begins when the page has loaded and its first timers have run. It began a moment before, and could click what did not listen yet, as with jQuery's `$(..)`.
 
 ## 0.14.0 (2027-01-01)
 

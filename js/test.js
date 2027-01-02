@@ -86,6 +86,9 @@ DRIVE
     if (JSON_WANTED) return tell('line', JSON.stringify({ file: `tests/${file}`, test: name, ok: !error, ...(error && { error: why, line: place, page: text().slice(0, 2000), console: lines, picture: shown }) }))
     return tell('line', `${error ? 'FAIL' : 'ok  '} ${file}: ${name ? `${name}${error ? ': ' : ''}` : ''}${error ? why : ''}${place ? ` (tests/${file}:${place})` : ''}${lines.map((l) => `\n       console: ${l.level}: ${l.text.replaceAll('\n', '\n         ')}`).join('')}${shown ? `\n       picture: ${shown}` : ''}`)
   }
+  // The app asks for the tests at DOMContentLoaded. Many pages listen to clicks only in a timer after it (`$(..)` of jQuery) or at `load`.
+  if (document.readyState !== 'complete') await Promise.race([new Promise((done) => addEventListener('load', done, { once: true })), pause(5000)])
+  await pause(50)
   let failed = 0
   try { await define((name, run) => tests.push({ name, run })) } catch (error) {
     failed++

@@ -178,7 +178,7 @@ private fn apple(name: String) -> bool {
 
 /// Whether a function is one of Windows: its own begin with a capital, as elsewhere only those of macOS do that are named here, and the rest are of its C library.
 private fn windows(name: String) -> bool {
-    for own in List["_close", "_commit", "_read", "_wgetenv", "_wopen", "_write", "lstrlenW", "memcpy_s"] { if name == String.from(own) { return true } }
+    for own in List["_close", "_commit", "_read", "_wgetenv", "_wopen", "_write", "closesocket", "lstrlenW", "memcpy_s"] { if name == String.from(own) { return true } }
     let b = name.bytes()
     b.len() > 0 && b[0] >= 65 && b[0] <= 90 && !apple(name)
 }
