@@ -113,6 +113,8 @@ jobs:
       # As the README says, on a system without Eider, clang and a desktop
       - name: From nothing to an open window
         run: |
+          # the README's command starts with curl, which Ubuntu does not bring along
+          command -v curl || { apt-get update -qq && apt-get install -y -qq --no-install-recommends curl ca-certificates; }
           sh install.sh --here --deps
           export PATH="$HOME/.local/bin:$PATH"
           cd /tmp && alloy new html hello --local && cd hello && alloy test

@@ -31,7 +31,7 @@ cd hello && alloy dev      # opens the app and follows your changes
 ```
 
 The first line builds `alloy` on your machine and puts it into `~/.local/bin`. It asks before it installs what is missing: Eider, clang and the system's web engine. `| sh -s -- --deps` does
-not ask. [Windows](docs/on-windows.md) needs Eider first. Later, `alloy doctor` says what is missing. If you have [mise](https://mise.jdx.dev), get Eider with it before:
+not ask. A new Ubuntu has no curl yet: `sudo apt install curl`. [Windows](docs/on-windows.md) needs Eider first. Later, `alloy doctor` says what is missing. If you have [mise](https://mise.jdx.dev), get Eider with it before:
 `mise use -g github:eider-lang/eider-lang`; with `--minimum-release-age 0s` also a version of today.
 
 `alloy build` then makes `target/hello`, a single program.
