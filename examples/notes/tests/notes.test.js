@@ -7,6 +7,7 @@ const add = async (app, text) => {
 test('adds, finds and deletes notes', async (app) => {
   await add(app, 'Milk')
   await add(app, 'Bread')
+  await app.accessible()
   await app.type('Search', 'Mil')
   await app.gone('Bread')
   await app.click('Delete Milk')

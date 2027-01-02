@@ -39,6 +39,7 @@ fn help() -> String {
         "                 look                     its text and its controls",
         "                 click <at>, type <at> <text>, press <key> [at], wait <text>",
         "                 picture <file.png>       what it looks like",
+        "                 accessible [except]      what keeps people from using it with a screen reader or without a mouse, and the fix",
         "                 console                  what the page has told its console",
         "                 call <command> [json]    calls a command of the app",
         "                 eval <javascript>        the value of an expression",

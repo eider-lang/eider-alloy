@@ -79,7 +79,7 @@ if [ "$(uname)" != Linux ]; then echo "skip a display that does not start: this 
 says "the same as JSON, with the line and the page" '^{"ok":false,"tests":\[.*{"file":"tests/bad.test.js","test":"sees nothing","ok":false,"error":"waited .* the page has .*Greet.*","line":1,"page":".*"picture":".*/pictures/bad-sees-nothing.png"' 1 test "$T/tested" --json
 says "an app without tests" "no files that end in .test.js" 1 test "$here/examples/hello"
 # ALLOY_TRACE names the calls
-{ echo stores; sed -e '/^DRIVE$/{' -e "r $here/js/drive.js" -e d -e '}' "$here/js/test.js"; echo "test('stores', async (app) => { await alloy.invoke('store.set', { key: 'k', value: 'v' }) })"; } > "$T/script.js"
+{ echo stores; sed -e '/^DRIVE$/{' -e "r $here/js/drive.js" -e d -e '}' "$here/js/test.js" | sed -e '/^ACCESS$/{' -e "r $here/js/access.js" -e d -e '}'; echo "test('stores', async (app) => { await alloy.invoke('store.set', { key: 'k', value: 'v' }) })"; } > "$T/script.js"
 printf '#!/bin/sh\nexport ALLOY_TRACE=1 ALLOY_TEST="%s/script.js"\n"%s"; code=$?; echo ended; exit $code\n' "$T" "$notes/target/notes.build/test" > "$T/traced"; chmod +x "$T/traced"
 in_window stores "$T/traced" "$engine" "$engine" || { cat "$T/stores/out"; fail=1; }
 # (on a slow machine a call waits, and the line says so)
@@ -105,7 +105,7 @@ mkdir -p "$T/app/tests" "$T/app/target/chosen" && cp "$here/tests/dev/desk.test.
 printf 'of a' > "$T/app/target/chosen/a.txt"; printf 'of b' > "$T/app/target/chosen/b.txt"; echo no > "$T/app/target/outside.txt"
 got=$(alloy test "$T/app" 2>&1); code=$?
 printf '%s\n' "$got" | grep "^ok"
-if [ $code = 1 ] && [ "$(printf '%s\n' "$got" | grep -c '^ok')" = 8 ] && printf '%s\n' "$got" | grep -q 'console: error: something odd'; then echo "ok   alloy test: files, clipboard, notices, time and console"; else echo "FAIL alloy test: files, clipboard, notices, time and console (exit $code): $got"; fail=1; fi
+if [ $code = 1 ] && [ "$(printf '%s\n' "$got" | grep -c '^ok')" = 9 ] && printf '%s\n' "$got" | grep -q 'console: error: something odd'; then echo "ok   alloy test: files, clipboard, notices, time and console"; else echo "FAIL alloy test: files, clipboard, notices, time and console (exit $code): $got"; fail=1; fi
 for p in desk-the-page desk-fails-to-see-what-it-tells; do
   [ "$(head -c 4 "$T/app/target/app.build/pictures/$p.png" | tail -c 3)" = PNG ] && echo "ok   alloy test: $p.png" || { echo "FAIL alloy test: no $p.png"; fail=1; }
 done
@@ -129,6 +129,7 @@ for e in $engine; do
   says "$e: and says what else there is" 'the page has .*"Again"' 1 page click Agian "--in=$T/app"
   says "$e: it calls a command" '^{"ok":true,"value":"two 0.3.7"}$' 0 page call word null --json "--in=$T/app"
   says "$e: and Eider's cryptography" '"value":"32 186 173"' 0 page call digest '"abc"' --json "--in=$T/app"
+  says "$e: who cannot use the page, and how to fix it" '"problems":\[{"rule":"language".*"fix":"<html lang=' 1 page accessible --json "--in=$T/app"
   says "$e: it runs JavaScript" '^42$' 0 page eval '6 * 7' "--in=$T/app"
   says "$e: or says that it is none" 'this is no JavaScript' 1 page eval '6 *' "--in=$T/app"
   got=$(alloy page eval 'void setTimeout(() => missing.at)' "--in=$T/app"; sleep 0.3)

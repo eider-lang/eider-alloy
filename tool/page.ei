@@ -12,10 +12,13 @@ import alloy_tool.dev
 import alloy_tool.say
 
 /// The verbs: how many words follow, at least and at most.
-fn verbs() -> List[(str, usize, usize)] { List[("look", 0, 0), ("click", 1, 1), ("type", 2, 2), ("press", 1, 2), ("wait", 1, 1), ("console", 0, 0), ("calls", 0, 0), ("call", 1, 2), ("eval", 1, 1), ("picture", 1, 1)] }
+fn verbs() -> List[(str, usize, usize)] { List[("look", 0, 0), ("click", 1, 1), ("type", 2, 2), ("press", 1, 2), ("wait", 1, 1), ("accessible", 0, 1), ("console", 0, 0), ("calls", 0, 0), ("call", 1, 2), ("eval", 1, 1), ("picture", 1, 1)] }
 
 /// What stands on a line of its own, with something else there.
 fn filled(text: String, mark: str, with: String) -> String { strings.replace(text, "\n{mark}\n", "\n{with}\n") }
+
+/// js/drive.js, whole.
+fn driver(home: String) -> Result[String, error.Failure] uses io, fs { Ok(filled(fs.read_text("{home}/js/drive.js".bytes())?, "ACCESS", fs.read_text("{home}/js/access.js".bytes())?)) }
 
 /// The answer, and whether it is a good one.
 fn ask(a: build.App, home: String, window: String, words: List[String], json: bool) -> Result[(bool, String), error.Failure] uses io, fs, net, clock {
@@ -36,7 +39,7 @@ fn ask(a: build.App, home: String, window: String, words: List[String], json: bo
         what = utf8.lossy(fs.absolute(words[1].bytes())?)
         let gone = fs.remove_all(what.bytes())
     } else {
-        let page = filled(fs.read_text("{home}/js/page.js".bytes())?, "DRIVE", fs.read_text("{home}/js/drive.js".bytes())?)
+        let page = filled(fs.read_text("{home}/js/page.js".bytes())?, "DRIVE", driver(home)?)
         what = strings.replace(page, "'FORMAT'", if json { "'json'" } else { "'text'" })
         what = filled(what, "CODE", if verb == String.from("eval") { words[1] } else { String.from("0") })
         what = strings.replace(what, "= WORDS\n", "= {say.texts(words)}\n")

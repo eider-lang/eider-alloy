@@ -27,4 +27,5 @@ test('it asks for a passphrase', async (app) => {
   await app.click('Encrypt')
   await app.click('#btn_encrypt')
   await app.see('Passphrase is required')
+  await app.accessible()
 })

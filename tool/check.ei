@@ -46,7 +46,7 @@ fn run_all(a: build.App, home: String, json: bool) -> Result[(bool, String), err
     let built = build.build(a, build.Test)?
     let mut good = true
     let mut found: List[String] = List.new()
-    let mut around = page.filled(fs.read_text("{home}/js/test.js".bytes())?, "DRIVE", fs.read_text("{home}/js/drive.js".bytes())?)
+    let mut around = page.filled(fs.read_text("{home}/js/test.js".bytes())?, "DRIVE", page.driver(home)?)
     around = strings.replace(strings.replace(strings.replace(around, "'FORMAT'", if json { "'json'" } else { "'text'" }), "'PICTURES'", say.text("{a.out}/pictures")), "'LINES'", "{strings.lines(around).len()}")
     let old = fs.remove_all("{a.out}/pictures".bytes())
     let pictures = fs.mkdir_all("{a.out}/pictures".bytes())?

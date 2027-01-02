@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.14.2 (2027-01-02)
+
+- Can everyone use the app? `await app.accessible()` in a test, and `alloy page accessible` for the app that `alloy dev` runs, find what keeps people out who use a screen reader or only the keyboard, or see less well: controls without a name, things to click that the Tab key does not reach, text that is too pale, and pictures that nothing describes. Each comes with its place and a way to fix it ([tools.md](docs/tools.md#can-everyone-use-it), #47). It needs no package, and is in no program that you ship.
+- The test of a new app has that check, and `AGENTS.md` tells coding agents about it.
+
 ## 0.14.1 (2027-01-01)
 
 - Backends in TypeScript run on Windows too, on x64 (#43), with the same code: commands, streams, events, windows, menus, dialogs, notices, the tray, and files that are dropped or opened. An installer brings bao and its licences.

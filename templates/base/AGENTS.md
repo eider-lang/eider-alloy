@@ -31,6 +31,7 @@ alloy page look                    # the text, and the controls with the names t
 alloy page type Name Ada
 alloy page click Greet             # then prints what the page has become, and what the console said
 alloy page picture /tmp/app.png    # what it looks like
+alloy page accessible              # what keeps people from using it with a screen reader or without a mouse, and how to fix it
 alloy page console
 alloy page calls                   # what the page called: arguments, times, errors, and what still runs
 alloy page call greet '"Ada"'      # a command of the core, with its argument as JSON
@@ -47,6 +48,7 @@ RULES
 - Eider has no implicit conversions, and a function says what it can reach: one that writes files needs `uses fs`. The compiler's `fix:` and `help:` lines are right.
 - `alloy.caps`, if it is there, is what the app's packages may reach. Ask before you run `alloy caps --accept`.
 HELPERS- Add a test to `tests/` for each thing that a user can do. A test that fails has a picture of the window; look at it. A test can also answer dialogs, read the clipboard and notices, and set the time: [Tests](https://github.com/eider-lang/eider-alloy/blob/main/docs/tools.md#tests).
+- Everyone has to be able to use the page: call `await app.accessible()` in the tests, also where a dialog or an error is open. It says how to fix what it finds.
 - For files that the user chooses use `window.pick(..)` in the core, not paths from the page.
 
 More: [commands](https://github.com/eider-lang/eider-alloy/blob/main/docs/commands.md), [windows](https://github.com/eider-lang/eider-alloy/blob/main/docs/windows.md),

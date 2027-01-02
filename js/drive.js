@@ -32,7 +32,21 @@
     try { return every(at).find(visible) } catch { return undefined }
   }
 
+  const problems = (
+ACCESS
+  )(every, visible)
+  const told = (all) => `${all.length === 1 ? 'one thing keeps' : `${all.length} things keep`} people from using this page with a screen reader, the keyboard, or weak eyes:${all.map((p) => `
+  ${p.element}${p.text ? ` "${p.text}"` : ''}${p.more ? `, and ${p.more} more like it` : ''}
+    ${p.why}
+    at: ${p.at}
+    fix: ${p.fix}`).join('')}`
+
   const app = {
+    /** Fails when something keeps people from using the page as it is now who have a screen reader or only a keyboard, or see less well. `except` is a CSS selector of what to leave out. */
+    async accessible(except) {
+      const all = await problems(except)
+      if (all.length) throw Object.assign(new Error(told(all)), { problems: all })
+    },
     /** The element, once it is there and can be seen. */
     find: (at) => until(`"${at}"`, () => locate(at)),
     async click(at) {

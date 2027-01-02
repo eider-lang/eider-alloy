@@ -8,7 +8,7 @@
 - **You need a plugin that exists.** Both others have years of them. Alloy has one, an example.
 - **You want something settled.** Alloy is young, has few users, and changes between releases; the changelog says what breaks.
 - **Your team knows JavaScript or Rust and does not want another language.** Commands and most of the desktop can be in [TypeScript](typescript.md), but the first window, secrets and updates are in Eider.
-- **It has to be accessible, and proven so.** The page is as accessible as WebKitGTK makes it; nobody has tested Alloy with a screen reader.
+- **It has to be accessible, and proven so.** The page is as accessible as WebKitGTK makes it; `alloy test` finds [the usual mistakes](tools.md#can-everyone-use-it) in it, but nobody has tested Alloy with a screen reader.
 
 ## What corresponds to what
 

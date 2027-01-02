@@ -33,6 +33,7 @@ DRIVE
     type: (at, what) => after(() => app.type(at, what)),
     press: (key, at) => after(() => app.press(key, at)),
     wait: (what) => after(() => app.see(what)),
+    accessible: async (except) => { await app.accessible(except); return { value: 'nothing found. A try with a screen reader and without a mouse finds more.' } },
     console: () => ({ console: heard() }),
     calls: () => ({ calls: window[Symbol.for('alloy.calls')]?.list ?? [] }),
     call: async (command, argument) => ({ value: await window.alloy.invoke(command, argument === undefined ? undefined : JSON.parse(argument)) }),
@@ -55,7 +56,7 @@ CODE
   }
   let answer
   try { answer = { ok: true, ...await verbs[verb](...words) } } catch (error) {
-    answer = { ok: false, error: error?.message ?? String(error), kind: error?.kind }
+    answer = { ok: false, error: error?.message ?? String(error), kind: error?.kind, problems: error?.problems }
   }
   let out
   const form = 'FORMAT' === 'json' ? JSON.stringify : written

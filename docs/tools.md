@@ -68,6 +68,7 @@ Hello, Ada.
 | `look` | the text of the page, and its controls by the names that the others take |
 | `click <at>`, `type <at> <text>`, `press <key> [at]`, `wait <text>` | as in [tests](#tests). They print the page as it is afterwards, and what the console said meanwhile |
 | `picture <file.png>` | what can be seen of the page |
+| `accessible [except]` | what keeps people from using it, and how to fix that: [below](#can-everyone-use-it). It exits with 1 when there is something |
 | `console` | the last 500 lines |
 | `calls` | the last 500 calls to the app: argument, time, sizes and error, and those that still run. With `--json` the answers too |
 | `call <command> [json]` | calls a command of the app |
@@ -104,6 +105,7 @@ real one. It exits with 1 when a test fails. The same file runs on Linux, macOS 
 | `notices()` | the notices that the app shows: `[{ number, title, body, actions }]` |
 | `notice(title)`, `notice(title, button)` | clicks one, or one of its buttons by its id |
 | `clock('2030-12-24T18:00')` | from now on it is that time for `Date` in the page, until the test ends. Timers, and the time in the core, go on as always |
+| `accessible()`, `accessible(except)` | fails when something keeps people from using the page as it is now: [below](#can-everyone-use-it). `except` is a CSS selector of what to leave out |
 | `equal(got, wanted)` | compares two values as JSON |
 
 `alloy.invoke` is there too, for tests of the core alone. Clicks and keys are events of the page, not of a real mouse and keyboard, so the browser's own keys, menus and window borders
@@ -114,6 +116,34 @@ In a container, WebKit's own sandbox may not start. `WEBKIT_DISABLE_SANDBOX_THIS
 In a test the app has a clipboard of its own, the desktop shows none of its notices, and no browser opens its links: the test does not touch what you are doing.
 
 A test that fails says where: `tests/app.test.js:5`, what the page told its console, and where a picture of the window is. With `--json` it also has the text of the page.
+
+### Can everyone use it?
+Many people use an app with a screen reader, without a mouse, or with weak eyes. `app.accessible()` in a test, and `alloy page accessible` while `alloy dev` runs, look at the page as it
+is at that moment:
+
+```text
+2 things keep people from using this page with a screen reader, the keyboard, or weak eyes:
+  <button class="icon">, and 3 more like it
+    it has no name: a screen reader says only what kind of control it is
+    at: #notes > li:nth-of-type(1) > button
+    fix: text in it, or aria-label="what it does" when it shows only an icon
+  <p class="hint"> "Nothing here yet"
+    its text is #999999 on #ffffff, a contrast of 2.84; it needs 4.5 to be read
+    at: body > main > p
+    fix: a text color such as #757575, or another background
+```
+
+| `rule` | |
+|---|---|
+| `name` | a control without a name |
+| `keyboard` | what can be clicked, but not reached with the Tab key |
+| `hidden` | what the Tab key reaches, but a screen reader does not |
+| `contrast` | text that is too pale for its background, by the numbers of WCAG 2 AA |
+| `picture`, `label` | a picture that nothing describes, and a label for a field that is not there |
+| `language`, `title` | a page that says neither |
+
+With `--json`, `alloy page accessible` has them as a list `problems`, each with its `rule`, `at`, `why` and `fix`. It tells only what is surely wrong: text on a picture or a gradient, for one, is left out. So
+"nothing found" is a beginning, not a proof. Open what opens (a menu, a dialog, an error) and check again there, and try the app once with a screen reader and without the mouse.
 
 ## Crashes
 
