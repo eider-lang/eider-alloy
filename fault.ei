@@ -101,12 +101,14 @@ fn install() uses ffi {
 
 /// Elsewhere than on Windows: `call` gets these signals. With `room`, what was there before is kept in it.
 private fn handle(call: u64, numbers: List[i32], room: u64) uses ffi {
-    // struct sigaction: with where it happened, on the stack for signals.
-    let new = unsafe { g_malloc0(256) }
-    put(new, call)
-    comptime if sys.OS == "macos" { put(new + 8, 65 * 4294967296) } else { put(new + 136, 134217732) }
-    for number in numbers { let set = unsafe { sigaction(number, new, if room == 0 { 0 } else { before(room, number) }) } }
-    unsafe { g_free(new) }
+    comptime if sys.OS != "windows" {
+        // struct sigaction: with where it happened, on the stack for signals.
+        let new = unsafe { g_malloc0(256) }
+        put(new, call)
+        comptime if sys.OS == "macos" { put(new + 8, 65 * 4294967296) } else { put(new + 136, 134217732) }
+        for number in numbers { let set = unsafe { sigaction(number, new, if room == 0 { 0 } else { before(room, number) }) } }
+        unsafe { g_free(new) }
+    }
 }
 
 /// ILL, TRAP, ABRT, FPE, BUS and SEGV.
