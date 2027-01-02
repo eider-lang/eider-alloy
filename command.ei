@@ -16,19 +16,58 @@ import core.sys
 import json
 import std.atomic
 import std.serialization
+import std.sync
 import std.task
 import alloy.types
 
 /// One call from the page.
-type Call = { gone: atomic.Atomic, window: String }
+type Call = { gone: atomic.Atomic, window: String, clock: Option[fn() -> i64], steps: sync.Lock[List[Step]] }
 
-fn call(window: String) -> Call { Call(atomic.new(0), window) }
+/// A part of a handler's work, all of one name together. Times in microseconds.
+type Step = { name: String, times: i64, took: i64, longest: i64 }
+
+/// How many names of steps a call keeps. More are mostly a name with a number in it.
+private const STEPS: usize = 50
+
+/// `clock` gives microseconds; without one nobody looks at the steps, and they are not timed.
+fn call(window: String, clock: Option[fn() -> i64]) -> Call { Call(atomic.new(0), window, clock, sync.lock(List.new())) }
+
+/// Ends with the block that it is in: what the work gives may be nothing, which no variable can hold.
+private type Timing = { of: Call, name: str, from: i64 }
+
+impl Drop for Timing {
+    fn drop(inout self) {
+        if let Some(read) = self.of.clock {
+            let took = read() - self.from
+            self.of.took(Step(String.from(self.name), 1, took, took))
+        }
+    }
+}
 
 impl Call {
     /// Whether nobody waits for the answer any more: the page cancelled the call, was left, or the app is ending.
     /// A handler that takes long should look, and return.
     fn cancelled(self) -> bool { self.gone.load(atomic.SeqCst) != 0 }
     fn cancel(self) { self.gone.store(1, atomic.SeqCst) }
+
+    /// Does a part of the work, and gives what it gives: `let rows = call.step("query", || db.query(sql))?`. `alloy dev` and ALLOY_TRACE then
+    /// say how long it took and how often it was done, so that a slow call shows what was slow in it. In a released app it costs nothing.
+    fn step[R](self, name: str, work: fn() -> R) -> R {
+        let timing = Timing(self, name, if let Some(read) = self.clock { read() } else { 0 })
+        work()
+    }
+
+    fn took(self, s: Step) {
+        self.steps.modify(|inout all: List[Step]| -> () {
+            for i in 0..all.len() {
+                if all[i].name == s.name {
+                    all[i] = Step(s.name, all[i].times + s.times, all[i].took + s.took, if s.longest > all[i].longest { s.longest } else { all[i].longest })
+                    return
+                }
+            }
+            if all.len() < STEPS { all.push(s) }
+        })
+    }
 }
 
 /// Where a stream's handler sends its values.
@@ -46,6 +85,8 @@ impl[T: serialization.Serialize + types.Typed] Sink[T] {
         }
     }
     fn cancelled(self) -> bool { self.of.cancelled() }
+    /// As `Call.step`.
+    fn step[R](self, name: str, work: fn() -> R) -> R { self.of.step(name, work) }
 }
 
 /// A handler without its types: JSON in, JSON or a failure out. `push` takes the values of a stream.

@@ -1,11 +1,13 @@
 // scripts/tools.sh changes WORD while `alloy dev` runs this.
 import alloy
 import alloy.assets
+import alloy.command
 import alloy.dialog
 import alloy.scope
 import alloy.system
 import alloy.types
 import core.crypto
+import core.os
 import std.env
 import std.fs
 import std.serialization
@@ -17,6 +19,15 @@ const WEB: List[u8] = comptime embed_dir("web")
 type Text = { id: String, text: String }
 
 const WORD: str = "one"
+
+fn busy(ms: i64) -> u64 uses clock {
+    let until = os.time_mono_ns() + ms * 1000000
+    let mut n: u64 = 0
+    while os.time_mono_ns() < until { n = (n + 1) % 1000003 }
+    n
+}
+
+fn deep(n: i64) -> i64 { if n == -1 { 0 } else { 1 + deep(n + 1) % 7 } }
 
 extern "c" fn atoi(text: u64) -> i32
 
@@ -33,8 +44,10 @@ export fn app_main() uses io, fs, clock, threads, ffi {
         let wrote = fs.append(log, "{s}\n".bytes())
         Ok(types.Nothing)
     })
-    app.command("slow", |i: i32| -> Result[i32, String] {
-        time.sleep_ms(2000)
+    // Ten seconds of work that never waits, and two steps in it
+    app.command_with("slow", |i: i32, call: command.Call| -> Result[i32, String] {
+        for k in 0..3 { call.step("read", || time.sleep_ms(1)) }
+        let n = call.step("query", || busy(10000))
         Ok(i)
     })
     // Eider's own cryptography, as TLS uses it: a library that the program has to be linked with
@@ -55,7 +68,20 @@ export fn app_main() uses io, fs, clock, threads, ffi {
         let r: Result[i32, String] = Err(String.from("no such note"))
         Ok(r.unwrap())
     })
-    app.command("doomed", |_: types.Empty| -> Result[bool, String] { Ok(env.get("ALLOY_TEST_DOOMED".bytes()).is_some()) })
+    app.command("divide", |i: i32| -> Result[i32, String] { Ok(7 / (i - 5)) })
+    app.command("overflow", |i: i32| -> Result[u32, String] { Ok(i as u32 - 6) })
+    app.command("narrow", |i: i32| -> Result[u8, String] { Ok((i * 100) as u8) })
+    app.command("assert", |i: i32| -> Result[i32, String] {
+        assert(i == 6)
+        Ok(i)
+    })
+    app.command("deep", |i: i64| -> Result[i64, String] { Ok(deep(i)) })
+    app.command("doomed", |_: types.Empty| -> Result[Option[String], String] {
+        match env.get("ALLOY_TEST_DOOMED".bytes()) {
+            Some(what) => Ok(Some(utf8.lossy(what)))
+            None => Ok(None)
+        }
+    })
     app.command("native", |i: i32| -> Result[i32, String] { Ok(number_at(i as u64)) })
     // for tests/desk.test.js
     let windows = app.windows()

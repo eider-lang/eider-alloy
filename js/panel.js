@@ -8,10 +8,11 @@
   const text = (text) => { try { return JSON.stringify(JSON.parse(text), null, 2) } catch { return text } }
   const ms = (call) => `${call.ms.toFixed(1)} ms`
   const wait = (call) => (call.waited >= 1 ? ` after ${call.waited.toFixed(1)} ms of waiting` : '')
+  const step = (s) => `${s.name}: ${ms(s)}${s.times > 1 ? ` in ${s.times} times, the longest ${s.longest.toFixed(1)} ms` : ''}`
   const line = (call) => {
     const what = `${call.kind} ${call.name}(${call.argument.slice(0, 200)})`
     if (call.running) return `  ${what}: still running, since ${call.at}`
-    return `  ${what}: ${ms(call)}${wait(call)}, ${call.sent} bytes in, ${call.got} out${call.ok ? '' : `, an error: ${call.answer.slice(0, 500)}`}`
+    return [`  ${what}: ${ms(call)}${wait(call)}, ${call.sent} bytes in, ${call.got} out${call.ok ? '' : `, an error: ${call.answer.slice(0, 500)}`}`, ...call.steps.map((s) => `    ${step(s)}`)].join('\n')
   }
 
   let root, rows, box
@@ -22,7 +23,7 @@
     requestAnimationFrame(draw)
   }
   // `id` is the app's, and counts on when the page is loaded again.
-  const heard = ({ id, over, ok, kind, name, waited, ran, took, gave, input, answer }) => {
+  const heard = ({ id, over, ok, kind, name, waited, ran, took, gave, input, answer, steps }) => {
     let call = running.get(id)
     if (!call) {
       if (over) return // of the page before this one
@@ -34,7 +35,8 @@
     }
     if (over) {
       running.delete(id)
-      Object.assign(call, { running: false, ok, ms: ran / 1000, waited: waited / 1000, sent: took, got: gave, answer })
+      Object.assign(call, { running: false, ok, ms: ran / 1000, waited: waited / 1000, sent: took, got: gave, answer,
+        steps: steps.map(([name, times, took, longest]) => ({ name, times, ms: took / 1000, longest: longest / 1000 })) })
     }
     later()
   }
@@ -56,7 +58,8 @@
     const item = make('li', { className: call.running ? 'running' : !call.ok ? 'error' : call.ms >= SLOW ? 'slow' : '' }, button)
     if (open.has(call.number)) {
       const more = `${call.kind}, ${call.at.slice(11, 23)}${call.running ? '' : `${wait(call)}, ${call.sent} bytes in, ${call.got} out`}`
-      item.append(make('div', { className: 'more' }, make('p', { textContent: more }), make('h3', { textContent: 'Argument' }), make('pre', { textContent: text(call.argument) || 'none' }),
+      item.append(make('div', { className: 'more' }, make('p', { textContent: more }),
+        ...(call.steps?.length ? [make('h3', { textContent: 'Steps' }), make('pre', { textContent: call.steps.map(step).join('\n') })] : []), make('h3', { textContent: 'Argument' }), make('pre', { textContent: text(call.argument) || 'none' }),
         ...(call.running ? [] : [make('h3', { textContent: call.ok ? 'Answer' : 'Error' }), make('pre', { textContent: text(call.answer) || (call.kind === 'binary' ? 'bytes' : 'none') })])))
     }
     return item

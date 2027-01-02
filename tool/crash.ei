@@ -223,6 +223,7 @@ private fn owned(all: List[str]) -> List[String] {
 
 /// What a signal, or an exception of Windows, means, and what to do about it. Only where that is certain is the cause known.
 private fn meaning(signal: String, at: u64) -> (bool, String, List[str]) {
+    if signal == String.from("a full stack") { return (true, String.from("a function called itself, or others that call it again, until the stack was full"), List["Give it a case in which it returns without the next call, and see that each call comes closer to that case.", "For data that may be very deep or long, use a loop, with a list of what is still to do."]) }
     let wild = List["Look at what the app hands to C there: memory that has been freed already, or that is shorter than C was told."]
     if signal == String.from("SIGSEGV") || signal == String.from("SIGBUS") || signal == String.from("0xc0000005") {
         if at < 4096 { return (true, String.from("native code used an address that is 0, or next to it: it was given nothing where it needs something"), List["Check what the app hands to C there: whatever C gave it may be 0 when it failed, and has to be checked before it is used.", "In Eider: `if handle == 0 {{ return Err(String.from(\"..\")) }}`."]) }

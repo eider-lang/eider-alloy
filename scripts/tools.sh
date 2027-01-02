@@ -139,19 +139,21 @@ for e in $engine; do
   says "$e: a window that is not open" 'only: main' 1 page look --window=x "--in=$T/app"
   says "$e: what the page has told the console" 'log: pressed 1' 0 page console "--in=$T/app"
   says "$e: what the page has called" 'call word(null): [0-9.]* ms, 4 bytes in, 11 out' 0 page calls "--in=$T/app"
-  got=$(alloy page eval 'void alloy.invoke("slow", 1)' "--in=$T/app")
+  # It keeps a processor busy for ten seconds. Meanwhile the page goes on, and so do the checks that follow.
+  got=$(alloy page eval 'void (() => { window.longest = 0; window.slow = alloy.invoke("slow", 1).finally(() => { window.slow = 0 }); let last = performance.now(); const frame = (now) => { window.longest = Math.max(window.longest, now - last); last = now; if (slow) requestAnimationFrame(frame) }; requestAnimationFrame(frame) })()' "--in=$T/app")
   says "$e: a call that still runs" 'call slow(1): still running' 0 page calls "--in=$T/app"
-  sleep 2.2
-  says "$e: and that it was slow" '"name":"slow","argument":"1","running":false,"ok":true,"ms":[12][0-9][0-9][0-9]' 0 page calls --json "--in=$T/app"
-  says "$e: the panel of calls" '^Calls to the app.*slow.*[12][0-9][0-9][0-9]\.[0-9] ms' 0 page eval '(dispatchEvent(new KeyboardEvent("keydown", { ctrlKey: true, shiftKey: true, code: "KeyL" })), window[Symbol.for("alloy.calls")].show(true).innerText.replace(/\s+/g, " "))' "--in=$T/app"
-  got=$(alloy page picture "$T/panel.png" "--in=$T/app"); [ -z "$KEEP" ] || cp "$T/panel.png" "$KEEP"
-  for c in item:'main.ei:[0-9]*' value:'v.unwrap()' error:'no such note'; do
+  for c in item:'main.ei:[0-9]*' value:'v.unwrap()' error:'no such note' divide:'divided by zero' overflow:'too large or too small' narrow:'does not fit' assert:'was not so'; do
     says "$e: a handler that crashes" 'crash' 1 page call "${c%%:*}" 5 "--in=$T/app"
     got=$(cat "$T/$e/home/.local/state/org.example.alloy-dev/reports.log" 2> /dev/null || cat "$T/$e/home/local/org.example.alloy-dev/State/reports.log" 2> /dev/null || cat "$T/$e/home/Library/Application Support/org.example.alloy-dev/State/reports.log")
     printf '%s\n' "$got" > "$T/reports.log"
     says "$e: alloy crash knows it: ${c%%:*}" "${c#*:}" 0 crash "$T/app" "--log=$T/reports.log"
     says "$e: and what to do" '"cause_known":true,"fix":\["' 0 crash "$T/app" "--log=$T/reports.log" --json
   done
+  for i in $(seq 60); do [ "$(alloy page eval slow "--in=$T/app")" = 0 ] && break; sleep 0.3; done
+  says "$e: and that it was slow, and in what" '"name":"slow","argument":"1","running":false,"ok":true,"ms":1[0-9]\{4\}.*"steps":\[{"name":"read","times":3,.*{"name":"query","times":1,"ms":1[0-9]\{4\}' 0 page calls --json "--in=$T/app"
+  says "$e: which held up no frame of the window" '^[0-9]\{1,3\}$' 0 page eval 'Math.round(window.longest)' "--in=$T/app"
+  says "$e: the panel of calls" '^Calls to the app.*slow.*1[0-9]\{4\}\.[0-9] ms' 0 page eval '(dispatchEvent(new KeyboardEvent("keydown", { ctrlKey: true, shiftKey: true, code: "KeyL" })), window[Symbol.for("alloy.calls")].show(true).innerText.replace(/\s+/g, " "))' "--in=$T/app"
+  got=$(alloy page picture "$T/panel.png" "--in=$T/app"); [ -z "$KEEP" ] || cp "$T/panel.png" "$KEEP"
   word 'i32 = "two"'
   heard "overlay main.ei" "$e: an error shows over the page"
   word 'str = "three"'
@@ -173,10 +175,11 @@ for e in $engine; do
   if grep -q "main.ei:$(grep -n 'atoi(at)' "$T/app/main.ei" | cut -d: -f1)$" "$T/$e-native/err" && grep -q "an address that is 0" "$T/$e-native/err" && grep -q "^How to fix it" "$T/$e-native/err"; then echo "ok   $e: a crash in native code has its line, and what to do"; else cat "$T/$e-native/err"; find "$T/$e-native" -name reports.log -exec tail -20 {} \;; echo "FAIL $e: a crash in native code"; fail=1; fi
   # and the same in a program for users, which has no lines in it when it is packaged: its next start writes the report
   says "$e: the app, for users" 'built' 0 build "$T/app"
-  printf '#!/bin/sh\nexport ALLOY_TEST_DOOMED=1\n"%s"; "%s" --alloy-reports; echo ended\n' "$T/app/target/app$exe" "$T/app/target/app$exe" > "$T/doomed"; chmod +x "$T/doomed"
+  printf '#!/bin/sh\nfor d in native deep; do ALLOY_TEST_DOOMED=$d "%s"; done; "%s" --alloy-reports; echo ended\n' "$T/app/target/app$exe" "$T/app/target/app$exe" > "$T/doomed"; chmod +x "$T/doomed"
   in_window "$e-users" "$T/doomed" "$e" "$e"
   log=$(find "$T/$e-users" -name reports.log | head -1)
-  says "$e: its report has the line, from the build" '"kind":"native".*"file":"main.ei","line":'"$(grep -n 'atoi(at)' "$T/app/main.ei" | cut -d: -f1)"',.*"cause_known":true' 0 crash "$T/app" "--log=$log" --json
+  says "$e: its report has the line, from the build" '"kind":"native".*"file":"main.ei","line":'"$(grep -n 'atoi(at)' "$T/app/main.ei" | cut -d: -f1)"',.*"cause_known":true' 0 crash "$T/app" "--log=$log" --json --all
+  says "$e: a function that calls itself without end, too" '"kind":"native".*until the stack was full","file":"main.ei","line":'"$(grep -n '^fn deep' "$T/app/main.ei" | cut -d: -f1)"',.*"cause_known":true' 0 crash "$T/app" "--log=$log" --json
   [ $fail = 0 ] || [ "$(uname)" != Darwin ] || { at=$(sed -n 's/^  app+//p' "$log"); atos -i -fullPath -o "$T/app/target/app.build/lines" $at; } # what the system says
   grep -q "^ended" "$T/$e/out" || { cat "$T/$e/out" "$T/$e/err"; echo "FAIL $e: the app did not end with alloy dev"; fail=1; }
 done

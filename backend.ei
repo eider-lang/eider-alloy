@@ -9,6 +9,7 @@
 //! {"cancel": 1}   {"more": 1}   {"heard": 1}                            MORE values of a stream have been taken; an event has
 //! {"kind": "ok", "id": 1, "text": "<json>", "stack": ""}                ok, error, argument, unknown, cancelled, crash; ready and died without an id
 //! {"kind": "item", "id": 1, "text": "<json>", "stack": ""}              a value of a stream
+//! {"kind": "step", "id": 1, "text": "<name>\n<times>\n<all>\n<longest>", "stack": ""}      before the end of a call that is `timed`
 //! {"kind": "event", "id": 1, "text": "<name>\n<window>\n<json>", "stack": ""}      the id counts events
 //! {"kind": "do", "id": 1, "text": "<name>\n<json>", "stack": ""}      something of the desktop (remote.ei); `ask` when that takes its time
 //! {"answer": 1, "value": <json>}   {"answer": 1, "error": "<text>"}
@@ -65,7 +66,7 @@ private type Said = { kind: String, id: u64, text: String, stack: String }
 private type Answer = Result[List[u8], List[u8]]
 
 /// What a call gets: the values of a stream, and then the end of it.
-private type Got = | Item(value: List[u8]) | Done(answer: Answer)
+private type Got = | Item(value: List[u8]) | Step(what: command.Step) | Done(answer: Answer)
 
 /// So many values of a stream are taken before the backend hears of it. js/backend.ts sends at most four times as many ahead.
 private const MORE: usize = 16
@@ -392,7 +393,7 @@ impl Backend {
     fn write(self, number: u64, line: List[u8]) uses ffi { put(self.now, self.pen, number, line) }
 
     /// Asks a handler of its own, for what has happened on the desktop: "menu", "closing".
-    fn on(self, what: str, input: List[u8]) -> Answer uses ffi { self.call(what.bytes(), "on", input, command.call(String.from("")), |b: List[u8]| -> bool { true }) }
+    fn on(self, what: str, input: List[u8]) -> Answer uses ffi { self.call(what.bytes(), "on", input, command.call(String.from(""), None), |b: List[u8]| -> bool { true }) }
 
     /// Calls `name` and waits; `push` takes the values of a stream. When it is down for good, or nobody waits any more, this returns at once.
     fn ask(self, name: List[u8], kind: command.Kind, input: List[u8], call: command.Call, push: fn(List[u8]) -> bool) -> Answer uses ffi {
@@ -412,7 +413,7 @@ impl Backend {
             line.extend(encoding.base64(input).bytes())
             line.push(34)
         } else { line.extend(json.quote(input)) }
-        line.extend("}}\n".bytes())
+        line.extend(if call.clock.is_some() { ",\"timed\":true}}\n".bytes() } else { "}}\n".bytes() })
         let to: Chan[Got] = Chan.new()
         self.now.update(|n: Now| -> Now {
             let mut calls = others(n.calls, id)
@@ -446,6 +447,7 @@ impl Backend {
                     count = count + 1
                     if wanted && count % MORE == 0 { if let Some(w) = self.now.get().calls.get(id) { self.write(w.number, "{{\"more\":{id}}}\n".bytes()) } }
                 }
+                Some(Step(what)) => { call.took(what) }
                 None => {}
             }
             if !wanted || call.cancelled() {
@@ -577,6 +579,12 @@ impl Backend {
         let is = |what: str| -> bool { s.kind == String.from(what) }
         if is("item") {
             w.to.send(Item(s.text.bytes()))
+            return false
+        }
+        if is("step") { // its name, how often, and the microseconds of all and of the longest
+            let words = strings.lines(s.text)
+            let n = |i: usize| -> i64 { bytes.parse_u64(words[i].bytes()).unwrap_or(0) as i64 }
+            if words.len() == 4 { w.to.send(Step(command.Step(words[0], n(1), n(2), n(3)))) }
             return false
         }
         self.give(s.id, if is("ok") { Ok(s.text.bytes()) } else { Err(if is("error") { command.refusal(s.text.bytes()) } else if is("argument") || is("unknown") { command.failure(if is("argument") { "argument" } else { "unknown" }, s.text.bytes()) } else if is("cancelled") { command.failure("crash", "cancelled".bytes()) } else {

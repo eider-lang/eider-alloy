@@ -750,6 +750,7 @@ fn drive[E: engine.Engine](app: App, ui: E) uses threads, ffi {
     let dev = utf8.lossy(host.variable("ALLOY_DEV_ERROR"))
     let ears = if host.marked("alloy_dev") && dev.len() > 0 { Some(spawn(|| -> () { take_notes(dev, notes, over, pause) })) } else { None }
     let mut on = true
+    let mut first = true
     let mut began = host.now()
     while on {
         if run.tracing {
@@ -761,6 +762,8 @@ fn drive[E: engine.Engine](app: App, ui: E) uses threads, ffi {
         while let Some(e) = ui.event() {
             match e {
                 engine.Message(window, id, text) => {
+                    if first { fault.first() } // the engine is loaded, and no handler has run yet
+                    first = false
                     match run.at(window) {
                         Some(i) => {
                             run.pages[i].message(ui, id, text)
@@ -1056,7 +1059,13 @@ impl Run {
             script.extend(command.encode(utf8.lossy(t.input)).unwrap_or(none))
             script.extend(",answer:".bytes())
             script.extend(command.encode(utf8.lossy(t.answer)).unwrap_or(none))
-            script.extend("}}); 0".bytes())
+            script.extend(",steps:[".bytes())
+            for s in t.steps {
+                script.push(91)
+                script.extend(command.encode(s.name).unwrap_or(none))
+                script.extend(",{s.times},{s.took},{s.longest}],".bytes())
+            }
+            script.extend("]}}); 0".bytes())
             ui.evaluate(self.pages[i].window, script)
         }
     }
@@ -1594,7 +1603,12 @@ fn traced(t: session.Trace) -> List[u8] {
     let window = if t.window == String.from("main") { String.from("") } else { " from {t.window}" }
     let end = if t.ok { "" } else { ", an error" }
     let wait = if t.waited >= 1000 { " after {ms(t.waited)} ms of waiting" } else { String.from("") }
-    "alloy: {t.kind} {utf8.lossy(t.name)}{window}: {ms(t.ran)} ms{wait}, {t.took} bytes in, {t.gave} out{end}".bytes()
+    let mut steps = String.from("")
+    for s in t.steps {
+        let times = if s.times > 1 { " in {s.times} times, the longest {ms(s.longest)} ms" } else { String.from("") }
+        steps.append("\nalloy:   {s.name}: {ms(s.took)} ms{times}")
+    }
+    "alloy: {t.kind} {utf8.lossy(t.name)}{window}: {ms(t.ran)} ms{wait}, {t.took} bytes in, {t.gave} out{end}{steps}".bytes()
 }
 
 /// The script that runs a file of tests: `file` is its name, js/test.js up to its last line, which is a brace, and the tests.

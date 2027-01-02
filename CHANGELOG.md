@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.14.4 (2027-01-02)
+
+- What was slow in a slow call: `call.step("query", || db.query(..))` in a handler, `step('query', () => db.query(..))` in TypeScript. The panel of calls, `alloy page calls` and `ALLOY_TRACE=1` show how long each step took and how often it was done ([tools.md](docs/tools.md#while-you-develop), #45).
+- A function that calls itself until the stack is full gives a crash report with its name, its line and what to do. Before, WebKit's own handler was in the way, and the report said only that the app did not close in order (#37).
+- Tests: a handler that keeps a processor busy for ten seconds holds up no frame of the window (#45), and each of the seven mistakes that `alloy crash` knows in a handler is made and recognised (#37).
+- Tested with Eider 0.14.3.
+
 ## 0.14.3 (2027-01-02)
 
 - From nothing to an open window in three commands, tried on a fresh Fedora 44 and Ubuntu 24.04 (#23). `install.sh` offers to install what is missing, after one question: Eider, with its own installer and in the version that this Alloy needs, clang, and the system's web engine. `| sh -s -- --deps` does not ask, for scripts and agents.

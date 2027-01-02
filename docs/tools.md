@@ -49,7 +49,27 @@ Code that does not build leaves the old app running, with the error over its pag
 **Ctrl+Shift+L** in the app's window opens a panel with every call of the page: the command, its argument and answer, how long the handler ran, and its error. Those that still run count on, and
 those that took 100 ms or more stand out. It is only there under `alloy dev`; `alloy page calls` prints the same.
 
-`ALLOY_TRACE=1` prints every call when it has ended, in any build: its window, how long it waited for a thread, how long the handler ran, and the sizes. It also says
+To see what was slow in a handler, name its parts. `call` is what a handler of `command_with` gets; a stream's `Sink` has `step` too:
+
+```eider
+app.command_with("open", |id: u32, call: command.Call| -> Result[Order, String] {
+    let order = call.step("order", || db.order(id))?
+    let mut lines: List[Line] = List.new()
+    for l in order.lines { lines.push(call.step("line", || db.line(l))?) }
+    Ok(shown(order, lines))
+})
+```
+
+```text
+call open(7): 312.4 ms, 1 bytes in, 2048 out
+  order: 4.1 ms
+  line: 307.0 ms in 120 times, the longest 9.8 ms
+```
+
+In TypeScript it is `const order = await step('order', () => db.order(id))`, with `step` from the command's second argument. Steps of one name are added up, so many small
+queries show too. Alloy cannot name them by itself: Eider does not tell for which call a piece of code runs. In a released app nothing is timed, unless `ALLOY_TRACE` is set.
+
+`ALLOY_TRACE=1` prints every call when it has ended, in any build: its window, how long it waited for a thread, how long the handler ran, its steps, and the sizes. It also says
 when the window's own thread was busy for more than 50 ms with Alloy's work; what GTK and WebKit do by themselves is not counted.
 
 ```text
@@ -176,6 +196,8 @@ How to fix it
 
 `alloy dev` prints this when it happens. `--all` has all that the app's [reports](shipping.md#reports) keep, and `--log=reports.log` reads the file that a user has sent you.
 Alloy gives advice for the causes that it knows, those that Eider and the page's engine name; otherwise it says that it does not know the cause, and where to look.
+
+A function that calls itself without end is found as well, in a handler or elsewhere: the stack is full, the app ends, and `alloy crash` names the function.
 
 A crash in native code, a C library or the system's own, has the function and the line in your source from which it was called:
 

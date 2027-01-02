@@ -9,6 +9,11 @@ export interface Context {
   signal: AbortSignal
   /** The name of the window that asks. The first one is "main". */
   window: string
+  /**
+   * Does a part of the work, and gives what it gives: `const rows = await step('query', () => db.query(sql))`. `alloy dev` and ALLOY_TRACE then
+   * say how long it took and how often it was done, so that a slow call shows what was slow in it.
+   */
+  step<T>(name: string, work: () => T): T
 }
 
 type Handler = (argument: any, context: Context) => unknown
@@ -458,7 +463,7 @@ export const dirs = {
 
 // ---- the other end: backend.ei
 
-type Call = { id: number; kind: 'once' | 'many' | 'raw' | 'on'; name: string; input: string; window: string }
+type Call = { id: number; kind: 'once' | 'many' | 'raw' | 'on'; name: string; input: string; window: string; timed?: boolean }
 
 /** An error and its stack, with the files as they are below the app's directory: backend.ei calls the script /app/backend.js, which is on a drive in Windows. */
 function told(error: unknown): [message: string, stack: string] {
@@ -508,10 +513,47 @@ export function serve(what: Backend): void {
     return typeof one === 'function' ? (one as Handler & { [CHECKED]?: Schema<unknown> }) : undefined
   }
 
-  async function answer({ id, kind, name, input, window }: Call) {
+  async function answer({ id, kind, name, input, window, timed }: Call) {
     const stop = new AbortController()
     const call: Running = { stop, left: AHEAD }
-    const context = { signal: stop.signal, window }
+    const steps = new Map<string, { times: number; all: number; longest: number }>()
+    const took = (name: string, ms: number) => {
+      const one = steps.get(name) ?? { times: 0, all: 0, longest: 0 }
+      if (steps.size < 50) steps.set(name, one)
+      one.times++
+      one.all += ms
+      one.longest = Math.max(one.longest, ms)
+    }
+    const context: Context = {
+      signal: stop.signal,
+      window,
+      step(name, work) {
+        if (!timed) return work()
+        const from = performance.now()
+        const over = () => took(name.replaceAll('\n', ' '), performance.now() - from)
+        let out
+        try {
+          out = work()
+        } catch (error) {
+          over()
+          throw error
+        }
+        if (typeof (out as { then?: unknown } | null)?.then !== 'function') {
+          over()
+          return out
+        }
+        // Once only: what Knex and others give asks the database at each `then`.
+        const all = Promise.resolve(out)
+        all.then(over, over)
+        return all as typeof out
+      },
+    }
+    const end = (kind: string, text: string, stack?: string) => {
+      const us = (ms: number) => Math.round(ms * 1000)
+      for (const [name, s] of steps) send('step', id, `${name}\n${s.times}\n${us(s.all)}\n${us(s.longest)}`)
+      steps.clear()
+      send(kind, id, text, stack)
+    }
     running.set(id, call)
     try {
       const run = own(kind === 'on' ? happened : kind === 'once' ? what.commands : kind === 'many' ? what.streams : what.binary, name)
@@ -519,7 +561,7 @@ export function serve(what: Backend): void {
       if (kind === 'raw') {
         const data = (await run(new Uint8Array(Buffer.from(input, 'base64')), context)) as Data
         const bytes = data instanceof Uint8Array ? Buffer.from(data.buffer, data.byteOffset, data.byteLength) : Buffer.from(data)
-        return send('ok', id, bytes.toString('base64'))
+        return end('ok', bytes.toString('base64'))
       }
       let argument: unknown = input === 'null' ? undefined : JSON.parse(input)
       const schema = run[CHECKED]
@@ -531,18 +573,18 @@ export function serve(what: Backend): void {
         }
         argument = found.value
       }
-      if (kind !== 'many') return send('ok', id, JSON.stringify(await run(argument, context)) ?? 'null')
+      if (kind !== 'many') return end('ok', JSON.stringify(await run(argument, context)) ?? 'null')
       for await (const value of run(argument, context) as AsyncIterable<unknown>) {
         if (!call.left) await new Promise<void>((go) => (call.go = go))
         if (stop.signal.aborted) break
         call.left--
         send('item', id, JSON.stringify(value) ?? 'null')
       }
-      send('ok', id, 'null')
+      end('ok', 'null')
     } catch (error) {
-      if (error instanceof Error && REFUSED in error) send('error', id, JSON.stringify((error as { data?: unknown }).data) ?? 'null')
+      if (error instanceof Error && REFUSED in error) end('error', JSON.stringify((error as { data?: unknown }).data) ?? 'null')
       else if (stop.signal.aborted) send('cancelled', id, '')
-      else send('crash', id, ...told(error))
+      else end('crash', ...told(error))
     } finally {
       running.delete(id)
     }

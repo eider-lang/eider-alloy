@@ -4,7 +4,8 @@
 <button>Again</button> <output></output>
 <script type="module">
   await alloy.invoke('say', `word ${await alloy.invoke('word')}`)
-  if (await alloy.invoke('doomed')) alloy.invoke('native', 8)
+  const doomed = await alloy.invoke('doomed')
+  if (doomed) alloy.invoke(doomed, 8)
   let pressed = 0
   document.querySelector('button').onclick = () => { console.log('pressed', ++pressed); document.querySelector('output').textContent = `pressed ${pressed}` }
   let last = ''

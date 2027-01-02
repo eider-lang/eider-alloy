@@ -33,7 +33,7 @@ alloy page click Greet             # then prints what the page has become, and w
 alloy page picture /tmp/app.png    # what it looks like
 alloy page accessible              # what keeps people from using it with a screen reader or without a mouse, and how to fix it
 alloy page console
-alloy page calls                   # what the page called: arguments, times, errors, and what still runs
+alloy page calls                   # what the page called: arguments, times, errors, steps (`call.step`, for what is slow in a handler), and what still runs
 alloy page call greet '"Ada"'      # a command of the core, with its argument as JSON
 alloy page eval 'document.title'
 ```

@@ -130,7 +130,7 @@ What goes wrong is written to `reports.log` in the app's state directory (`~/.lo
 | `backend` | A command in TypeScript threw something other than `refuse(..)`, or the backend has ended: the error and its stack |
 | `page` | An error in the page that nothing caught, with the stack |
 | `engine` | The process that shows the page has crashed; Alloy loads the page again |
-| `native` | Native code crashed the last time: the signal, and who called whom |
+| `native` | Native code crashed the last time, or a function called itself until the stack was full: the signal, and who called whom |
 | `app` | The app did not close in order the last time, and nothing says why: `kill`, or a power cut |
 
 `alloy crash` reads the last one, with the place in your source and how to fix it; `alloy crash --log=reports.log` does it with the file of a user.

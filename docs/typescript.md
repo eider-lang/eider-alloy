@@ -39,7 +39,7 @@ A function with one argument or none. It may be `async`. What it returns goes to
 | `throw refuse(value)` | an error of the kind `error` with the value as `data`, and as `message` if it is a text. For what a user can cause |
 | any other `throw` | the kind `crash`. It goes into the app's [reports](shipping.md#reports), and `alloy crash` shows the line in your source |
 
-The second argument has `signal`, an `AbortSignal` that fires when the page cancels the call or is left, and `window`, the name of the window that asks.
+The second argument has `signal`, an `AbortSignal` that fires when the page cancels the call or is left, `window`, the name of the window that asks, and `step`, which [times a part of the work](tools.md#while-you-develop).
 
 TypeScript's types are gone when the app runs. To check what a page sends, use `checked` with a schema of Zod, Valibot, ArkType or whatever else follows
 [Standard Schema](https://standardschema.dev). What does not fit is an error of the kind `argument`:

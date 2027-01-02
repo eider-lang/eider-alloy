@@ -2,7 +2,7 @@
 import { spawnSync } from 'node:child_process'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { backend, checked, clipboard, dialog, dirs, event, menu, notify, onOpen, openLink, refuse, tray, windows } from './alloy'
-import type { Notice } from './alloy'
+import type { Notice, WindowState } from './alloy'
 
 await new Promise((go) => setTimeout(go, 200)) // calls wait for it
 let stopped = 0
@@ -50,7 +50,7 @@ export default backend({
     when: () => ({ at: new Date(0), none: undefined }),
     nothing() {},
     echo: (text: string) => text,
-    older: checked(aged, ({ age }, { window }) => `${age + 1} in ${window}`),
+    older: checked(aged, ({ age }, { window, step }) => step('add', () => `${age + 1} in ${window}`)),
     refused() {
       throw refuse({ code: 7 })
     },
@@ -101,7 +101,13 @@ export default backend({
       await window.title('Another')
       return (await window.state())!.width
     },
-    looks: async (name: string) => (await windows.get(name).state()) ?? null,
+    looks: async (name: string, { step }) => {
+      let asked = 0 // as a query of Knex: no Promise, and it asks at each `then`
+      const query: PromiseLike<WindowState | undefined> = { then: (yes, no) => { asked++; return windows.get(name).state().then(yes, no) } }
+      const state = await step('ask', () => query)
+      if (asked !== 1) throw new Error(`asked ${asked} times`)
+      return state ?? null
+    },
     hear(kind: string) {
       heard = kind
     },

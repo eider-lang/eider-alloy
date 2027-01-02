@@ -5,7 +5,8 @@
 //! processor was doing and who called, and then call `on_signal` below, which writes it down. The next start reads it.
 //!
 //! The first 512 bytes, eight for each number: 0 where the program was put, 8 the signal, or on Windows the exception, 16 the address that
-//! was used, 24 where the code was, 32 up to 57 callers, 496 on Windows how large the program is. In memory the file follows, at 512.
+//! was used, 24 where the code was, 32 up to 57 callers, 496 on Windows how large the program is, 504 elsewhere
+//! the stack pointer. In memory the file follows, at 512, and from 592 on the handlers that were there before.
 
 import core.sys
 import std.bytes
@@ -20,6 +21,7 @@ private extern "c" fn backtrace(into: u64, most: i32) -> i32
 private extern "c" fn backtrace_symbols_fd(from: u64, count: i32, to: i32)
 private extern "c" fn creat(path: u64, mode: i32) -> i32
 private extern "c" fn getauxval(what: u64) -> u64
+private extern "c" fn memset(at: u64, to: i32, size: usize) -> u64
 private extern "c" fn pwrite(to: i32, from: u64, size: usize, at: i64) -> i64
 private extern "c" fn raise(number: i32) -> i32
 private extern "c" fn sigaction(number: i32, new: u64, old: u64) -> i32
@@ -31,12 +33,38 @@ private extern "c" fn _lwrite(file: i32, from: u64, size: u32) -> u32
 
 private const HEAD: usize = 512
 
+/// How far from the stack pointer an address may be that says that the stack is full: Eider looks at each page of a large frame.
+private const NEAR: u64 = 1048576
+
+private fn full(used: u64, stack: u64) -> bool {
+    let far = if used > stack { used - stack } else { stack - used }
+    stack > 0 && far < NEAR
+}
+
+/// SIGBUS, which macOS has for a full stack.
+private fn bus(mac: bool) -> i32 { if mac { 10 } else { 7 } }
+
+private fn before(room: u64, number: i32) -> u64 { if number == 11 { room + 600 } else { room + 800 } }
+
+/// A byte that is not 0 as long as `first` has put this before the handler that was there.
+private fn mark(room: u64, number: i32) -> u64 { if number == 11 { room + 592 } else { room + 596 } }
+
 /// The process is about to end with this signal. Only what POSIX allows in a handler: no memory, no lock.
-export fn on_signal(number: i32, room: u64, count: i32, file: i32) uses ffi {
+export fn on_signal(number: i32, room: u64, count: i32, file: i32, used: u64, stack: u64) uses ffi {
     comptime if sys.OS != "windows" {
-        if file > 2 {
+        let segment = number == 11 || number == bus(sys.OS == "macos")
+        let marked = unsafe { strlen(mark(room, number)) }
+        let ahead = segment && marked > 0
+        if file > 2 && (!ahead || full(used, stack)) {
             let wrote = unsafe { pwrite(file, room, HEAD, 0) }
             unsafe { backtrace_symbols_fd(room + 24, count + 1, file) } // the place itself, and then the callers
+        }
+        if ahead {
+            // Now it is for the one before: the same access comes again. That may be the web engine, which can live on, or Eider, which
+            // says that the stack is full. What neither of them knows comes here once more.
+            let set = unsafe { sigaction(number, before(room, number), 0) }
+            let empty = unsafe { memset(mark(room, number), 0, 1) }
+            return
         }
         // And now what would have happened without this.
         let usual = unsafe { signal(number, 0) }
@@ -67,13 +95,18 @@ fn install() uses ffi {
     } else {
         let loaded = unsafe { backtrace(room + 32, 4) } // the first call loads a library
         put(room + 32, 0)
-        // struct sigaction: with where it happened, on the stack for signals.
-        let new = unsafe { g_malloc0(256) }
-        put(new, call)
-        comptime if sys.OS == "macos" { put(new + 8, 65 * 4294967296) } else { put(new + 136, 134217732) }
-        for number in signals() { let set = unsafe { sigaction(number, new, 0) } }
-        unsafe { g_free(new) }
+        handle(call, signals(), 0)
     }
+}
+
+/// Elsewhere than on Windows: `call` gets these signals. With `room`, what was there before is kept in it.
+private fn handle(call: u64, numbers: List[i32], room: u64) uses ffi {
+    // struct sigaction: with where it happened, on the stack for signals.
+    let new = unsafe { g_malloc0(256) }
+    put(new, call)
+    comptime if sys.OS == "macos" { put(new + 8, 65 * 4294967296) } else { put(new + 136, 134217732) }
+    for number in numbers { let set = unsafe { sigaction(number, new, if room == 0 { 0 } else { before(room, number) }) } }
+    unsafe { g_free(new) }
 }
 
 /// ILL, TRAP, ABRT, FPE, BUS and SEGV.
@@ -104,6 +137,18 @@ fn watch(path: String) uses ffi {
         let base = comptime if sys.OS == "macos" { unsafe { _dyld_get_image_vmaddr_slide(0) } } else { unsafe { getauxval(3) } }
         put(room, if sys.OS == "macos" { base } else { base - 64 })
         put(room + 512, file as u64)
+    }
+}
+
+/// Comes before all other handlers of a bad access. WebKit has one that cannot run when the stack is full, so the system would end the process
+/// without a word; it is there once the engine is loaded.
+fn first() uses ffi {
+    comptime if sys.OS != "windows" {
+        let room = clib.address("alloy_crash")
+        if room == 0 { return }
+        let numbers = List[11, bus(sys.OS == "macos")]
+        handle(clib.address("alloy_on_signal"), numbers, room)
+        for number in numbers { let marked = unsafe { memset(mark(room, number), 1, 1) } }
     }
 }
 
@@ -168,7 +213,8 @@ private fn signal_name(n: u64) -> String {
 fn told(b: List[u8], os: str) -> Option[String] {
     if b.len() < HEAD || number(b, 8) == 0 { return None }
     let (base, what, used, at) = (number(b, 0), number(b, 8), number(b, 16), number(b, 24))
-    let kind = if os == "windows" { hex(what) } else { signal_name(what) }
+    let over = if os == "windows" { what == 3221225725 } else { (what == 11 || what == bus(os == "macos") as u64) && full(used, number(b, 504)) }
+    let kind = if over { String.from("a full stack") } else if os == "windows" { hex(what) } else { signal_name(what) }
     let mut out = "{kind} at {hex(used)}\n"
     let mut all: List[Frame] = List.new()
     let mut own = String.from("app")
