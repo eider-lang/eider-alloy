@@ -120,3 +120,4 @@ jobs:
           cd /tmp && alloy new html hello --local && cd hello && alloy test
         env:
           WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS: 1
+          GH_TOKEN: ${{ github.token }} # GitHub lets one address ask only so often without, and these machines share theirs
